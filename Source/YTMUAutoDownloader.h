@@ -33,4 +33,8 @@
 
 - (BOOL)isVideoDownloaded:(NSString *)videoID;
 - (void)settingsDidChange;
+
+// Which video a saved song is from, nil if unknown
++ (void)rememberName:(NSString *)name ofVideoID:(NSString *)videoID;
++ (NSString *)videoIDForName:(NSString *)name;
 @end

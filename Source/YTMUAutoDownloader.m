@@ -447,11 +447,20 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
 // Lets a playlist skip songs that were saved before without opening them
 - (void)rememberItem:(YTMUAutoDownloadItem *)item {
+    if (item.request) [YTMUAutoDownloader rememberName:item.mediaName ofVideoID:item.request.videoID];
+    [YTMUAutoDownloader rememberName:item.mediaName ofVideoID:item.videoID];
+}
+
++ (void)rememberName:(NSString *)name ofVideoID:(NSString *)videoID {
+    if (name.length == 0 || videoID.length == 0) return;
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSMutableDictionary *names = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:kSavedNamesKey]];
-    names[item.videoID] = item.mediaName;
-    if (item.request) names[item.request.videoID] = item.mediaName;
+    names[videoID] = name;
     [defaults setObject:names forKey:kSavedNamesKey];
+}
+
++ (NSString *)videoIDForName:(NSString *)name {
+    return [[[NSUserDefaults standardUserDefaults] dictionaryForKey:kSavedNamesKey] allKeysForObject:name].firstObject;
 }
 
 - (BOOL)isVideoDownloaded:(NSString *)videoID {

@@ -1,5 +1,6 @@
 #import "YTMULyrics.h"
 #import "YTMUJapanese.h"
+#import "YTMUAutoDownloader.h"
 #import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
 
@@ -244,7 +245,7 @@ static NSDictionary *bestResult(NSString *artist, NSString *otherArtist, NSStrin
     return skippedRomanized && !isEnglish && bestJapanese && bestScore < 10 ? bestJapanese : best;
 }
 
-#pragma mark - Original titles
+#pragma mark - YouTube Music
 
 static NSString *textOfRuns(id column) {
     NSArray *runs = [column valueForKeyPath:@"musicResponsiveListItemFlexColumnRenderer.text.runs"];
@@ -269,26 +270,34 @@ static void collectItems(id json, NSMutableArray<NSDictionary *> *items) {
     }
 }
 
-// The app translates titles to its language. The search of YouTube Music understands them, and in
-// Japanese it answers with the original ones, also for songs in other languages. nil if it is the
-// same or unknown. The first item is the artist, the second the title.
-static NSArray<NSString *> *originalSong(NSString *artist, NSString *title, NSTimeInterval duration) {
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://music.youtube.com/youtubei/v1/search?prettyPrint=false"]];
+// Without an account and in Japanese, which gives the original titles, also for songs in other languages
+static id youTubeResponse(NSString *endpoint, NSString *client, NSString *version, NSDictionary *parameters) {
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://music.youtube.com/youtubei/v1/%@?prettyPrint=false", endpoint]]];
     request.HTTPMethod = @"POST";
     request.timeoutInterval = 20;
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    request.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{
-        @"context": @{@"client": @{@"clientName": @"WEB_REMIX", @"clientVersion": @"1.20250101.01.00", @"hl": @"ja", @"gl": @"JP"}},
+
+    NSMutableDictionary *body = [parameters mutableCopy];
+    body[@"context"] = @{@"client": @{@"clientName": client, @"clientVersion": version, @"hl": @"ja", @"gl": @"JP"}};
+    request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    return responseOf(request);
+}
+
+static id youTubeWebResponse(NSString *endpoint, NSDictionary *parameters) {
+    return youTubeResponse(endpoint, @"WEB_REMIX", @"1.20250101.01.00", parameters);
+}
+
+// The app translates titles to its language, but the search of YouTube Music understands them.
+// nil if unknown, otherwise with "id", "artist" and "title".
+static NSDictionary<NSString *, NSString *> *youTubeSong(NSString *artist, NSString *title, NSTimeInterval duration) {
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+    collectItems(youTubeWebResponse(@"search", @{
         @"query": [NSString stringWithFormat:@"%@ %@", artist, title],
         @"params": @"EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D" // Only songs
-    } options:0 error:nil];
+    }), items);
 
-    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
-    id json = responseOf(request);
-    if (json) collectItems(json, items);
-
-    for (NSDictionary *item in [items subarrayWithRange:NSMakeRange(0, MIN(items.count, 5))]) {
-        NSArray *columns = item[@"flexColumns"];
+    for (NSUInteger i = 0; i < MIN(items.count, 5); i++) {
+        NSArray *columns = items[i][@"flexColumns"];
         if (![columns isKindOfClass:[NSArray class]] || columns.count < 2) continue;
 
         // "Artist • Album • 4:22"
@@ -296,11 +305,75 @@ static NSArray<NSString *> *originalSong(NSString *artist, NSString *title, NSTi
         NSArray<NSString *> *time = [details.lastObject componentsSeparatedByString:@":"];
         if (details.count < 2 || time.count != 2 || fabs(time[0].doubleValue * 60 + time[1].doubleValue - duration) > 2) continue;
 
+        // The title may be in another language, but then only the first one is likely the right song
         NSString *foundTitle = textOfRuns(columns[0]);
-        if (foundTitle.length == 0 || [tokens(foundTitle) isEqualToSet:tokens(title)]) return nil;
-        return @[details[0], foundTitle];
+        if (foundTitle.length == 0 || (i > 0 && !containsTitle(foundTitle, possibleTitles(title)))) continue;
+        id videoID = [items[i] valueForKeyPath:@"playlistItemData.videoId"];
+        return @{@"id": [videoID isKindOfClass:[NSString class]] ? videoID : @"", @"artist": details[0], @"title": foundTitle};
     }
     return nil;
+}
+
+static id firstValue(id json, NSString *key, BOOL (^test)(id value)) {
+    if ([json isKindOfClass:[NSDictionary class]]) {
+        id value = json[key];
+        if (value && test(value)) return value;
+        for (id child in [json allValues]) {
+            id found = firstValue(child, key, test);
+            if (found) return found;
+        }
+    } else if ([json isKindOfClass:[NSArray class]]) {
+        for (id child in json) {
+            id found = firstValue(child, key, test);
+            if (found) return found;
+        }
+    }
+    return nil;
+}
+
+// What the app shows for the video, like a result of lrclib.net. nil if there are none.
+static NSDictionary *youTubeResult(NSString *videoID, NSString *artist, NSString *title, NSTimeInterval duration) {
+    if (videoID.length == 0) return nil;
+    NSString *lyricsID = firstValue(youTubeWebResponse(@"next", @{@"videoId": videoID}), @"browseId", ^BOOL(id value) {
+        return [value isKindOfClass:[NSString class]] && [value hasPrefix:@"MPLYt"];
+    });
+    if (!lyricsID) return nil;
+
+    // Only the apps get the times
+    NSArray *lines = firstValue(youTubeResponse(@"browse", @"ANDROID_MUSIC", @"7.21.50", @{@"browseId": lyricsID}), @"timedLyricsData", ^BOOL(id value) {
+        return [value isKindOfClass:[NSArray class]] && [value count] > 0;
+    });
+    NSMutableArray<NSString *> *plainLines = [NSMutableArray array], *syncedLines = [NSMutableArray array];
+    for (NSDictionary *line in lines) {
+        if (![line isKindOfClass:[NSDictionary class]]) continue;
+        NSString *text = [stringValue(line, @"lyricLine") stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+        [plainLines addObject:text];
+
+        id start = [line valueForKeyPath:@"cueRange.startTimeMilliseconds"];
+        if (![start respondsToSelector:@selector(integerValue)]) continue;
+        NSInteger time = [start integerValue] / 10;
+        [syncedLines addObject:[NSString stringWithFormat:@"[%02ld:%02ld.%02ld] %@", (long)(time / 6000), (long)(time / 100 % 60), (long)(time % 100), text]];
+    }
+
+    // Others have only the text
+    if (plainLines.count == 0) {
+        NSDictionary *shelf = firstValue(youTubeWebResponse(@"browse", @{@"browseId": lyricsID}), @"musicDescriptionShelfRenderer", ^BOOL(id value) {
+            return [value isKindOfClass:[NSDictionary class]];
+        });
+        NSArray *runs = [shelf valueForKeyPath:@"description.runs"];
+        if (![runs isKindOfClass:[NSArray class]]) return nil;
+        for (NSDictionary *run in runs) {
+            if ([run isKindOfClass:[NSDictionary class]]) [plainLines addObject:[stringValue(run, @"text") stringByReplacingOccurrencesOfString:@"\r" withString:@""]];
+        }
+    }
+
+    NSString *plainText = [plainLines componentsJoinedByString:@"\n"];
+    if ([plainText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length == 0) return nil;
+    BOOL isSynced = syncedLines.count > 0 && syncedLines.count == plainLines.count;
+    return @{
+        @"artistName": artist, @"trackName": title, @"duration": @(duration), @"plainLyrics": plainText,
+        @"syncedLyrics": isSynced ? [syncedLines componentsJoinedByString:@"\n"] : @"", @"isFromYouTube": @YES
+    };
 }
 
 #pragma mark - Covers
@@ -574,21 +647,31 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     // The song may be moved while this runs
     NSURL *audioURL = song.audioURL;
     NSString *artist = song.artist, *title = song.title;
+    NSString *videoID = [YTMUAutoDownloader videoIDForName:song.name];
 
     dispatch_async([self requestQueue], ^{
         NSTimeInterval duration = durationOfFile(audioURL);
         BOOL failed = NO;
-        BOOL isSynced = NO;
-        NSDictionary *result = bestResult(artist, nil, title, duration, &isSynced, &failed);
+        NSDictionary<NSString *, NSString *> *original;
+        if (!videoID) original = youTubeSong(artist, title, duration);
+        NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
+        if (youTube && isRomanized(youTube)) youTube = nil;
 
-        if (!failed && !isSynced) {
-            NSArray<NSString *> *original = originalSong(artist, title, duration);
-            if (original) {
-                NSDictionary *otherResult = bestResult(original[0], artist, original[1], duration, &isSynced, &failed);
-                if (otherResult && (isSynced || !result)) result = otherResult;
+        NSDictionary *result = youTube;
+        if (stringValue(youTube, @"syncedLyrics").length == 0) {
+            BOOL isSynced = NO;
+            NSDictionary *otherResult = bestResult(artist, nil, title, duration, &isSynced, &failed);
+
+            if (!failed && !isSynced) {
+                if (videoID) original = youTubeSong(artist, title, duration);
+                if (original && ![tokens(original[@"title"]) isEqualToSet:tokens(title)]) {
+                    NSDictionary *originalResult = bestResult(original[@"artist"], artist, original[@"title"], duration, &isSynced, &failed);
+                    if (originalResult && (isSynced || !otherResult)) otherResult = originalResult;
+                }
+                if (!youTube && !otherResult && !failed) otherResult = bestResultForCover(title, duration, &failed);
+                if (!youTube && !otherResult && !failed && original) otherResult = bestResultForCover(original[@"title"], duration, &failed);
             }
-            if (!result && !failed) result = bestResultForCover(title, duration, &failed);
-            if (!result && !failed && original) result = bestResultForCover(original[1], duration, &failed);
+            if (isSynced || !youTube) result = otherResult;
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -609,14 +692,21 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 + (void)search:(NSString *)query forSong:(YTMUOfflineSong *)song completion:(void (^)(NSArray<NSDictionary *> *))completion {
     NSURL *audioURL = song.audioURL;
     NSString *artist = song.artist, *title = song.title;
+    NSString *videoID = [YTMUAutoDownloader videoIDForName:song.name];
 
     dispatch_async([self requestQueue], ^{
+        NSTimeInterval duration = durationOfFile(audioURL);
+        NSDictionary<NSString *, NSString *> *original;
+        if (!videoID) original = youTubeSong(artist, title, duration);
+        NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
+
         NSArray *found = results(@{@"q": query});
         if (found && found.count == 0) {
-            NSArray<NSString *> *original = originalSong(artist, title, durationOfFile(audioURL));
-            if (original) found = results(@{@"q": [original componentsJoinedByString:@" "]});
-            if (found && found.count == 0) found = results(@{@"track_name": possibleTitlesOfCover(original[1] ?: title).firstObject ?: title});
+            if (videoID) original = youTubeSong(artist, title, duration);
+            if (original) found = results(@{@"q": [NSString stringWithFormat:@"%@ %@", original[@"artist"], original[@"title"]]});
+            if (found && found.count == 0) found = results(@{@"track_name": possibleTitlesOfCover(original[@"title"] ?: title).firstObject ?: title});
         }
+        if (youTube) found = [@[youTube] arrayByAddingObjectsFromArray:found ?: @[]];
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(found);
         });
@@ -627,6 +717,7 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     NSInteger duration = durationOf(result);
     NSString *mark = stringValue(result, @"syncedLyrics").length > 0 ? @" ⏱" : @"";
     if (isRomanized(result)) mark = [mark stringByAppendingFormat:@" [%@]", LOC(@"ROMAJI")];
+    if (result[@"isFromYouTube"]) mark = [mark stringByAppendingString:@" [YouTube Music]"];
     return [NSString stringWithFormat:@"%@ - %@ (%ld:%02ld)%@", stringValue(result, @"artistName"), stringValue(result, @"trackName"), (long)(duration / 60), (long)(duration % 60), mark];
 }
 

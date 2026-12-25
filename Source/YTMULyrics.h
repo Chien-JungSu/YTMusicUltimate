@@ -13,8 +13,8 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @property (nonatomic, copy) NSString *text;
 @end
 
-// Lyrics are saved beside the song as "Artist - Title.lrc" and come from lrclib.net, which only gets
-// the artist and title. YouTube Music is asked for the original title if there are none. All methods must be called on the main thread.
+// Lyrics are saved beside the song as "Artist - Title.lrc". They come from YouTube Music, or from
+// lrclib.net if it has none or none with times. Both only get the artist and title, or the video. All methods must be called on the main thread.
 @interface YTMULyrics : NSObject
 @property (nonatomic, copy, readonly) NSArray<YTMULyricsLine *> *lines;
 @property (nonatomic, readonly) BOOL isSynced; // Otherwise the times mean nothing
