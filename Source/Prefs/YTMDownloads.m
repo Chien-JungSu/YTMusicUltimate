@@ -7,6 +7,7 @@
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 static const CGFloat kHeaderSpacing = 12;
+static const CGFloat kTotalHeight = 18;
 static const CGFloat kFolderCoverSize = 96;
 
 @interface YTMDownloads () <UITextFieldDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate>
@@ -14,6 +15,7 @@ static const CGFloat kFolderCoverSize = 96;
 @property (nonatomic, copy) NSArray<YTMUOfflineSong *> *songsWithoutLyrics;
 @property (nonatomic, strong) UISearchTextField *searchField;
 @property (nonatomic, strong) UIStackView *folderInfo;
+@property (nonatomic, strong) UILabel *totalLabel; // Instead of it for the songs of all folders
 @property (nonatomic, strong) UIButton *folderCover;
 @property (nonatomic, copy) NSString *folderCoverKey; // What it was made of
 @property (nonatomic, strong) UILabel *folderName;
@@ -296,8 +298,12 @@ static const CGFloat kFolderCoverSize = 96;
     self.searchField.delegate = self;
     [self.searchField addTarget:self action:@selector(didChangeSearch) forControlEvents:UIControlEventEditingChanged];
 
+    self.totalLabel = [[UILabel alloc] init];
+    self.totalLabel.textColor = [UIColor lightGrayColor];
+    self.totalLabel.font = [UIFont systemFontOfSize:14];
+
     [self setUpFolderInfo];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.searchField, scrollView, self.folderInfo, self.headerButtons]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.searchField, scrollView, self.folderInfo, self.totalLabel, self.headerButtons]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = kHeaderSpacing;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -325,6 +331,7 @@ static const CGFloat kFolderCoverSize = 96;
         [self.chips.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
         [self.chips.heightAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.heightAnchor],
 
+        [self.totalLabel.heightAnchor constraintEqualToConstant:kTotalHeight],
         [self.headerButtons.heightAnchor constraintEqualToConstant:40],
         [playButton.widthAnchor constraintEqualToAnchor:shuffleButton.widthAnchor],
         [sortButton.widthAnchor constraintEqualToConstant:44],
@@ -334,10 +341,12 @@ static const CGFloat kFolderCoverSize = 96;
 
 - (void)updateHeaderHeight {
     self.folderInfo.hidden = !self.folder;
+    self.totalLabel.hidden = self.folder || self.folderSongs.count == 0;
     self.headerButtons.hidden = self.folderSongs.count == 0;
 
     CGFloat height = kNavigationBarSpace + 36 + kHeaderSpacing + 36 + kHeaderSpacing;
     if (!self.folderInfo.hidden) height += kFolderCoverSize + kHeaderSpacing;
+    if (!self.totalLabel.hidden) height += kTotalHeight + kHeaderSpacing;
     if (!self.headerButtons.hidden) height += 40 + kHeaderSpacing;
     if (self.tableView.tableHeaderView && CGRectGetHeight(self.header.frame) == height) return;
 
@@ -385,9 +394,13 @@ static const CGFloat kFolderCoverSize = 96;
 }
 
 - (void)updateFolderInfo {
+    NSString *count = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.folderSongs.count];
+    NSString *total = [NSString stringWithFormat:@"%@ · %@", count, [YTMUOfflineLibrary sizeOfSongs:self.folderSongs]];
+    self.totalLabel.text = total;
+    self.folderCount.text = total;
+
     if (!self.folder) return;
     self.folderName.text = [YTMUOfflineLibrary displayNameOfFolder:self.folder];
-    self.folderCount.text = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.folderSongs.count];
 
     // Drawing it takes a moment, and this is called whenever a song is saved
     NSMutableArray<YTMUOfflineSong *> *songs = [NSMutableArray array];
@@ -745,8 +758,12 @@ static const CGFloat kFolderCoverSize = 96;
         cell.textLabel.numberOfLines = 2;
         cell.textLabel.textColor = [UIColor whiteColor];
         // Shows the folder where songs of several folders are listed
-        BOOL showsFolder = !self.folder && song.folder.length > 0;
-        cell.detailTextLabel.text = showsFolder ? [NSString stringWithFormat:@"%@ · %@", song.artist, song.folder] : song.artist;
+        NSMutableArray<NSString *> *details = [NSMutableArray array];
+        if (song.artist.length > 0) [details addObject:song.artist];
+        if (!self.folder && song.folder.length > 0) [details addObject:song.folder];
+        [details addObject:[YTMUOfflineLibrary sizeOfSongs:@[song]]];
+        cell.detailTextLabel.text = [details componentsJoinedByString:@" · "];
+        cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle; // Keeps the size visible
         cell.detailTextLabel.textColor = [UIColor lightGrayColor];
         cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:isCurrent ? 0.5 : 0.25];
 

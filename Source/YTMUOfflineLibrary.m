@@ -101,7 +101,14 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
     NSMutableArray<YTMUOfflineSong *> *songs = [NSMutableArray array];
 
     for (NSString *name in folder ? @[folder] : [self allFolders]) {
-        NSArray<NSURL *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[self URLOfFolder:name] includingPropertiesForKeys:@[NSURLCreationDateKey] options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+        NSArray<NSURL *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[self URLOfFolder:name] includingPropertiesForKeys:@[NSURLCreationDateKey, NSURLFileSizeKey] options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+
+        NSMutableDictionary<NSString *, NSNumber *> *sizes = [NSMutableDictionary dictionary];
+        for (NSURL *file in files) {
+            NSNumber *size;
+            [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+            sizes[file.lastPathComponent] = size;
+        }
 
         for (NSURL *file in files) {
             NSString *extension = file.pathExtension.lowercaseString;
@@ -113,6 +120,9 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
             YTMUOfflineSong *song = [[YTMUOfflineSong alloc] init];
             song.path = [name stringByAppendingPathComponent:file.lastPathComponent];
             song.date = date ?: [NSDate distantPast];
+            for (NSString *part in @[file.lastPathComponent, song.coverURL.lastPathComponent, song.lyricsURL.lastPathComponent]) {
+                song.size += sizes[part].longLongValue;
+            }
             [songs addObject:song];
         }
     }
@@ -127,6 +137,12 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
         return result == NSOrderedSame ? [a.path compare:b.path] : result;
     }];
     return songs;
+}
+
++ (NSString *)sizeOfSongs:(NSArray<YTMUOfflineSong *> *)songs {
+    long long size = 0;
+    for (YTMUOfflineSong *song in songs) size += song.size;
+    return [NSByteCountFormatter stringFromByteCount:size countStyle:NSByteCountFormatterCountStyleFile];
 }
 
 + (YTMUOfflineSong *)songForName:(NSString *)name {

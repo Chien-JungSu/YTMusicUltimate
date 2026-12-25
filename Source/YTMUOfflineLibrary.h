@@ -4,6 +4,7 @@
 @interface YTMUOfflineSong : NSObject
 @property (nonatomic, copy) NSString *path; // Relative to the downloads, "Folder/Artist - Title.m4a"
 @property (nonatomic, copy) NSDate *date;
+@property (nonatomic) long long size; // With its cover and lyrics, only set by songsInFolder:
 @property (nonatomic, readonly) NSString *name; // "Artist - Title"
 @property (nonatomic, readonly) NSString *title;
 @property (nonatomic, readonly) NSString *artist; // Empty if unknown
@@ -29,6 +30,9 @@ typedef NS_ENUM(NSInteger, YTMUOfflineSort) {
 
 // Sorted, nil for the songs of all folders
 + (NSArray<YTMUOfflineSong *> *)songsInFolder:(NSString *)folder;
+
+// "12.3 MB"
++ (NSString *)sizeOfSongs:(NSArray<YTMUOfflineSong *> *)songs;
 
 // Without the default folder
 + (NSArray<NSString *> *)folders;
