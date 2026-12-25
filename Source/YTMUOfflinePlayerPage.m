@@ -1,5 +1,6 @@
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUOfflinePlayer.h"
+#import "YTMULyricsView.h"
 #import "Headers/Localization.h"
 
 static UIButton *iconButton(NSString *icon, CGFloat size, NSString *label, id target, SEL action) {
@@ -134,6 +135,8 @@ static UIColor *backgroundColor(UIImage *image) {
 @property (nonatomic, strong) UILabel *artistLabel;
 @property (nonatomic, strong) UISlider *slider;
 @property (nonatomic, strong) UILabel *elapsedLabel;
+@property (nonatomic, strong) YTMULyricsView *lyricsView;
+@property (nonatomic, strong) UIButton *lyricsButton;
 @property (nonatomic, strong) UILabel *durationLabel;
 @property (nonatomic, strong) UIButton *shuffleButton;
 @property (nonatomic, strong) UIButton *playButton;
@@ -141,6 +144,8 @@ static UIColor *backgroundColor(UIImage *image) {
 @property (nonatomic, strong) YTMUOfflineSong *shownSong;
 @property (nonatomic) BOOL hasCover;
 @end
+
+static BOOL showsLyrics; // Stays for the next time the page is opened
 
 @implementation YTMUOfflinePlayerPage
 
@@ -204,10 +209,21 @@ static UIColor *backgroundColor(UIImage *image) {
 
     UIView *coverArea = [[UIView alloc] init];
     [coverArea addSubview:self.coverView];
+    self.lyricsView = [[YTMULyricsView alloc] init];
+    self.lyricsView.translatesAutoresizingMaskIntoConstraints = NO;
+    [coverArea addSubview:self.lyricsView];
 
     self.titleLabel = [self labelWithFont:[UIFont systemFontOfSize:24 weight:UIFontWeightBold] color:[UIColor whiteColor]];
     self.titleLabel.numberOfLines = 2;
     self.artistLabel = [self labelWithFont:[UIFont systemFontOfSize:17] color:dimmed];
+
+    self.lyricsButton = iconButton(@"quote.bubble", 20, LOC(@"LYRICS"), self, @selector(toggleLyrics));
+    UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
+    names.axis = UILayoutConstraintAxisVertical;
+    names.spacing = 6;
+    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.lyricsButton]];
+    info.alignment = UIStackViewAlignmentCenter;
+    info.spacing = 12;
 
     self.slider = [[UISlider alloc] init];
     self.slider.minimumTrackTintColor = [UIColor whiteColor];
@@ -235,12 +251,12 @@ static UIColor *backgroundColor(UIImage *image) {
     controls.distribution = UIStackViewDistributionEqualSpacing;
     controls.alignment = UIStackViewAlignmentCenter;
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, self.titleLabel, self.artistLabel, self.slider, times, controls]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, info, self.slider, times, controls]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 6;
     [stack setCustomSpacing:16 afterView:header];
     [stack setCustomSpacing:24 afterView:coverArea];
-    [stack setCustomSpacing:20 afterView:self.artistLabel];
+    [stack setCustomSpacing:20 afterView:info];
     [stack setCustomSpacing:0 afterView:self.slider];
     [stack setCustomSpacing:20 afterView:times];
     [self.view addSubview:stack];
@@ -268,10 +284,15 @@ static UIColor *backgroundColor(UIImage *image) {
         [self.coverView.centerXAnchor constraintEqualToAnchor:coverArea.centerXAnchor],
         [self.coverView.centerYAnchor constraintEqualToAnchor:coverArea.centerYAnchor],
 
+        [self.lyricsView.topAnchor constraintEqualToAnchor:coverArea.topAnchor],
+        [self.lyricsView.bottomAnchor constraintEqualToAnchor:coverArea.bottomAnchor],
+        [self.lyricsView.leadingAnchor constraintEqualToAnchor:coverArea.leadingAnchor],
+        [self.lyricsView.trailingAnchor constraintEqualToAnchor:coverArea.trailingAnchor],
+
         [self.playButton.widthAnchor constraintEqualToConstant:72],
         [self.playButton.heightAnchor constraintEqualToConstant:72]
     ]];
-    for (UIButton *button in @[closeButton, queueButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
+    for (UIButton *button in @[closeButton, queueButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
         [constraints addObject:[button.widthAnchor constraintEqualToConstant:44]];
         [constraints addObject:[button.heightAnchor constraintEqualToConstant:44]];
     }
@@ -321,6 +342,13 @@ static UIColor *backgroundColor(UIImage *image) {
     [self.playButton setImage:[UIImage systemImageNamed:player.isPlaying ? @"pause.fill" : @"play.fill"] forState:UIControlStateNormal];
     self.playButton.accessibilityLabel = player.isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
 
+    // Only looks for lyrics once they are shown
+    self.coverView.hidden = showsLyrics;
+    self.lyricsView.hidden = !showsLyrics;
+    if (showsLyrics) self.lyricsView.song = song;
+    self.lyricsButton.alpha = showsLyrics ? 1.0 : 0.4;
+    self.lyricsButton.accessibilityTraits = UIAccessibilityTraitButton | (showsLyrics ? UIAccessibilityTraitSelected : 0);
+
     self.shuffleButton.alpha = player.isShuffled ? 1.0 : 0.4;
     self.shuffleButton.selected = NO;
     self.shuffleButton.accessibilityTraits = UIAccessibilityTraitButton | (player.isShuffled ? UIAccessibilityTraitSelected : 0);
@@ -332,6 +360,7 @@ static UIColor *backgroundColor(UIImage *image) {
 }
 
 - (void)refreshTime {
+    [self.lyricsView refreshTime];
     if (self.slider.isTracking) return;
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
     NSTimeInterval duration = player.duration;
@@ -372,6 +401,11 @@ static UIColor *backgroundColor(UIImage *image) {
     player.repeatMode = (player.repeatMode + 1) % 3;
 }
 
+- (void)toggleLyrics {
+    showsLyrics = !showsLyrics;
+    [self refresh];
+}
+
 - (void)showQueue {
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[[YTMUOfflineQueuePage alloc] initWithStyle:UITableViewStylePlain]];
     navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
@@ -387,7 +421,8 @@ static UIColor *backgroundColor(UIImage *image) {
 - (BOOL)gestureRecognizerShouldBegin:(UIPanGestureRecognizer *)pan {
     CGPoint velocity = [pan velocityInView:self.view];
     BOOL isOnSlider = CGRectContainsPoint(CGRectInset(self.slider.bounds, 0, -10), [pan locationInView:self.slider]);
-    return !isOnSlider && velocity.y > fabs(velocity.x);
+    BOOL isOnLyrics = !self.lyricsView.hidden && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView]);
+    return !isOnSlider && !isOnLyrics && velocity.y > fabs(velocity.x);
 }
 
 - (void)didPan:(UIPanGestureRecognizer *)pan {

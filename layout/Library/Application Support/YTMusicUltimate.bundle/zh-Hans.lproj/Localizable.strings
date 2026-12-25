@@ -49,7 +49,6 @@
 "DEFAULT_FOLDER" = "离线歌曲";
 "ALL_FOLDERS" = "全部";
 "NEW_FOLDER" = "新建文件夹";
-"FOLDER_NAME" = "文件夹名称";
 "FOLDER_NAME_INVALID" = "无法使用这个文件夹名称";
 "RENAME_FOLDER" = "重命名文件夹";
 "DELETE_FOLDER" = "删除文件夹";
@@ -60,6 +59,20 @@
 "SELECT_ALL" = "全选";
 "SONG_COUNT" = "%ld 首歌曲";
 "SOME_FAILED" = "有项目无法更改";
+
+"LYRICS" = "歌词";
+"LYRICS_SEARCHING" = "正在查找歌词…";
+"LYRICS_NOT_FOUND" = "找不到歌词";
+"LYRICS_FAILED" = "无法加载歌词";
+"CHOOSE_LYRICS" = "搜索其他歌词";
+"LYRICS_DOWNLOAD" = "下载缺少的歌词（%ld）";
+"LYRICS_STOP" = "停止下载歌词";
+"LYRICS_DONE" = "已找到 %ld 首歌曲的歌词";
+"SEARCH_SONGS" = "搜索歌曲或歌手";
+"NO_RESULTS" = "没有符合的歌曲";
+"CHANGE_COVER" = "更换封面";
+"CHOOSE_PHOTO" = "从照片选择";
+"REMOVE_COVER" = "移除自定义封面";
 "PLAYLIST_NOT_FOUND" = "找不到歌曲。播放列表必须是公开或不公开列出，不支持合辑电台和“喜欢的音乐”";
 "PLAYLIST_ALREADY_SAVED" = "这个播放列表的歌曲都已经下载了";
 "PLAYLIST_FINISHED" = "下载完成。成功 %ld 首，未下载 %ld 首";

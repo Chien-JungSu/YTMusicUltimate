@@ -55,6 +55,22 @@ static __weak UIWindow *previousKeyWindow;
     [self present:sheet];
 }
 
++ (void)chooseFrom:(NSArray<NSString *> *)titles title:(NSString *)title completion:(void (^)(NSUInteger))completion {
+    if (pickerWindow) return;
+
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [titles enumerateObjectsUsingBlock:^(NSString *option, NSUInteger index, BOOL *stop) {
+        [sheet addAction:[UIAlertAction actionWithTitle:option style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self close];
+            completion(index);
+        }]];
+    }];
+    [sheet addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        [self close];
+    }]];
+    [self present:sheet];
+}
+
 + (void)createFolderWithSuggestedName:(NSString *)suggestedName completion:(void (^)(NSString *))completion {
     [self askNameWithTitle:LOC(@"NEW_FOLDER") text:suggestedName completion:^(NSString *name) {
         NSString *folder = [YTMUOfflineLibrary createFolder:name];
@@ -73,7 +89,7 @@ static __weak UIWindow *previousKeyWindow;
     __weak UIAlertController *weakAlert = alert;
     [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
         textField.text = text;
-        textField.placeholder = LOC(@"FOLDER_NAME");
+        textField.placeholder = title;
         textField.clearButtonMode = UITextFieldViewModeAlways;
     }];
     [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {

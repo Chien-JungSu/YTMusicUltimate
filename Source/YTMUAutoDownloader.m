@@ -2,6 +2,7 @@
 #import <Network/Network.h>
 #import "FFMpegDownloader.h"
 #import "YTMUOfflineLibrary.h"
+#import "YTMULyrics.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/YTIThumbnailDetails_Thumbnail.h"
 
@@ -404,6 +405,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
         [self rememberItem:item];
         [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadDataNotification" object:nil];
         [self downloadCoverForItem:item];
+        [YTMULyrics downloadForName:item.mediaName];
     }
 
     // Requested songs are shown on the progress page

@@ -1,5 +1,6 @@
 #import "FFMpegDownloader.h"
 #import "YTMUOfflineLibrary.h"
+#import "YTMULyrics.h"
 
 @implementation FFMpegDownloader {
 
@@ -86,6 +87,7 @@
                 BOOL isMoved = [[NSFileManager defaultManager] moveItemAtURL:destinationURL toURL:outputURL error:nil];
 
                 if (isMoved) {
+                    [YTMULyrics downloadForName:self.mediaName];
                     [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadDataNotification" object:nil];
                     self.hud = [MBProgressHUD showHUDAddedTo:[UIApplication sharedApplication].keyWindow animated:YES];
                     self.hud.mode = MBProgressHUDModeCustomView;

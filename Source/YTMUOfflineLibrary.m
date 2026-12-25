@@ -4,7 +4,25 @@
 
 static NSString *const kSortKey = @"YTMUltimateOfflineSort";
 
+@interface YTMUOfflineSong ()
+@property (nonatomic, copy) NSString *searchableName;
+@end
+
 @implementation YTMUOfflineSong
+
+- (void)setPath:(NSString *)path {
+    _path = [path copy];
+    self.searchableName = nil;
+}
+
+// Every word must be somewhere in the artist or title
+- (BOOL)matchesSearch:(NSString *)text {
+    if (!self.searchableName) self.searchableName = [YTMUOfflineLibrary searchableText:self.name];
+    for (NSString *word in [[YTMUOfflineLibrary searchableText:text] componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]) {
+        if (word.length > 0 && ![self.searchableName containsString:word]) return NO;
+    }
+    return YES;
+}
 
 - (NSString *)name {
     return self.path.lastPathComponent.stringByDeletingPathExtension;
@@ -30,6 +48,10 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
 
 - (NSURL *)coverURL {
     return [[YTMUOfflineLibrary URLOfFolder:self.folder] URLByAppendingPathComponent:[self.name stringByAppendingString:@".png"]];
+}
+
+- (NSURL *)lyricsURL {
+    return [[YTMUOfflineLibrary URLOfFolder:self.folder] URLByAppendingPathComponent:[self.name stringByAppendingString:@".lrc"]];
 }
 
 - (UIImage *)loadCover {
@@ -107,12 +129,79 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
     return songs;
 }
 
-+ (NSURL *)audioURLForName:(NSString *)name {
++ (YTMUOfflineSong *)songForName:(NSString *)name {
     for (NSString *folder in [self allFolders]) {
-        NSURL *url = [[self URLOfFolder:folder] URLByAppendingPathComponent:[name stringByAppendingString:@".m4a"]];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:url.path]) return url;
+        YTMUOfflineSong *song = [[YTMUOfflineSong alloc] init];
+        song.path = [folder stringByAppendingPathComponent:[name stringByAppendingString:@".m4a"]];
+        if ([[NSFileManager defaultManager] fileExistsAtPath:song.audioURL.path]) return song;
     }
     return nil;
+}
+
++ (NSURL *)audioURLForName:(NSString *)name {
+    return [self songForName:name].audioURL;
+}
+
++ (NSString *)searchableText:(NSString *)text {
+    text = text.precomposedStringWithCompatibilityMapping;
+    text = [text stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: text;
+    text = [text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
+    return text.precomposedStringWithCanonicalMapping;
+}
+
+#pragma mark - Folder covers
+
++ (NSURL *)customCoverURLOfFolder:(NSString *)folder {
+    return [[self URLOfFolder:folder] URLByAppendingPathComponent:@".cover.jpg"];
+}
+
++ (BOOL)hasCustomCoverOfFolder:(NSString *)folder {
+    return [[NSFileManager defaultManager] fileExistsAtPath:[self customCoverURLOfFolder:folder].path];
+}
+
++ (BOOL)setCover:(UIImage *)cover ofFolder:(NSString *)folder {
+    NSURL *url = [self customCoverURLOfFolder:folder];
+    if (!cover) return [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    if (cover.size.width <= 0 || cover.size.height <= 0) return NO;
+
+    UIImage *image = [self squareImageOfSize:600 covers:@[cover]];
+    [[NSFileManager defaultManager] createDirectoryAtURL:[self URLOfFolder:folder] withIntermediateDirectories:YES attributes:nil error:nil];
+    return [UIImageJPEGRepresentation(image, 0.9) writeToURL:url atomically:YES];
+}
+
++ (UIImage *)coverOfFolder:(NSString *)folder songs:(NSArray<YTMUOfflineSong *> *)songs {
+    UIImage *customCover = [UIImage imageWithContentsOfFile:[self customCoverURLOfFolder:folder].path];
+    if (customCover) return customCover;
+
+    NSMutableArray<UIImage *> *covers = [NSMutableArray array];
+    for (YTMUOfflineSong *song in songs) {
+        UIImage *cover = [song loadCover];
+        if (cover.size.width > 0 && cover.size.height > 0) [covers addObject:cover];
+        if (covers.count == 4) break;
+    }
+    if (covers.count == 0) return nil;
+    return [self squareImageOfSize:300 covers:covers.count == 4 ? covers : @[covers.firstObject]];
+}
+
+// One that fills it, or four in the corners
++ (UIImage *)squareImageOfSize:(CGFloat)size covers:(NSArray<UIImage *> *)covers {
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = 1;
+    format.opaque = YES;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size) format:format];
+
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGFloat side = covers.count == 4 ? size / 2 : size;
+        [covers enumerateObjectsUsingBlock:^(UIImage *cover, NSUInteger index, BOOL *stop) {
+            CGRect square = CGRectMake(index % 2 * side, index / 2 * side, side, side);
+            CGFloat scale = side / MIN(cover.size.width, cover.size.height);
+            CGSize coverSize = CGSizeMake(cover.size.width * scale, cover.size.height * scale);
+            CGContextSaveGState(context.CGContext);
+            UIRectClip(square);
+            [cover drawInRect:CGRectMake(CGRectGetMidX(square) - coverSize.width / 2, CGRectGetMidY(square) - coverSize.height / 2, coverSize.width, coverSize.height)];
+            CGContextRestoreGState(context.CGContext);
+        }];
+    }];
 }
 
 #pragma mark - Folders
@@ -189,10 +278,10 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
     NSFileManager *manager = [NSFileManager defaultManager];
     if (![manager moveItemAtURL:song.audioURL toURL:movedSong.audioURL error:nil]) return nil;
 
-    // Not every song has a cover. A leftover one would belong to a song that is gone.
-    if ([manager fileExistsAtPath:song.coverURL.path]) {
-        [manager removeItemAtURL:movedSong.coverURL error:nil];
-        [manager moveItemAtURL:song.coverURL toURL:movedSong.coverURL error:nil];
+    // Not every song has a cover and lyrics. Leftover ones would belong to a song that is gone.
+    for (NSString *key in @[@"coverURL", @"lyricsURL"]) {
+        [manager removeItemAtURL:[movedSong valueForKey:key] error:nil];
+        [manager moveItemAtURL:[song valueForKey:key] toURL:[movedSong valueForKey:key] error:nil];
     }
     return movedSong.path;
 }
@@ -231,6 +320,7 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
     for (YTMUOfflineSong *song in songs) {
         if ([[NSFileManager defaultManager] removeItemAtURL:song.audioURL error:nil]) {
             [[NSFileManager defaultManager] removeItemAtURL:song.coverURL error:nil];
+            [[NSFileManager defaultManager] removeItemAtURL:song.lyricsURL error:nil];
             [paths addObject:song.path];
         } else {
             success = NO;

@@ -10,7 +10,9 @@
 @property (nonatomic, readonly) NSString *folder; // Empty for the default folder
 @property (nonatomic, readonly) NSURL *audioURL;
 @property (nonatomic, readonly) NSURL *coverURL;
+@property (nonatomic, readonly) NSURL *lyricsURL; // See YTMULyrics
 - (UIImage *)loadCover;
+- (BOOL)matchesSearch:(NSString *)text;
 @end
 
 typedef NS_ENUM(NSInteger, YTMUOfflineSort) {
@@ -47,4 +49,13 @@ typedef NS_ENUM(NSInteger, YTMUOfflineSort) {
 
 // Looks for "Artist - Title" in every folder, nil if it isn't saved
 + (NSURL *)audioURLForName:(NSString *)name;
++ (YTMUOfflineSong *)songForName:(NSString *)name;
+
+// Without case, accents and the difference between traditional and simplified Chinese
++ (NSString *)searchableText:(NSString *)text;
+
+// The chosen picture is a hidden file in the folder. Without one it is made of the covers of the songs.
++ (BOOL)hasCustomCoverOfFolder:(NSString *)folder;
++ (UIImage *)coverOfFolder:(NSString *)folder songs:(NSArray<YTMUOfflineSong *> *)songs;
++ (BOOL)setCover:(UIImage *)cover ofFolder:(NSString *)folder; // nil removes it
 @end

@@ -62,7 +62,7 @@ static void saveSetting(NSString *key, NSInteger value) {
     self.player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
 
     __weak YTMUOfflinePlayer *weakSelf = self;
-    [self.player addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(0.5, 600) queue:dispatch_get_main_queue() usingBlock:^(CMTime time) {
+    [self.player addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(0.25, 600) queue:dispatch_get_main_queue() usingBlock:^(CMTime time) {
         [weakSelf didProgress];
     }];
 

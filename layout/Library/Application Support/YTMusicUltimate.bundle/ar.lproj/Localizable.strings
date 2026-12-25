@@ -49,7 +49,6 @@
 "DEFAULT_FOLDER" = "Offline songs";
 "ALL_FOLDERS" = "All";
 "NEW_FOLDER" = "New folder";
-"FOLDER_NAME" = "Folder name";
 "FOLDER_NAME_INVALID" = "This folder name can't be used";
 "RENAME_FOLDER" = "Rename folder";
 "DELETE_FOLDER" = "Delete folder";
@@ -60,6 +59,20 @@
 "SELECT_ALL" = "Select all";
 "SONG_COUNT" = "%ld songs";
 "SOME_FAILED" = "Something could not be changed";
+
+"LYRICS" = "Lyrics";
+"LYRICS_SEARCHING" = "Looking for lyrics…";
+"LYRICS_NOT_FOUND" = "No lyrics found";
+"LYRICS_FAILED" = "Lyrics could not be loaded";
+"CHOOSE_LYRICS" = "Search for other lyrics";
+"LYRICS_DOWNLOAD" = "Download missing lyrics (%ld)";
+"LYRICS_STOP" = "Stop downloading lyrics";
+"LYRICS_DONE" = "Lyrics found for %ld songs";
+"SEARCH_SONGS" = "Search songs or artists";
+"NO_RESULTS" = "No results";
+"CHANGE_COVER" = "Change cover";
+"CHOOSE_PHOTO" = "Choose from photos";
+"REMOVE_COVER" = "Remove custom cover";
 "PLAYLIST_NOT_FOUND" = "No songs found. The playlist must be public or unlisted, mixes and liked songs are not supported";
 "PLAYLIST_ALREADY_SAVED" = "All songs of this playlist are already saved";
 "PLAYLIST_FINISHED" = "Finished. Saved: %ld, not saved: %ld";

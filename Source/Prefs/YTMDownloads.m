@@ -2,11 +2,23 @@
 #import "../YTMUPlaylistDownloader.h"
 #import "../YTMUOfflinePlayerPage.h"
 #import "../YTMUFolderPicker.h"
+#import "../YTMULyrics.h"
 
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
+static const CGFloat kHeaderSpacing = 12;
+static const CGFloat kFolderCoverSize = 96;
 
-@interface YTMDownloads ()
+@interface YTMDownloads () <UITextFieldDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate>
+@property (nonatomic, copy) NSArray<YTMUOfflineSong *> *folderSongs; // audioFiles are those that match the search
+@property (nonatomic, copy) NSArray<YTMUOfflineSong *> *songsWithoutLyrics;
+@property (nonatomic, strong) UISearchTextField *searchField;
+@property (nonatomic, strong) UIStackView *folderInfo;
+@property (nonatomic, strong) UIButton *folderCover;
+@property (nonatomic, copy) NSString *folderCoverKey; // What it was made of
+@property (nonatomic, strong) UILabel *folderName;
+@property (nonatomic, strong) UILabel *folderCount;
+@property (nonatomic, copy) NSString *pickingFolder;
 @property (nonatomic, strong) YTMUOfflineMiniPlayer *miniPlayer;
 @property (nonatomic, strong) NSLayoutConstraint *miniPlayerBottom;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
@@ -43,6 +55,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     self.covers = [[NSCache alloc] init];
     self.selectedPaths = [NSMutableSet set];
     self.tableView.allowsMultipleSelectionDuringEditing = YES;
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self setUpHeader];
     [self maybeShowEmptyState];
     [self refreshAudioFiles];
@@ -156,9 +169,11 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     if (!self.isSelecting) return;
 
     NSMutableSet *existingPaths = [NSMutableSet set];
+    for (YTMUOfflineSong *song in self.folderSongs) {
+        if ([self.selectedPaths containsObject:song.path]) [existingPaths addObject:song.path];
+    }
     [self.audioFiles enumerateObjectsUsingBlock:^(YTMUOfflineSong *song, NSUInteger index, BOOL *stop) {
-        if (![self.selectedPaths containsObject:song.path]) return;
-        [existingPaths addObject:song.path];
+        if (![existingPaths containsObject:song.path]) return;
         [self.tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
     }];
     self.selectedPaths = existingPaths;
@@ -169,36 +184,58 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     NSArray<NSString *> *folders = [YTMUOfflineLibrary folders];
     if (self.folder.length > 0 && ![folders containsObject:self.folder]) self.folder = nil;
 
-    self.audioFiles = [[YTMUOfflineLibrary songsInFolder:self.folder] mutableCopy];
-    self.headerButtons.hidden = self.audioFiles.count == 0;
+    self.folderSongs = [YTMUOfflineLibrary songsInFolder:self.folder];
+    [self filterSongs];
     if (![folders isEqualToArray:self.folders]) {
         self.folders = folders;
         [self updateChips];
     }
 
-    self.imageView.tintColor = self.audioFiles.count == 0 ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
-    self.label.textColor = self.audioFiles.count == 0 ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
+    [self updateFolderInfo];
+    [self updateHeaderHeight];
+}
+
+- (void)filterSongs {
+    NSString *search = [self.searchField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    NSPredicate *predicate = [NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
+        return search.length == 0 || [song matchesSearch:search];
+    }];
+    self.audioFiles = [[self.folderSongs filteredArrayUsingPredicate:predicate] mutableCopy];
+    self.songsWithoutLyrics = [self.audioFiles filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
+        return ![YTMULyrics isSavedForSong:song];
+    }]];
+
+    // An empty folder has other rows there
+    BOOL showsEmptyState = self.folderSongs.count == 0 && !self.folder;
+    self.imageView.tintColor = showsEmptyState ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
+    self.label.textColor = self.imageView.tintColor;
+}
+
+- (void)didChangeSearch {
+    [self filterSongs];
+    [self reloadTable];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
 }
 
 #pragma mark - Table view stuff
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"\n\n" : nil; //Temporary, see YTMTab.x
+    return nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 1 ? @"\n\n\n" : nil; //Temporary, see YTMTab.x
+    if (section == 0) return self.folderSongs.count > 0 && self.audioFiles.count == 0 ? LOC(@"NO_RESULTS") : nil;
+    return @"\n\n\n"; //Temporary, see YTMTab.x
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if (section != 0) return UITableViewAutomaticDimension;
-    return kNavigationBarSpace + (self.audioFiles.count > 0 ? 100 : 48);
+    return section == 0 ? CGFLOAT_MIN : UITableViewAutomaticDimension;
 }
 
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    return section == 0 ? self.header : nil;
-}
-
-// Kept while the table reloads, so that the folders stay scrolled
+// Not a section header, reloading the table would close the keyboard
 - (void)setUpHeader {
     self.chips = [[UIStackView alloc] init];
     self.chips.spacing = 8;
@@ -206,7 +243,6 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 
     UIScrollView *scrollView = [[UIScrollView alloc] init];
     scrollView.showsHorizontalScrollIndicator = NO;
-    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     [scrollView addSubview:self.chips];
 
     UIButton *sortButton = [self buttonWithTitle:nil icon:@"arrow.up.arrow.down" action:@selector(chooseSort:)];
@@ -218,21 +254,36 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 
     self.headerButtons = [[UIStackView alloc] initWithArrangedSubviews:@[playButton, shuffleButton, sortButton, selectButton]];
     self.headerButtons.spacing = 8;
-    self.headerButtons.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.searchField = [[UISearchTextField alloc] init];
+    self.searchField.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.searchField.placeholder = LOC(@"SEARCH_SONGS");
+    self.searchField.returnKeyType = UIReturnKeySearch;
+    self.searchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.searchField.delegate = self;
+    [self.searchField addTarget:self action:@selector(didChangeSearch) forControlEvents:UIControlEventEditingChanged];
+
+    [self setUpFolderInfo];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.searchField, scrollView, self.folderInfo, self.headerButtons]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = kHeaderSpacing;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.header = [[UIView alloc] init];
     self.header.clipsToBounds = YES;
-    [self.header addSubview:scrollView];
-    [self.header addSubview:self.headerButtons];
+    self.header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self.header addSubview:stack];
 
     // The table gives the header no width at first
-    NSLayoutConstraint *trailing = [self.headerButtons.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor];
+    NSLayoutConstraint *trailing = [stack.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-16];
     trailing.priority = UILayoutPriorityDefaultHigh;
 
     [NSLayoutConstraint activateConstraints:@[
-        [scrollView.topAnchor constraintEqualToAnchor:self.header.topAnchor constant:kNavigationBarSpace],
-        [scrollView.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor],
-        [scrollView.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:self.header.topAnchor constant:kNavigationBarSpace],
+        [stack.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor constant:16],
+        trailing,
+
+        [self.searchField.heightAnchor constraintEqualToConstant:36],
         [scrollView.heightAnchor constraintEqualToConstant:36],
 
         [self.chips.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
@@ -241,14 +292,113 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
         [self.chips.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
         [self.chips.heightAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.heightAnchor],
 
-        [self.headerButtons.topAnchor constraintEqualToAnchor:scrollView.bottomAnchor constant:12],
-        [self.headerButtons.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor],
-        trailing,
         [self.headerButtons.heightAnchor constraintEqualToConstant:40],
         [playButton.widthAnchor constraintEqualToAnchor:shuffleButton.widthAnchor],
         [sortButton.widthAnchor constraintEqualToConstant:44],
         [selectButton.widthAnchor constraintEqualToConstant:44]
     ]];
+}
+
+- (void)updateHeaderHeight {
+    self.folderInfo.hidden = !self.folder;
+    self.headerButtons.hidden = self.folderSongs.count == 0;
+
+    CGFloat height = kNavigationBarSpace + 36 + kHeaderSpacing + 36 + kHeaderSpacing;
+    if (!self.folderInfo.hidden) height += kFolderCoverSize + kHeaderSpacing;
+    if (!self.headerButtons.hidden) height += 40 + kHeaderSpacing;
+    if (self.tableView.tableHeaderView && CGRectGetHeight(self.header.frame) == height) return;
+
+    self.header.frame = CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), height);
+    self.tableView.tableHeaderView = self.header; // Only setting it again changes the height
+}
+
+#pragma mark - Folder cover
+
+- (void)setUpFolderInfo {
+    self.folderCover = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.folderCover.imageView.contentMode = UIViewContentModeScaleAspectFill;
+    self.folderCover.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    self.folderCover.tintColor = [UIColor lightGrayColor];
+    self.folderCover.layer.cornerRadius = 6;
+    self.folderCover.clipsToBounds = YES;
+    self.folderCover.accessibilityLabel = LOC(@"CHANGE_COVER");
+    [self.folderCover addTarget:self action:@selector(changeCover) forControlEvents:UIControlEventTouchUpInside];
+
+    self.folderName = [[UILabel alloc] init];
+    self.folderName.textColor = [UIColor whiteColor];
+    self.folderName.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    self.folderName.numberOfLines = 2;
+    self.folderCount = [[UILabel alloc] init];
+    self.folderCount.textColor = [UIColor lightGrayColor];
+    self.folderCount.font = [UIFont systemFontOfSize:14];
+
+    UIButton *changeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [changeButton setTitle:LOC(@"CHANGE_COVER") forState:UIControlStateNormal];
+    changeButton.tintColor = [UIColor whiteColor];
+    changeButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [changeButton addTarget:self action:@selector(changeCover) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[self.folderName, self.folderCount, changeButton]];
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.alignment = UIStackViewAlignmentLeading;
+
+    self.folderInfo = [[UIStackView alloc] initWithArrangedSubviews:@[self.folderCover, labels]];
+    self.folderInfo.alignment = UIStackViewAlignmentCenter;
+    self.folderInfo.spacing = 14;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.folderCover.widthAnchor constraintEqualToConstant:kFolderCoverSize],
+        [self.folderCover.heightAnchor constraintEqualToConstant:kFolderCoverSize]
+    ]];
+}
+
+- (void)updateFolderInfo {
+    if (!self.folder) return;
+    self.folderName.text = [YTMUOfflineLibrary displayNameOfFolder:self.folder];
+    self.folderCount.text = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.folderSongs.count];
+
+    // Drawing it takes a moment, and this is called whenever a song is saved
+    NSMutableArray<YTMUOfflineSong *> *songs = [NSMutableArray array];
+    BOOL isCustom = [YTMUOfflineLibrary hasCustomCoverOfFolder:self.folder];
+    for (YTMUOfflineSong *song in isCustom ? @[] : self.folderSongs) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:song.coverURL.path]) [songs addObject:song];
+        if (songs.count == 4) break;
+    }
+    NSString *key = [NSString stringWithFormat:@"%@/%d/%@", self.folder, isCustom, [[songs valueForKey:@"path"] componentsJoinedByString:@"/"]];
+    if ([key isEqualToString:self.folderCoverKey]) return;
+    self.folderCoverKey = key;
+
+    UIImage *cover = [YTMUOfflineLibrary coverOfFolder:self.folder songs:songs];
+    [self.folderCover setImage:cover ? [cover imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] : [UIImage systemImageNamed:@"music.note.list"] forState:UIControlStateNormal];
+}
+
+- (void)changeCover {
+    NSString *folder = self.folder;
+    NSMutableArray *options = [NSMutableArray arrayWithObject:LOC(@"CHOOSE_PHOTO")];
+    if ([YTMUOfflineLibrary hasCustomCoverOfFolder:folder]) [options addObject:LOC(@"REMOVE_COVER")];
+
+    [YTMUFolderPicker chooseFrom:options title:LOC(@"CHANGE_COVER") completion:^(NSUInteger index) {
+        if (index == 1) {
+            [YTMUOfflineLibrary setCover:nil ofFolder:folder];
+            [self reloadData];
+            return;
+        }
+
+        self.pickingFolder = folder;
+        UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+        picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+        picker.allowsEditing = YES; // Lets the user crop it to a square
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    }];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> *)info {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    UIImage *image = info[UIImagePickerControllerEditedImage] ?: info[UIImagePickerControllerOriginalImage];
+    BOOL success = image && [YTMUOfflineLibrary setCover:image ofFolder:self.pickingFolder];
+    self.folderCoverKey = nil;
+    [self reloadData];
+    if (!success) [self showToast:LOC(@"SOME_FAILED")];
 }
 
 #pragma mark - Folders
@@ -302,6 +452,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 
 - (void)createFolder {
     [YTMUFolderPicker createFolderWithSuggestedName:nil completion:^(NSString *folder) {
+        self.searchField.text = nil;
         [self showFolder:folder];
     }];
 }
@@ -416,16 +567,18 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (void)selectAllSongs {
-    BOOL areAllSelected = self.selectedPaths.count == self.audioFiles.count;
-    [self.selectedPaths removeAllObjects];
-    if (!areAllSelected) {
-        for (YTMUOfflineSong *song in self.audioFiles) [self.selectedPaths addObject:song.path];
+    // Only those that are listed, others may be selected from before searching
+    NSSet *listedPaths = [NSSet setWithArray:[self.audioFiles valueForKey:@"path"]];
+    if ([listedPaths isSubsetOfSet:self.selectedPaths]) {
+        [self.selectedPaths minusSet:listedPaths];
+    } else {
+        [self.selectedPaths unionSet:listedPaths];
     }
     [self reloadTable];
 }
 
 - (NSArray<YTMUOfflineSong *> *)selectedSongs {
-    return [self.audioFiles filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
+    return [self.folderSongs filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
         return [self.selectedPaths containsObject:song.path];
     }]];
 }
@@ -497,8 +650,12 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (void)playIndex:(NSUInteger)index {
-    if (index >= self.audioFiles.count) return;
-    [[YTMUOfflinePlayer sharedInstance] playSongs:[self.audioFiles copy] startingAt:index];
+    [self playSongs:[self.audioFiles copy] startingAt:index];
+}
+
+- (void)playSongs:(NSArray<YTMUOfflineSong *> *)songs startingAt:(NSUInteger)index {
+    if (index >= songs.count) return;
+    [[YTMUOfflinePlayer sharedInstance] playSongs:songs startingAt:index];
     [YTMUOfflinePlayerPage presentFrom:self];
 }
 
@@ -597,6 +754,12 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     if (self.folder.length > 0) {
         [actions addObject:@{@"title": LOC(@"RENAME_FOLDER"), @"icon": @"pencil", @"action": @"renameFolder"}];
         [actions addObject:@{@"title": LOC(@"DELETE_FOLDER"), @"icon": @"folder.badge.minus", @"action": @"deleteFolder", @"isDestructive": @YES}];
+    }
+    if (YTMULyrics.isDownloading) {
+        [actions addObject:@{@"title": LOC(@"LYRICS_STOP"), @"icon": @"stop.circle", @"action": @"stopLyrics"}];
+    } else if (self.songsWithoutLyrics.count > 0) {
+        NSString *title = [NSString stringWithFormat:LOC(@"LYRICS_DOWNLOAD"), (long)self.songsWithoutLyrics.count];
+        [actions addObject:@{@"title": title, @"icon": @"quote.bubble", @"action": @"downloadLyrics"}];
     }
     if (self.audioFiles.count > 0) {
         [actions addObject:@{@"title": LOC(@"SHARE_ALL"), @"icon": @"square.and.arrow.up.on.square", @"action": @"shareAll:"}];
@@ -728,7 +891,9 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     }
 
     if (indexPath.section == 0) {
-        [self playIndex:indexPath.row];
+        // A found song is followed by the rest of the folder
+        [self.searchField resignFirstResponder];
+        [self playSongs:self.folderSongs startingAt:[self.folderSongs indexOfObjectIdenticalTo:self.audioFiles[indexPath.row]]];
     }
 
     if (indexPath.section == 1) {
@@ -771,6 +936,18 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 
     alertView.customContentView = customView;
     [alertView show];
+}
+
+- (void)downloadLyrics {
+    [YTMULyrics downloadForSongs:self.songsWithoutLyrics completion:^(NSUInteger foundCount, BOOL failed) {
+        [self reloadData];
+        [self showToast:failed ? LOC(@"LYRICS_FAILED") : [NSString stringWithFormat:LOC(@"LYRICS_DONE"), (long)foundCount]];
+    }];
+    [self reloadData];
+}
+
+- (void)stopLyrics {
+    [YTMULyrics stopDownloading];
 }
 
 - (void)shareAll:(UIView *)sender {

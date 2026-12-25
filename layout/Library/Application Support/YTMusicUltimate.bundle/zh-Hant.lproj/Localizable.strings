@@ -49,7 +49,6 @@
 "DEFAULT_FOLDER" = "離線歌曲";
 "ALL_FOLDERS" = "全部";
 "NEW_FOLDER" = "新增資料夾";
-"FOLDER_NAME" = "資料夾名稱";
 "FOLDER_NAME_INVALID" = "無法使用這個資料夾名稱";
 "RENAME_FOLDER" = "重新命名資料夾";
 "DELETE_FOLDER" = "刪除資料夾";
@@ -60,6 +59,20 @@
 "SELECT_ALL" = "全選";
 "SONG_COUNT" = "%ld 首歌曲";
 "SOME_FAILED" = "有項目無法變更";
+
+"LYRICS" = "歌詞";
+"LYRICS_SEARCHING" = "正在尋找歌詞…";
+"LYRICS_NOT_FOUND" = "找不到歌詞";
+"LYRICS_FAILED" = "無法載入歌詞";
+"CHOOSE_LYRICS" = "搜尋其他歌詞";
+"LYRICS_DOWNLOAD" = "下載缺少的歌詞（%ld）";
+"LYRICS_STOP" = "停止下載歌詞";
+"LYRICS_DONE" = "已找到 %ld 首歌曲的歌詞";
+"SEARCH_SONGS" = "搜尋歌曲或歌手";
+"NO_RESULTS" = "沒有符合的歌曲";
+"CHANGE_COVER" = "更換封面";
+"CHOOSE_PHOTO" = "從照片選擇";
+"REMOVE_COVER" = "移除自訂封面";
 "PLAYLIST_NOT_FOUND" = "找不到歌曲。播放清單必須是公開或不公開（知道連結即可觀看），不支援合輯電台和「喜歡的音樂」";
 "PLAYLIST_ALREADY_SAVED" = "這個播放清單的歌曲都已經下載了";
 "PLAYLIST_FINISHED" = "下載完成。成功 %ld 首，未下載 %ld 首";
