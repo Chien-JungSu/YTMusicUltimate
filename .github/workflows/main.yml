@@ -20,6 +20,15 @@ on:
         required: true
         type: string
 
+      runner:
+        description: "Machine (try the Intel one if none is available)"
+        default: "macos-latest"
+        required: true
+        type: choice
+        options:
+          - macos-latest
+          - macos-26-intel
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -27,7 +36,7 @@ concurrency:
 jobs:
   build:
     name: Build YTMusicUltimate
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner }}
     permissions:
       contents: write
 
@@ -41,7 +50,7 @@ jobs:
       - name: Hide sensitive inputs
         uses: levibostian/action-hide-sensitive-inputs@v1
         with:
-          exclude_inputs: bundle_id,display_name
+          exclude_inputs: bundle_id,display_name,runner
 
       - name: Validate IPA URL
         run: |
@@ -69,8 +78,8 @@ jobs:
           cache-name: theos_cache_344ee59
         with:
           path: theos/
-          key: ${{ env.cache-name }}
-          restore-keys: ${{ env.cache-name }}
+          key: ${{ env.cache-name }}_${{ runner.arch }}
+          restore-keys: ${{ env.cache-name }}_${{ runner.arch }}
 
       - name: Setup Theos
         if: steps.theos.outputs.cache-hit != 'true'
