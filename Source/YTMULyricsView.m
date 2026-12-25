@@ -77,10 +77,13 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
     self.words = [NSMutableDictionary dictionary];
     self.measuringView = [[YTMULyricsLineView alloc] init];
-    self.furiganaButton = [self optionWithTitle:LOC(@"FURIGANA") key:kFuriganaKey];
-    self.romajiButton = [self optionWithTitle:LOC(@"ROMAJI") key:kRomajiKey];
+    self.furiganaButton = [self optionWithTitle:@"あ" key:kFuriganaKey];
+    self.romajiButton = [self optionWithTitle:@"Aa" key:kRomajiKey];
+    self.furiganaButton.accessibilityLabel = LOC(@"FURIGANA");
+    self.romajiButton.accessibilityLabel = LOC(@"ROMAJI");
     self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton]];
     self.options.spacing = 8;
+    self.options.distribution = UIStackViewDistributionFillEqually;
     self.options.hidden = YES;
     [self.tableView addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(didHoldLine:)]];
 
