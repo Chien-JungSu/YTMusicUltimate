@@ -300,3 +300,11 @@ static void postponeActive(BOOL active) {
     if (!areCommandsTaken) %orig;
 }
 %end
+
+// The pages of the app don't get touches where its player is, even while YTMDownloads hides it
+%hook YTMWatchView
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (((UIView *)self).alpha < 0.01) return NO;
+    return %orig;
+}
+%end
