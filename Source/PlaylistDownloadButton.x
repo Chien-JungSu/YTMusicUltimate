@@ -4,6 +4,15 @@
 #import "Headers/YTMBrowseViewController.h"
 #import "Headers/YTICommand.h"
 
+@interface GPBMessage : NSObject
+- (NSArray *)extensionsCurrentlySet;
+- (id)getExtension:(id)extension;
+@end
+
+@interface YTIYPCGetOfflineUpsellEndpoint : GPBMessage
+@property (nonatomic, copy, readwrite) NSString *params;
+@end
+
 static BOOL YTMU(NSString *key) {
     NSDictionary *YTMUltimateDict = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
     return [YTMUltimateDict[key] boolValue];
@@ -74,22 +83,56 @@ BOOL YTMUHandlePlaylistDownloadTap(UIView *view, NSString *nodeKey) {
 }
 %end
 
-// Accounts without Premium can get this instead. It downloads a song if there is one, and does nothing for a playlist.
-static BOOL didSendSongCommand = NO;
+// Accounts without Premium get this command from the button instead. The playlist id is inside of its
+// parameters: a URL encoded Base64 string of a protobuf message, with the id in field 2 or 3.
+// The parameters of a song only have a video id, which is shorter.
+static NSString *playlistIDFromUpsellParams(NSString *params) {
+    NSString *base64 = [params stringByRemovingPercentEncoding];
+    base64 = [[base64 stringByReplacingOccurrencesOfString:@"-" withString:@"+"] stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
+    base64 = [base64 stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"="]];
+    if (base64.length == 0) return nil;
+    base64 = [base64 stringByPaddingToLength:(base64.length + 3) / 4 * 4 withString:@"=" startingAtIndex:0];
+
+    NSData *data = [[NSData alloc] initWithBase64EncodedString:base64 options:0];
+    const uint8_t *bytes = data.bytes;
+    NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"] invertedSet];
+
+    for (NSUInteger i = 0; i + 2 < data.length; i++) {
+        BOOL isStringField = bytes[i] == 0x12 || bytes[i] == 0x1a;
+        NSUInteger length = bytes[i + 1];
+        if (!isStringField || length < 13 || length > 100 || i + 2 + length > data.length) continue;
+
+        NSString *playlistID = [[NSString alloc] initWithBytes:bytes + i + 2 length:length encoding:NSASCIIStringEncoding];
+        if (playlistID && [playlistID rangeOfCharacterFromSet:invalid].location == NSNotFound) return playlistID;
+    }
+    return nil;
+}
+
+static BOOL handleUpsellCommand(GPBMessage *command) {
+    if (!YTMU(@"YTMUltimateIsEnabled") || ![command respondsToSelector:@selector(extensionsCurrentlySet)]) return NO;
+
+    for (id extension in [command extensionsCurrentlySet]) {
+        YTIYPCGetOfflineUpsellEndpoint *endpoint = [command getExtension:extension];
+        if (![endpoint isKindOfClass:%c(YTIYPCGetOfflineUpsellEndpoint)]) continue;
+
+        NSString *playlistID = playlistIDFromUpsellParams(endpoint.params);
+        if (!playlistID) return NO;
+
+        [[YTMUPlaylistDownloader sharedInstance] toggleWithBrowseID:[@"VL" stringByAppendingString:playlistID]];
+        return YES;
+    }
+    return NO;
+}
 
 %hook YTMYPCGetOfflineUpsellEndpointCommandHandlerImpl
 - (void)executeWithCommand:(id)command entry:(id)entry fromView:(id)fromView sender:(id)sender {
-    didSendSongCommand = NO;
-    %orig;
-    if (didSendSongCommand || !YTMU(@"YTMUltimateIsEnabled")) return;
-
-    NSString *browseID = [fromView isKindOfClass:[UIResponder class]] ? browseIDForResponder(fromView) : nil;
-    if (browseID) [[YTMUPlaylistDownloader sharedInstance] toggleWithBrowseID:browseID];
+    if (!handleUpsellCommand(command)) %orig;
 }
+%end
 
-- (void)sendOfflineVideoCommandForEntry:(id)entry videoID:(id)videoID sender:(id)sender {
-    didSendSongCommand = YES;
-    %orig;
+%hook YTYPCGetOfflineUpsellEndpointCommandHandlerImpl
+- (void)executeWithCommand:(id)command entry:(id)entry fromView:(id)fromView sender:(id)sender {
+    if (!handleUpsellCommand(command)) %orig;
 }
 %end
 

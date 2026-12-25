@@ -134,16 +134,7 @@
         NSString *documentsDirectory = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
 
         UIImage *image = [UIImage imageWithContentsOfFile:[[documentsDirectory stringByAppendingPathComponent:@"YTMusicUltimate"] stringByAppendingPathComponent:imageName]];
-        CGFloat targetSize = 37.5;
-        CGFloat scaleFactor = targetSize / MAX(image.size.width, image.size.height);
-        CGSize scaledSize = CGSizeMake(image.size.width * scaleFactor, image.size.height * scaleFactor);
-        UIGraphicsBeginImageContextWithOptions(scaledSize, NO, 0.0);
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, scaledSize.width, scaledSize.height) cornerRadius:6] addClip];
-        [image drawInRect:CGRectMake(0, 0, scaledSize.width, scaledSize.height)];
-        UIImage *roundedImage = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        roundedImage = [roundedImage imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
-        cell.imageView.image = roundedImage;
+        cell.imageView.image = [self roundedImage:image];
     }
 
     else if (indexPath.section == 1) {
@@ -167,6 +158,21 @@
     }
 
     return cell;
+}
+
+- (UIImage *)roundedImage:(UIImage *)image {
+    // The cover may not be there (yet). Drawing it with an invalid size crashes on iOS 17 and newer.
+    if (image.size.width <= 0 || image.size.height <= 0) return nil;
+
+    CGFloat scaleFactor = 37.5 / MAX(image.size.width, image.size.height);
+    CGRect rect = CGRectMake(0, 0, image.size.width * scaleFactor, image.size.height * scaleFactor);
+
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:rect.size];
+    UIImage *roundedImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:6] addClip];
+        [image drawInRect:rect];
+    }];
+    return [roundedImage imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -233,7 +239,7 @@
 
         NSError *error = nil;
         [[NSFileManager defaultManager] moveItemAtURL:audioURL toURL:newAudioURL error:&error];
-        [[NSFileManager defaultManager] moveItemAtURL:coverURL toURL:newCoverURL error:&error];
+        [[NSFileManager defaultManager] moveItemAtURL:coverURL toURL:newCoverURL error:nil];
 
         if (!error) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -260,9 +266,9 @@
 
     YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
         BOOL audioRemoved = [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
-        BOOL coverRemoved = [[NSFileManager defaultManager] removeItemAtURL:coverURL error:nil];
+        [[NSFileManager defaultManager] removeItemAtURL:coverURL error:nil]; // Not every song has one
 
-        if (audioRemoved && coverRemoved) {
+        if (audioRemoved) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self.audioFiles removeObjectAtIndex:indexPath.row];
                 if (self.audioFiles.count > 0) {
