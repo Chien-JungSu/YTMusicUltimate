@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "เพิ่มตัวเลือกดาวน์โหลดเสียงโดยกดปุ่ม YTMUltimate ในเครื่องเล่น";
 "DOWNLOAD_COVER" = "ดาวน์โหลดภาพปก";
 "DOWNLOAD_COVER_DESC" = "เพิ่มตัวเลือกดาวน์โหลดภาพปกโดยกดปุ่ม YTMUltimate ในเครื่องเล่น";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "แสดงปุ่มปรับความเร็ว";
 "PLAYBACK_RATE_BUTTON_DESC" = "ใช้ในการปรับความเร็วการเล่น";
 "SELECTABLE_LYRICS" = "เลือกข้อความในเนื้อเพลงได้";

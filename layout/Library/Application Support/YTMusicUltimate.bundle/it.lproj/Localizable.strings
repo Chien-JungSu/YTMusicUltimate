@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "Aggiunge l'opzione per scaricare l'audio premendo il bottone YTMUltimate nel player";
 "DOWNLOAD_COVER" = "Scarica immagine di copertina";
 "DOWNLOAD_COVER_DESC" = "Aggiunge l'opzione per scaricare l'immagine di copertina premendo il bottone YTMUltimate nel player";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "Mostra bottone velocità di riproduzione";
 "PLAYBACK_RATE_BUTTON_DESC" = "Modifica la velocità di riproduzione";
 "SELECTABLE_LYRICS" = "Seleziona testo delle canzoni";

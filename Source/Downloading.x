@@ -22,18 +22,9 @@ static BOOL YTMU(NSString *key) {
 - (UIViewController *)_viewControllerForAncestor;
 @end
 
-// -[YTPlayerViewController playerResponse] is gone in YT Music 9.23; -contentPlayerResponse replaces it.
-// Calling the old selector raises "unrecognized selector" and aborts the app, so probe first.
-static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
-    if ([playerVC respondsToSelector:@selector(contentPlayerResponse)]) return playerVC.contentPlayerResponse;
-    if ([playerVC respondsToSelector:@selector(playerResponse)]) return playerVC.playerResponse;
-    return nil;
-}
-
 @interface ELMTouchCommandPropertiesHandler : NSObject
 - (void)downloadAudio:(YTPlayerViewController *)playerResponse;
 - (void)downloadCoverImage:(YTPlayerViewController *)playerResponse;
-- (NSString *)getURLFromManifest:(NSURL *)manifest;
 @end
 
 %hook ELMTouchCommandPropertiesHandler
@@ -110,7 +101,7 @@ static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
     ffmpeg.duration = round(playerVC.currentVideoTotalMediaTime);
 
     
-    NSString *extractedURL = [self getURLFromManifest:[NSURL URLWithString:urlStr]];
+    NSString *extractedURL = [FFMpegDownloader audioURLFromManifest:[NSURL URLWithString:urlStr]];
     
     if (extractedURL.length > 0) {
         [ffmpeg downloadAudio:extractedURL];
@@ -130,31 +121,6 @@ static YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
         alertView.subtitle = LOC(@"LINK_NOT_FOUND");
         [alertView show];
     }
-}
-
-%new
-- (NSString *)getURLFromManifest:(NSURL *)manifest {
-    NSData *manifestData = [NSData dataWithContentsOfURL:manifest];
-    NSString *manifestString = [[NSString alloc] initWithData:manifestData encoding:NSUTF8StringEncoding];
-    NSArray *manifestLines = [manifestString componentsSeparatedByString:@"\n"];
-
-    NSArray *groupIDS = @[@"234", @"233"]; // Our priority to find group id 234
-    for (NSString *groupID in groupIDS) {
-        for (NSString *line in manifestLines) {
-            NSString *searchString = [NSString stringWithFormat:@"TYPE=AUDIO,GROUP-ID=\"%@\"", groupID];
-            if ([line containsString:searchString]) {
-                NSRange startRange = [line rangeOfString:@"https://"];
-                NSRange endRange = [line rangeOfString:@"index.m3u8"];
-
-                if (startRange.location != NSNotFound && endRange.location != NSNotFound) {
-                    NSRange targetRange = NSMakeRange(startRange.location, NSMaxRange(endRange) - startRange.location);
-                    return [line substringWithRange:targetRange];
-                }
-            }
-        }
-    }
-
-    return nil;
 }
 
 %new

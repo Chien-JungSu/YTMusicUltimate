@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "点击原生下载按钮弹出下载菜单用于下载音频";
 "DOWNLOAD_COVER" = "下载封面";
 "DOWNLOAD_COVER_DESC" = "点击原生下载按钮弹出下载菜单用于下载封面图像";
+"AUTO_DOWNLOAD" = "播放时自动下载";
+"AUTO_DOWNLOAD_DESC" = "自动保存每首播放的歌曲。播放歌单即可逐首下载，会使用移动数据";
+"AUTO_DOWNLOAD_DONE" = "已自动下载";
+"AUTO_DOWNLOAD_FAILED" = "自动下载失败";
 "PLAYBACK_RATE_BUTTON" = "显示播放速度按钮";
 "PLAYBACK_RATE_BUTTON_DESC" = "调整播放速度";
 "SELECTABLE_LYRICS" = "复制歌词";

@@ -7,11 +7,12 @@
 #import "Utils/MBProgressHUD/MBProgressHUD.h"
 #import "Headers/Localization.h"
 
-@interface FFMpegDownloader : NSObject <LogDelegate, StatisticsDelegate>
+@interface FFMpegDownloader : NSObject <LogDelegate, StatisticsDelegate, ExecuteDelegate>
 @property (nonatomic, strong) MBProgressHUD *hud;
 @property (nonatomic, strong) NSString *tempName;
 @property (nonatomic, strong) NSString *mediaName;
 @property (nonatomic) NSInteger duration;
++ (NSString *)audioURLFromManifest:(NSURL *)manifest;
 - (void)downloadAudio:(NSString *)audioURL;
 - (void)downloadImage:(NSURL *)link;
 - (void)shareMedia:(NSURL *)mediaURL;

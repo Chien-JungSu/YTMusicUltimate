@@ -13,3 +13,11 @@
 - (CGFloat)currentVideoMediaTime;
 - (void)skipSegment;
 @end
+
+// -[YTPlayerViewController playerResponse] is gone in YT Music 9.23; -contentPlayerResponse replaces it.
+// Calling the old selector raises "unrecognized selector" and aborts the app, so probe first.
+static inline YTPlayerResponse *YTMUPlayerResponse(YTPlayerViewController *playerVC) {
+    if ([playerVC respondsToSelector:@selector(contentPlayerResponse)]) return playerVC.contentPlayerResponse;
+    if ([playerVC respondsToSelector:@selector(playerResponse)]) return playerVC.playerResponse;
+    return nil;
+}

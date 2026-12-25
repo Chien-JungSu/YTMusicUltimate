@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "Añade la opción de descargar audio pulsando el botón YTMUltimate en el reproductor";
 "DOWNLOAD_COVER" = "Descargar imagen de portada";
 "DOWNLOAD_COVER_DESC" = "Añade la opción de descargar la imagen de portada pulsando el botón YTMUltimate en el reproductor";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "Mostrar botón de velocidad de reproducción";
 "PLAYBACK_RATE_BUTTON_DESC" = "Ajustar la velocidad de reproducción";
 "SELECTABLE_LYRICS" = "Selección de texto en letras";

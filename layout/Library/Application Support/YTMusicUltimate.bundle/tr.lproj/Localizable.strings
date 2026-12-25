@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "Oynatıcıdaki YTMUltimate butonuna basarak ses indirme özelliğini ekler";
 "DOWNLOAD_COVER" = "Albüm resmi indir";
 "DOWNLOAD_COVER_DESC" = "Oynatıcıdaki YTMUltimate butonuna basarak albüm resmi indirme özelliğini ekler";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "Oynatma hızı düğmesini göster";
 "PLAYBACK_RATE_BUTTON_DESC" = "Oynatma hızını ayarla";
 "SELECTABLE_LYRICS" = "Şarkı sözleri metin seçimi";

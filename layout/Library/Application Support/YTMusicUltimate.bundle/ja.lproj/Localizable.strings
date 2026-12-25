@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "Adds the option to download audio by pressing the YTMUltimate button in the player";
 "DOWNLOAD_COVER" = "Download cover image";
 "DOWNLOAD_COVER_DESC" = "Adds the option to download cover image by pressing the YTMUltimate button in the player";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "再生速度ボタンを表示";
 "PLAYBACK_RATE_BUTTON_DESC" = "再生速度を変更できます";
 "SELECTABLE_LYRICS" = "歌詞のテキスト選択";

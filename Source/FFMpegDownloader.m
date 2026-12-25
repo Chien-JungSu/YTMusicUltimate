@@ -3,14 +3,59 @@
 @implementation FFMpegDownloader {
 
     Statistics *statistics;
+    long currentExecutionId;
+    int executionReturnCode;
+    dispatch_semaphore_t executionSemaphore;
 
+}
+
++ (NSString *)audioURLFromManifest:(NSURL *)manifest {
+    NSData *manifestData = [NSData dataWithContentsOfURL:manifest];
+    NSString *manifestString = [[NSString alloc] initWithData:manifestData encoding:NSUTF8StringEncoding];
+    NSArray *manifestLines = [manifestString componentsSeparatedByString:@"\n"];
+
+    NSArray *groupIDS = @[@"234", @"233"]; // Our priority to find group id 234
+    for (NSString *groupID in groupIDS) {
+        for (NSString *line in manifestLines) {
+            NSString *searchString = [NSString stringWithFormat:@"TYPE=AUDIO,GROUP-ID=\"%@\"", groupID];
+            if ([line containsString:searchString]) {
+                NSRange startRange = [line rangeOfString:@"https://"];
+                NSRange endRange = [line rangeOfString:@"index.m3u8"];
+
+                if (startRange.location != NSNotFound && endRange.location != NSNotFound) {
+                    NSRange targetRange = NSMakeRange(startRange.location, NSMaxRange(endRange) - startRange.location);
+                    return [line substringWithRange:targetRange];
+                }
+            }
+        }
+    }
+
+    return nil;
 }
 
 - (void)statisticsCallback:(Statistics *)newStatistics {
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Statistics are global, ignore the ones that belong to an auto download
+        if ([newStatistics getExecutionId] != self->currentExecutionId) return;
+
         self->statistics = newStatistics;
         [self updateProgressDialog];
     });
+}
+
+// Blocks until FFmpeg is done. Unlike +[MobileFFmpeg execute:] this has its own execution id,
+// so it can be cancelled without stopping an auto download that runs at the same time.
+- (int)executeWithArguments:(NSArray *)arguments {
+    executionSemaphore = dispatch_semaphore_create(0);
+    currentExecutionId = [MobileFFmpeg executeWithArgumentsAsync:arguments withCallback:self];
+    dispatch_semaphore_wait(executionSemaphore, DISPATCH_TIME_FOREVER);
+    currentExecutionId = 0;
+    return executionReturnCode;
+}
+
+- (void)executeCallback:(long)executionId :(int)returnCode {
+    executionReturnCode = returnCode;
+    dispatch_semaphore_signal(executionSemaphore);
 }
 
 - (void)downloadAudio:(NSString *)audioURL {
@@ -33,7 +78,7 @@
 
     [MobileFFmpegConfig setLogDelegate:self];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        int returnCode = [MobileFFmpeg execute:[NSString stringWithFormat:@"-i %@ -c copy %@", audioURL, destinationURL]];
+        int returnCode = [self executeWithArguments:@[@"-i", audioURL, @"-c", @"copy", destinationURL.path]];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (returnCode == RETURN_CODE_SUCCESS) {
                 [self.hud hideAnimated:YES];
@@ -129,7 +174,9 @@
 
 - (void)cancelDownloading:(UIButton *)sender {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        [MobileFFmpeg cancel];
+        // Id 0 would cancel every execution, including auto downloads
+        long executionId = self->currentExecutionId;
+        if (executionId != 0) [MobileFFmpeg cancel:executionId];
     });
 }
 

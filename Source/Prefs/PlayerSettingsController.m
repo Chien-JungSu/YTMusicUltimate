@@ -31,7 +31,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return 7;
+        return 8;
     } if (section == 2) {
         return 3;
     } if (section == 3) {
@@ -64,6 +64,7 @@
         NSArray *settingsData = @[
             @{@"title": LOC(@"DOWNLOAD_AUDIO"), @"desc": LOC(@"DOWNLOAD_AUDIO_DESC"), @"key": @"downloadAudio"},
             @{@"title": LOC(@"DOWNLOAD_COVER"), @"desc": LOC(@"DOWNLOAD_COVER_DESC"), @"key": @"downloadCoverImage"},
+            @{@"title": LOC(@"AUTO_DOWNLOAD"), @"desc": LOC(@"AUTO_DOWNLOAD_DESC"), @"key": @"autoDownload"},
             @{@"title": LOC(@"PLAYBACK_RATE_BUTTON"), @"desc": LOC(@"PLAYBACK_RATE_BUTTON_DESC"), @"key": @"playbackRateButton"},
             @{@"title": LOC(@"SELECTABLE_LYRICS"), @"desc": LOC(@"SELECTABLE_LYRICS_DESC"), @"key": @"selectableLyrics"},
             @{@"title": LOC(@"VOLBAR"), @"desc": LOC(@"VOLBAR_DESC"), @"key": @"volBar"},
@@ -207,6 +208,7 @@
     NSArray *settingsData = @[
         @{@"key": @"downloadAudio"},
         @{@"key": @"downloadCoverImage"},
+        @{@"key": @"autoDownload"},
         @{@"key": @"playbackRateButton"},
         @{@"key": @"selectableLyrics"},
         @{@"key": @"volBar"},

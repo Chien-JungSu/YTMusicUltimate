@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "Dodaje opcję pobrania audio poprzez kliknięcie przycisku YTMusicUltimate w odtwarzaczu";
 "DOWNLOAD_COVER" = "Pobierz Okładkę";
 "DOWNLOAD_COVER_DESC" = "Dodaje opcję pobrania okładki poprzez kliknięcie przycisku YTMusicUltimate w odtwarzaczu";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "Pokaż przycisk kontroli prędkości";
 "PLAYBACK_RATE_BUTTON_DESC" = "Dostosuj prędkość odtwarzania";
 "SELECTABLE_LYRICS" = "Zaznaczanie tekstu utworu";

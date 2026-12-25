@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "按下播放器中的下載按鈕，即可下載音訊檔案";
 "DOWNLOAD_COVER" = "下載封面";
 "DOWNLOAD_COVER_DESC" = "按下播放器中的下載按鈕，即可下載封面圖片";
+"AUTO_DOWNLOAD" = "播放時自動下載";
+"AUTO_DOWNLOAD_DESC" = "自動儲存每首播放的歌曲。播放歌單即可逐首下載，會使用行動數據";
+"AUTO_DOWNLOAD_DONE" = "已自動下載";
+"AUTO_DOWNLOAD_FAILED" = "自動下載失敗";
 "PLAYBACK_RATE_BUTTON" = "顯示播放速度按鈕";
 "PLAYBACK_RATE_BUTTON_DESC" = "調整播放速度";
 "SELECTABLE_LYRICS" = "複製歌詞";

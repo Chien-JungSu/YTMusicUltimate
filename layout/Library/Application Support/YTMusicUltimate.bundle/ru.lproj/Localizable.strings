@@ -16,6 +16,10 @@
 "DOWNLOAD_AUDIO_DESC" = "Добавляет опцию загрузки аудио нажатием на кнопку «YTMUltimate» в плеере";
 "DOWNLOAD_COVER" = "Скачать обложку";
 "DOWNLOAD_COVER_DESC" = "Добавляет опцию загрузки обложки песни нажатием на кнопку «YTMUltimate» в плеере";
+"AUTO_DOWNLOAD" = "Auto-download while playing";
+"AUTO_DOWNLOAD_DESC" = "Saves every song you play. Play a playlist to download it song by song. Uses mobile data when not on Wi-Fi";
+"AUTO_DOWNLOAD_DONE" = "Downloaded";
+"AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
 "PLAYBACK_RATE_BUTTON" = "Скорость воспроизведения";
 "PLAYBACK_RATE_BUTTON_DESC" = "Добавляет иконку, позволяющую регулировать скорость воспроизведения";
 "SELECTABLE_LYRICS" = "Выделение текста";
