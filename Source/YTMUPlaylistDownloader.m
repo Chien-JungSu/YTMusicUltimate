@@ -1,12 +1,14 @@
 #import "YTMUPlaylistDownloader.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUPlaylistProgressPage.h"
+#import "YTMUKeepAlive.h"
 #import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/Localization.h"
 
 static const NSUInteger kMaxPages = 100;
 static const NSUInteger kMaxFailuresInARow = 5;
+static const NSUInteger kMaxBackgroundFailuresInARow = 3;
 
 static BOOL isValidID(id string) {
     if (![string isKindOfClass:[NSString class]] || [string length] == 0) return NO;
@@ -33,6 +35,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
 @property (nonatomic) BOOL isLoading;
 @property (nonatomic) BOOL isWaitingForForeground;
 @property (nonatomic) BOOL wasInBackground;
+@property (nonatomic) NSUInteger backgroundFailuresInARow;
 @property (nonatomic) UIBackgroundTaskIdentifier backgroundTask;
 @property (nonatomic, strong) NSMutableArray<NSString *> *pendingIDs;
 @end
@@ -228,6 +231,8 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     self.finishedCount = 0;
     self.failedCount = 0;
     self.failuresInARow = 0;
+    self.backgroundFailuresInARow = 0;
+    [YTMUKeepAlive start];
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     [YTMUAutoDownloader sharedInstance].isSilent = YES;
     [YTMUPlaylistProgressPage show];
@@ -244,6 +249,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     [UIApplication sharedApplication].idleTimerDisabled = NO;
     [[YTMUAutoDownloader sharedInstance] cancelRequest];
     [YTMUAutoDownloader sharedInstance].isSilent = NO;
+    [YTMUKeepAlive stop];
     [self endBackgroundTask];
     [self progressDidChange];
 }
@@ -260,26 +266,29 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         return;
     }
 
-    // Songs can't be opened reliably in the background
-    if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) {
+    BOOL isInBackground = [UIApplication sharedApplication].applicationState == UIApplicationStateBackground;
+    if (isInBackground && self.backgroundFailuresInARow >= kMaxBackgroundFailuresInARow) {
         self.isWaitingForForeground = YES;
+        [YTMUKeepAlive stop];
         [self endBackgroundTask];
         return;
     }
 
     [self.pendingIDs removeObjectAtIndex:0];
-    self.wasInBackground = NO;
+    self.wasInBackground = isInBackground;
 
     NSMutableArray *run = self.pendingIDs;
     [[YTMUAutoDownloader sharedInstance] requestVideoID:videoID completion:^(BOOL success) {
         if (!self.isRunning || self.pendingIDs != run) return;
 
-        // iOS stops the download when the app stays in the background, so that's not the song's fault
+        // May not be the song's fault, so try it again after the others
         if (!success && self.wasInBackground) {
-            [self.pendingIDs insertObject:videoID atIndex:0];
+            self.backgroundFailuresInARow++;
+            [self.pendingIDs addObject:videoID];
             [self downloadNext];
             return;
         }
+        self.backgroundFailuresInARow = 0;
 
         self.finishedCount++;
         if (success) {
@@ -308,7 +317,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     [application openURL:url options:@{} completionHandler:nil];
 }
 
-// Gives the current song some time to finish
+// Gives the current song some time to finish, in case the silence can't be played
 - (void)didEnterBackground {
     if (!self.isRunning || self.isWaitingForForeground) return;
 
@@ -327,8 +336,10 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
 
 - (void)didBecomeActive {
     [self endBackgroundTask];
+    self.backgroundFailuresInARow = 0;
     if (!self.isWaitingForForeground) return;
     self.isWaitingForForeground = NO;
+    [YTMUKeepAlive start];
     [self downloadNext];
 }
 
