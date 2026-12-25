@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "Įjungiama \"OLED\" tamsioji klaviatūra";
 "LOW_CONTRAST" = "Žemas kontrastas";
 "LOW_CONTRAST_DESC" = "Mažesnis teksto ir mygtukų kontrastingumas";
+"LIQUID_GLASS_DESC" = "Uses Liquid Glass for the offline songs and their player. Restart the app to apply";
+"FLOATING_TAB_BAR" = "Floating tab bar";
+"FLOATING_TAB_BAR_DESC" = "Turns on the app's own floating tab bar. Restart the app to apply";
 
 "NAVBAR_SETTINGS" = "Navigacijos juostos parinktys";
 "DONT_STICK_HEADERS" = "Nefiksuoti antraščių";

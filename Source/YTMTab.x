@@ -24,8 +24,11 @@ static BOOL YTMU(NSString *key) {
 %end
 
 // https://gist.github.com/BandarHL/dce564ab717bed93d479fe849d654c75
-%hook YTPivotBarView
-- (void)setRenderer:(YTIPivotBarRenderer *)renderer {
+static void addDownloadsTab(YTIPivotBarRenderer *renderer) {
+    for (YTIPivotBarSupportedRenderers *item in renderer.itemsArray) {
+        if ([item.pivotBarItemRenderer.pivotIdentifier isEqualToString:@"FEytmu_downloads"]) return;
+    }
+
     if (YTMU(@"YTMUltimateIsEnabled") && !YTMU(@"hideDownloadsTab")) {
         YTIIcon *ytmuIcon = [%c(YTIIcon) new];
         ytmuIcon.iconType = 1;
@@ -59,7 +62,19 @@ static BOOL YTMU(NSString *key) {
 
         [renderer.itemsArray addObject:ytmuRenderer];
     }
+}
 
+%hook YTPivotBarView
+- (void)setRenderer:(YTIPivotBarRenderer *)renderer {
+    addDownloadsTab(renderer);
+    %orig(renderer);
+}
+%end
+
+// See FloatingTabBar.x
+%hook YTFloatingPivotBarView
+- (void)setRenderer:(YTIPivotBarRenderer *)renderer {
+    addDownloadsTab(renderer);
     %orig(renderer);
 }
 %end

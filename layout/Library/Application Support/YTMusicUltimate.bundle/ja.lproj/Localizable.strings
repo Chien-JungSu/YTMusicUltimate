@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "有機ELダークキーボードを有効にします";
 "LOW_CONTRAST" = "コントラストを下げる";
 "LOW_CONTRAST_DESC" = "文字とボタンのコントラストを下げます";
+"LIQUID_GLASS_DESC" = "オフライン曲とそのプレーヤーに Liquid Glass を使用します。アプリの再起動後に適用されます";
+"FLOATING_TAB_BAR" = "フローティングタブバー";
+"FLOATING_TAB_BAR_DESC" = "アプリ内蔵のフローティングタブバーを有効にします。アプリの再起動後に適用されます";
 
 "NAVBAR_SETTINGS" = "ナビゲーションバーオプション";
 "DONT_STICK_HEADERS" = "Dont stick headers";

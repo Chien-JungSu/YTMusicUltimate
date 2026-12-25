@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "Aktiviert die OLED-Dunkeltastatur";
 "LOW_CONTRAST" = "Geringer Kontrast";
 "LOW_CONTRAST_DESC" = "Reduziert den Kontrast von Text und Buttons";
+"LIQUID_GLASS_DESC" = "Uses Liquid Glass for the offline songs and their player. Restart the app to apply";
+"FLOATING_TAB_BAR" = "Floating tab bar";
+"FLOATING_TAB_BAR_DESC" = "Turns on the app's own floating tab bar. Restart the app to apply";
 
 "NAVBAR_SETTINGS" = "Navigationsleisten-Optionen";
 "DONT_STICK_HEADERS" = "Header nicht fixieren";

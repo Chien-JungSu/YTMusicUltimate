@@ -51,8 +51,7 @@ static BOOL YTMU(NSString *key) {
 %end
 
 // Remove tabs
-%hook YTPivotBarView
-- (void)setRenderer:(YTIPivotBarRenderer *)renderer {
+static void removeTabs(YTIPivotBarRenderer *renderer) {
     NSMutableArray <YTIPivotBarSupportedRenderers *> *items = [renderer itemsArray];
     NSDictionary *identifiersToRemove = @{
         @"FEmusic_home": @(YTMU(@"hideHomeTab")),
@@ -69,6 +68,18 @@ static BOOL YTMU(NSString *key) {
             [items removeObjectAtIndex:index];
         }
     }
+}
+
+%hook YTPivotBarView
+- (void)setRenderer:(YTIPivotBarRenderer *)renderer {
+    removeTabs(renderer);
+    %orig;
+}
+%end
+
+%hook YTFloatingPivotBarView
+- (void)setRenderer:(YTIPivotBarRenderer *)renderer {
+    removeTabs(renderer);
     %orig;
 }
 %end

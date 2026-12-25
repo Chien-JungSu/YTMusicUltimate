@@ -1,6 +1,7 @@
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMULyricsView.h"
+#import "YTMUGlass.h"
 #import "Headers/Localization.h"
 
 static UIButton *iconButton(NSString *icon, CGFloat size, NSString *label, id target, SEL action) {
@@ -143,6 +144,17 @@ static UIColor *backgroundColor(UIImage *image) {
 @property (nonatomic, strong) UIButton *repeatButton;
 @property (nonatomic, strong) YTMUOfflineSong *shownSong;
 @property (nonatomic) BOOL hasCover;
+
+// Only with Liquid Glass
+@property (nonatomic, strong) UIImageView *backgroundView; // The cover, blurred
+@property (nonatomic, strong) UIVisualEffectView *panel; // Only visible as glass above the lyrics
+@property (nonatomic, strong) UIImageView *smallCoverView;
+@property (nonatomic, strong) UIStackView *info;
+@property (nonatomic, strong) UIStackView *controls;
+@property (nonatomic, strong) UIStackView *toolButtons;
+@property (nonatomic, strong) UIVisualEffectView *tools;
+@property (nonatomic, strong) NSLayoutConstraint *playButtonSize;
+@property (nonatomic, strong) NSNumber *panelShowsLyrics;
 @end
 
 static BOOL showsLyrics; // Stays for the next time the page is opened
@@ -187,12 +199,25 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.view.backgroundColor = [UIColor blackColor];
     self.view.clipsToBounds = YES;
 
+    BOOL isGlass = YTMUGlass.isEnabled;
+    if (isGlass) {
+        self.backgroundView = [[UIImageView alloc] initWithFrame:self.view.bounds];
+        self.backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.backgroundView.contentMode = UIViewContentModeScaleAspectFill;
+        self.backgroundView.clipsToBounds = YES;
+        [self.view addSubview:self.backgroundView];
+    }
+
     self.gradient = [CAGradientLayer layer];
     [self.view.layer addSublayer:self.gradient];
 
     UIColor *dimmed = [UIColor colorWithWhite:1.0 alpha:0.7];
     UIButton *closeButton = iconButton(@"chevron.down", 20, LOC(@"CLOSE"), self, @selector(close));
     UIButton *queueButton = iconButton(@"list.bullet", 20, LOC(@"UP_NEXT"), self, @selector(showQueue));
+    if (isGlass) {
+        closeButton = [self glassButtonWithIcon:@"chevron.down" label:LOC(@"CLOSE") action:@selector(close)];
+        queueButton = [self glassButtonWithIcon:@"list.bullet" label:LOC(@"UP_NEXT") action:@selector(showQueue)];
+    }
     UILabel *headerLabel = [self labelWithFont:[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold] color:[UIColor whiteColor]];
     headerLabel.text = LOC(@"DOWNLOADS");
     headerLabel.textAlignment = NSTextAlignmentCenter;
@@ -203,7 +228,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.coverView.contentMode = UIViewContentModeScaleAspectFill;
     self.coverView.tintColor = dimmed;
     self.coverView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.1];
-    self.coverView.layer.cornerRadius = 8;
+    self.coverView.layer.cornerRadius = isGlass ? 24 : 8;
     self.coverView.clipsToBounds = YES;
     self.coverView.userInteractionEnabled = YES;
 
@@ -228,7 +253,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.slider = [[UISlider alloc] init];
     self.slider.minimumTrackTintColor = [UIColor whiteColor];
     self.slider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.25];
-    [self.slider setThumbImage:[self thumbImage] forState:UIControlStateNormal];
+    if (!isGlass) [self.slider setThumbImage:[self thumbImage] forState:UIControlStateNormal]; // The system's one is glass
     [self.slider addTarget:self action:@selector(didSlide) forControlEvents:UIControlEventValueChanged];
     [self.slider addTarget:self action:@selector(didEndSliding) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
 
@@ -251,6 +276,27 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     controls.distribution = UIStackViewDistributionEqualSpacing;
     controls.alignment = UIStackViewAlignmentCenter;
 
+    for (UIButton *button in @[closeButton, queueButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
+        [button.widthAnchor constraintEqualToConstant:44].active = YES;
+        [button.heightAnchor constraintEqualToConstant:44].active = YES;
+    }
+    // Large covers and long titles must not make the page wider than the screen
+    for (NSNumber *axis in @[@(UILayoutConstraintAxisHorizontal), @(UILayoutConstraintAxisVertical)]) {
+        [self.coverView setContentCompressionResistancePriority:1 forAxis:axis.integerValue];
+        [self.coverView setContentHuggingPriority:1 forAxis:axis.integerValue];
+    }
+    [self.titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [self.artistLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    self.coverView.translatesAutoresizingMaskIntoConstraints = NO;
+
+    if (isGlass) {
+        self.info = info;
+        self.controls = controls;
+        [self setUpGlassWithHeader:header coverArea:coverArea times:times];
+        [self setUpGesturesAndRefresh];
+        return;
+    }
+
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, info, self.slider, times, controls]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 6;
@@ -262,7 +308,6 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     [self.view addSubview:stack];
 
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    self.coverView.translatesAutoresizingMaskIntoConstraints = NO;
     [coverArea setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
 
     UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
@@ -270,15 +315,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     NSLayoutConstraint *coverWidth = [self.coverView.widthAnchor constraintEqualToAnchor:coverArea.widthAnchor];
     stackWidth.priority = coverWidth.priority = UILayoutPriorityDefaultHigh;
 
-    // Large covers and long titles must not make the page wider than the screen
-    for (NSNumber *axis in @[@(UILayoutConstraintAxisHorizontal), @(UILayoutConstraintAxisVertical)]) {
-        [self.coverView setContentCompressionResistancePriority:1 forAxis:axis.integerValue];
-        [self.coverView setContentHuggingPriority:1 forAxis:axis.integerValue];
-    }
-    [self.titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [self.artistLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-
-    NSMutableArray *constraints = [NSMutableArray arrayWithArray:@[
+    [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
         [stack.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-32],
         [stack.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
@@ -301,12 +338,10 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [self.playButton.widthAnchor constraintEqualToConstant:72],
         [self.playButton.heightAnchor constraintEqualToConstant:72]
     ]];
-    for (UIButton *button in @[closeButton, queueButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
-        [constraints addObject:[button.widthAnchor constraintEqualToConstant:44]];
-        [constraints addObject:[button.heightAnchor constraintEqualToConstant:44]];
-    }
-    [NSLayoutConstraint activateConstraints:constraints];
+    [self setUpGesturesAndRefresh];
+}
 
+- (void)setUpGesturesAndRefresh {
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(didPan:)];
     pan.delegate = self;
     [self.view addGestureRecognizer:pan];
@@ -326,7 +361,140 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     self.gradient.frame = self.view.bounds;
+    // The lyrics continue below the panel
+    if (self.panel) self.lyricsView.bottomInset = CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(self.panel.frame);
 }
+
+#pragma mark - Liquid Glass
+
+- (UIButton *)glassButtonWithIcon:(NSString *)icon label:(NSString *)label action:(SEL)action {
+    UIButton *button = [YTMUGlass buttonWithTitle:nil icon:icon size:17 isProminent:NO];
+    button.accessibilityLabel = label;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)setUpGlassWithHeader:(UIStackView *)header coverArea:(UIView *)coverArea times:(UIStackView *)times {
+    self.smallCoverView = [[UIImageView alloc] init];
+    self.smallCoverView.contentMode = UIViewContentModeScaleAspectFill;
+    self.smallCoverView.tintColor = [UIColor lightGrayColor];
+    self.smallCoverView.layer.cornerRadius = 10;
+    self.smallCoverView.clipsToBounds = YES;
+    [self.info insertArrangedSubview:self.smallCoverView atIndex:0];
+
+    self.toolButtons = [[UIStackView alloc] init];
+    self.toolButtons.spacing = 24;
+    self.tools = [YTMUGlass viewAround:self.toolButtons insets:UIEdgeInsetsMake(2, 14, 2, 14)];
+    UIView *toolsRow = [[UIView alloc] init];
+    [toolsRow addSubview:self.tools];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.info, self.slider, times, self.controls, toolsRow]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    [stack setCustomSpacing:14 afterView:self.info];
+    [stack setCustomSpacing:8 afterView:times];
+    [stack setCustomSpacing:14 afterView:self.controls];
+
+    self.panel = [YTMUGlass viewWithRadius:34];
+    self.panel.effect = nil;
+    [self.panel.contentView addSubview:stack];
+
+    [self.lyricsView useGlass];
+    [self.lyricsView removeFromSuperview];
+    for (UIView *view in @[coverArea, self.lyricsView, self.panel, header]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:view];
+    }
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *panelWidth = [self.panel.widthAnchor constraintEqualToAnchor:safeArea.widthAnchor constant:-24];
+    NSLayoutConstraint *coverWidth = [self.coverView.widthAnchor constraintEqualToAnchor:coverArea.widthAnchor];
+    panelWidth.priority = coverWidth.priority = UILayoutPriorityDefaultHigh;
+    self.playButtonSize = [self.playButton.heightAnchor constraintEqualToConstant:72];
+    UIView *content = self.panel.contentView;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [header.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
+        [header.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor constant:20],
+        [header.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-20],
+
+        [coverArea.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:16],
+        [coverArea.bottomAnchor constraintEqualToAnchor:self.panel.topAnchor constant:-8],
+        [coverArea.leadingAnchor constraintEqualToAnchor:self.panel.leadingAnchor constant:14],
+        [coverArea.trailingAnchor constraintEqualToAnchor:self.panel.trailingAnchor constant:-14],
+
+        coverWidth,
+        [self.coverView.widthAnchor constraintLessThanOrEqualToAnchor:coverArea.widthAnchor],
+        [self.coverView.heightAnchor constraintEqualToAnchor:self.coverView.widthAnchor],
+        [self.coverView.heightAnchor constraintLessThanOrEqualToAnchor:coverArea.heightAnchor],
+        [self.coverView.centerXAnchor constraintEqualToAnchor:coverArea.centerXAnchor],
+        [self.coverView.centerYAnchor constraintEqualToAnchor:coverArea.centerYAnchor],
+
+        [self.lyricsView.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:4],
+        [self.lyricsView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.lyricsView.leadingAnchor constraintEqualToAnchor:self.panel.leadingAnchor],
+        [self.lyricsView.trailingAnchor constraintEqualToAnchor:self.panel.trailingAnchor],
+
+        panelWidth,
+        [self.panel.widthAnchor constraintLessThanOrEqualToConstant:528],
+        [self.panel.widthAnchor constraintLessThanOrEqualToAnchor:safeArea.widthAnchor constant:-24],
+        [self.panel.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
+        [self.panel.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor],
+
+        [stack.topAnchor constraintEqualToAnchor:content.topAnchor constant:14],
+        [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-14],
+        [stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+
+        [self.tools.topAnchor constraintEqualToAnchor:toolsRow.topAnchor],
+        [self.tools.bottomAnchor constraintEqualToAnchor:toolsRow.bottomAnchor],
+        [self.tools.centerXAnchor constraintEqualToAnchor:toolsRow.centerXAnchor],
+
+        [self.smallCoverView.widthAnchor constraintEqualToConstant:44],
+        [self.smallCoverView.heightAnchor constraintEqualToConstant:44],
+        [self.playButton.widthAnchor constraintEqualToAnchor:self.playButton.heightAnchor],
+        self.playButtonSize
+    ]];
+}
+
+// Without the lyrics the less important buttons have their own glass, otherwise there is only the panel
+- (void)updatePanel {
+    if (!self.panel || (self.panelShowsLyrics && self.panelShowsLyrics.boolValue == showsLyrics)) return;
+    BOOL isAnimated = self.panelShowsLyrics != nil && self.view.window;
+    self.panelShowsLyrics = @(showsLyrics);
+
+    for (UIButton *button in @[self.shuffleButton, self.repeatButton, self.lyricsButton]) [button removeFromSuperview];
+    if (showsLyrics) {
+        [self.controls insertArrangedSubview:self.shuffleButton atIndex:0];
+        [self.controls addArrangedSubview:self.repeatButton];
+        [self.info addArrangedSubview:self.lyricsButton];
+    } else {
+        for (UIButton *button in @[self.shuffleButton, self.repeatButton, self.lyricsButton]) [self.toolButtons addArrangedSubview:button];
+    }
+    self.controls.distribution = showsLyrics ? UIStackViewDistributionEqualSpacing : UIStackViewDistributionEqualCentering;
+    self.controls.layoutMarginsRelativeArrangement = YES;
+    self.controls.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, showsLyrics ? 0 : 56, 0, showsLyrics ? 0 : 56);
+
+    self.tools.superview.hidden = showsLyrics;
+    self.smallCoverView.hidden = !showsLyrics;
+    self.playButtonSize.constant = showsLyrics ? 52 : 72;
+    self.playButton.layer.cornerRadius = self.playButtonSize.constant / 2;
+    self.titleLabel.font = [UIFont systemFontOfSize:showsLyrics ? 17 : 24 weight:showsLyrics ? UIFontWeightSemibold : UIFontWeightBold];
+    self.titleLabel.numberOfLines = showsLyrics ? 1 : 2;
+    self.artistLabel.font = [UIFont systemFontOfSize:showsLyrics ? 14 : 17];
+
+    void (^changes)(void) = ^{
+        self.panel.effect = showsLyrics ? [YTMUGlass effect] : nil;
+        [self.view layoutIfNeeded];
+    };
+    if (isAnimated) {
+        [UIView animateWithDuration:0.3 animations:changes];
+    } else {
+        changes();
+    }
+}
+
+#pragma mark -
 
 - (void)refresh {
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
@@ -341,7 +509,15 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         self.hasCover = cover != nil;
         self.coverView.image = cover ?: [UIImage systemImageNamed:@"music.note"];
         self.coverView.contentMode = cover ? UIViewContentModeScaleAspectFill : UIViewContentModeCenter;
-        self.gradient.colors = @[(id)backgroundColor(cover).CGColor, (id)[UIColor blackColor].CGColor];
+        self.smallCoverView.image = self.coverView.image;
+        self.smallCoverView.contentMode = self.coverView.contentMode;
+        self.backgroundView.image = [YTMUGlass blurredCover:cover];
+        if (self.backgroundView.image) {
+            // Dark enough for white text on any cover
+            self.gradient.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.4].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.4].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.7].CGColor];
+        } else {
+            self.gradient.colors = @[(id)backgroundColor(cover).CGColor, (id)[UIColor blackColor].CGColor];
+        }
         self.shownSong = song;
     }
 
@@ -350,6 +526,8 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     [self.playButton setImage:[UIImage systemImageNamed:player.isPlaying ? @"pause.fill" : @"play.fill"] forState:UIControlStateNormal];
     self.playButton.accessibilityLabel = player.isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
+
+    [self updatePanel];
 
     // Only looks for lyrics once they are shown
     self.coverView.hidden = showsLyrics;
@@ -431,6 +609,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     CGPoint velocity = [pan velocityInView:self.view];
     BOOL isOnSlider = CGRectContainsPoint(CGRectInset(self.slider.bounds, 0, -10), [pan locationInView:self.slider]);
     BOOL isOnLyrics = !self.lyricsView.hidden && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView]);
+    if (self.panel && CGRectContainsPoint(self.panel.bounds, [pan locationInView:self.panel])) isOnLyrics = NO;
     return !isOnSlider && !isOnLyrics && velocity.y > fabs(velocity.x);
 }
 
@@ -467,13 +646,24 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self = [super initWithFrame:frame];
     if (!self) return nil;
 
-    self.backgroundColor = [UIColor colorWithWhite:0.13 alpha:1.0];
+    BOOL isGlass = YTMUGlass.isEnabled;
+    UIView *contentView = self;
+    if (isGlass) {
+        UIVisualEffectView *glass = [YTMUGlass viewWithRadius:0];
+        glass.translatesAutoresizingMaskIntoConstraints = YES;
+        glass.frame = self.bounds;
+        glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self addSubview:glass];
+        contentView = glass.contentView;
+    } else {
+        self.backgroundColor = [UIColor colorWithWhite:0.13 alpha:1.0];
+    }
     self.hidden = YES;
 
     self.coverView = [[UIImageView alloc] init];
     self.coverView.contentMode = UIViewContentModeScaleAspectFill;
     self.coverView.tintColor = [UIColor lightGrayColor];
-    self.coverView.layer.cornerRadius = 4;
+    self.coverView.layer.cornerRadius = isGlass ? 12 : 4;
     self.coverView.clipsToBounds = YES;
 
     self.titleLabel = [[UILabel alloc] init];
@@ -493,27 +683,28 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     stack.alignment = UIStackViewAlignmentCenter;
     stack.spacing = 12;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:stack];
+    [contentView addSubview:stack];
 
     self.progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
     self.progressView.progressTintColor = [UIColor whiteColor];
     self.progressView.trackTintColor = [UIColor colorWithWhite:1.0 alpha:0.2];
     self.progressView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:self.progressView];
+    [contentView addSubview:self.progressView];
 
+    CGFloat coverSize = isGlass ? 40 : 44;
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
+        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:isGlass ? 9 : 12],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
         [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [self.coverView.widthAnchor constraintEqualToConstant:44],
-        [self.coverView.heightAnchor constraintEqualToConstant:44],
+        [self.coverView.widthAnchor constraintEqualToConstant:coverSize],
+        [self.coverView.heightAnchor constraintEqualToConstant:coverSize],
         [self.playButton.widthAnchor constraintEqualToConstant:44],
         [self.playButton.heightAnchor constraintEqualToConstant:44],
         [nextButton.widthAnchor constraintEqualToConstant:44],
         [nextButton.heightAnchor constraintEqualToConstant:44],
-        [self.progressView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [self.progressView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [self.progressView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor]
+        isGlass ? [self.progressView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-3] : [self.progressView.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [self.progressView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:isGlass ? 28 : 0],
+        [self.progressView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:isGlass ? -28 : 0]
     ]];
 
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openPage)]];

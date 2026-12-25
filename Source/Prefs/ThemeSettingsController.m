@@ -1,4 +1,5 @@
 #import "ThemeSettingsController.h"
+#import "../YTMUGlass.h"
 
 @implementation ThemeSettingsController
 
@@ -20,6 +21,19 @@
     ]];
 }
 
+- (NSArray<NSDictionary *> *)settingsData {
+    NSArray *settings = @[
+        @{@"title": LOC(@"OLED_DARK_THEME"), @"desc": LOC(@"OLED_DARK_THEME_DESC"), @"key": @"oledTheme"},
+        @{@"title": LOC(@"OLED_DARK_KEYBOARD"), @"desc": LOC(@"OLED_DARK_KEYBOARD_DESC"), @"key": @"oledKeyboard"},
+        @{@"title": LOC(@"LOW_CONTRAST"), @"desc": LOC(@"LOW_CONTRAST_DESC"), @"key": @"lowContrast"}
+    ];
+    if (!YTMUGlass.isAvailable) return settings;
+    return [settings arrayByAddingObjectsFromArray:@[
+        @{@"title": @"Liquid Glass", @"desc": LOC(@"LIQUID_GLASS_DESC"), @"key": @"liquidGlass", @"default": @YES},
+        @{@"title": LOC(@"FLOATING_TAB_BAR"), @"desc": LOC(@"FLOATING_TAB_BAR_DESC"), @"key": @"floatingTabBar", @"default": @YES}
+    ]];
+}
+
 #pragma mark - Table view stuff
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     return UITableViewAutomaticDimension;
@@ -30,7 +44,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return 3;
+    return [self settingsData].count;
 }
 
 -(UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath{
@@ -45,11 +59,7 @@
     if (indexPath.section == 0) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"cell1"];
         
-        NSArray *settingsData = @[
-            @{@"title": LOC(@"OLED_DARK_THEME"), @"desc": LOC(@"OLED_DARK_THEME_DESC"), @"key": @"oledTheme"},
-            @{@"title": LOC(@"OLED_DARK_KEYBOARD"), @"desc": LOC(@"OLED_DARK_KEYBOARD_DESC"), @"key": @"oledKeyboard"},
-            @{@"title": LOC(@"LOW_CONTRAST"), @"desc": LOC(@"LOW_CONTRAST_DESC"), @"key": @"lowContrast"}
-        ];
+        NSArray *settingsData = [self settingsData];
 
         NSDictionary *data = settingsData[indexPath.row];
 
@@ -63,7 +73,7 @@
         switchControl.onTintColor = [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0];
         [switchControl addTarget:self action:@selector(toggleSwitch:) forControlEvents:UIControlEventValueChanged];
         switchControl.tag = indexPath.row;
-        switchControl.on = [YTMUltimateDict[data[@"key"]] boolValue];
+        switchControl.on = [(YTMUltimateDict[data[@"key"]] ?: data[@"default"]) boolValue];
         cell.accessoryView = switchControl;
     }
 
@@ -75,11 +85,7 @@
 }
 
 - (void)toggleSwitch:(UISwitch *)sender {
-    NSArray *settingsData = @[
-        @{@"key": @"oledTheme"},
-        @{@"key": @"oledKeyboard"},
-        @{@"key": @"lowContrast"}
-    ];
+    NSArray *settingsData = [self settingsData];
 
     NSDictionary *data = settingsData[sender.tag];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];

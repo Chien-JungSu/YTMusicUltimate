@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "Enables OLED Dark Keyboard";
 "LOW_CONTRAST" = "Low contrast";
 "LOW_CONTRAST_DESC" = "Lower contrast for text and buttons";
+"LIQUID_GLASS_DESC" = "Uses Liquid Glass for the offline songs and their player. Restart the app to apply";
+"FLOATING_TAB_BAR" = "Floating tab bar";
+"FLOATING_TAB_BAR_DESC" = "Turns on the app's own floating tab bar. Restart the app to apply";
 
 "NAVBAR_SETTINGS" = "Navigation bar options";
 "DONT_STICK_HEADERS" = "Dont stick headers";

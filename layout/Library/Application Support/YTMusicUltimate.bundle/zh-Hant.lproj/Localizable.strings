@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "啟用OLED深色鍵盤";
 "LOW_CONTRAST" = "低對比度";
 "LOW_CONTRAST_DESC" = "降低文字和按鈕的對比度";
+"LIQUID_GLASS_DESC" = "離線歌曲和離線播放畫面使用 Liquid Glass 設計。重新啟動 App 後生效";
+"FLOATING_TAB_BAR" = "懸浮分頁列";
+"FLOATING_TAB_BAR_DESC" = "啟用 App 內建的懸浮分頁列。重新啟動 App 後生效";
 
 "NAVBAR_SETTINGS" = "上方導覽列";
 "DONT_STICK_HEADERS" = "不要固定頁首";

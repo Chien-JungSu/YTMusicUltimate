@@ -3,12 +3,18 @@
 #import "../YTMUOfflinePlayerPage.h"
 #import "../YTMUFolderPicker.h"
 #import "../YTMULyrics.h"
+#import "../YTMUGlass.h"
+#import "../YTMUPlayingIndicator.h"
 
 static const CGFloat kMiniPlayerHeight = 64;
+static const CGFloat kGlassMiniPlayerHeight = 58; // With Liquid Glass it floats above the bars
+static const CGFloat kGlassMargin = 14;
+static const CGFloat kGlassSpacing = 8;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 static const CGFloat kHeaderSpacing = 12;
 static const CGFloat kTotalHeight = 18;
 static const CGFloat kFolderCoverSize = 96;
+static const CGFloat kCoverSize = 44;
 
 @interface YTMDownloads () <UITextFieldDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate>
 @property (nonatomic, copy) NSArray<YTMUOfflineSong *> *folderSongs; // audioFiles are those that match the search
@@ -43,7 +49,7 @@ static const CGFloat kFolderCoverSize = 96;
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:YTMUGlass.isEnabled ? UITableViewStyleGrouped : UITableViewStyleInsetGrouped];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
@@ -60,6 +66,7 @@ static const CGFloat kFolderCoverSize = 96;
     self.covers = [[NSCache alloc] init];
     self.selectedPaths = [NSMutableSet set];
     self.tableView.allowsMultipleSelectionDuringEditing = YES;
+    if (YTMUGlass.isEnabled) self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self setUpHeader];
     [self maybeShowEmptyState];
@@ -70,10 +77,11 @@ static const CGFloat kFolderCoverSize = 96;
     self.miniPlayer.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.miniPlayer];
     self.miniPlayerBottom = [self.miniPlayer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
+    CGFloat margin = YTMUGlass.isEnabled ? kGlassMargin : 0;
     [NSLayoutConstraint activateConstraints:@[
-        [self.miniPlayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.miniPlayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.miniPlayer.heightAnchor constraintEqualToConstant:kMiniPlayerHeight],
+        [self.miniPlayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:margin],
+        [self.miniPlayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-margin],
+        [self.miniPlayer.heightAnchor constraintEqualToConstant:YTMUGlass.isEnabled ? kGlassMiniPlayerHeight : kMiniPlayerHeight],
         self.miniPlayerBottom
     ]];
     [self setUpSelectionBar];
@@ -127,6 +135,11 @@ static const CGFloat kFolderCoverSize = 96;
     [self updateMiniPlayerPosition];
 }
 
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self updateMiniPlayerPosition];
+}
+
 - (void)playerDidChange {
     [self updateMiniPlayerPosition];
     [self reloadTable]; // Marks the current song
@@ -137,6 +150,14 @@ static const CGFloat kFolderCoverSize = 96;
     CGFloat top = CGRectGetMaxY(self.view.bounds);
     if (view == self.view || view.hidden || view.alpha < 0.01) return top;
 
+    // The floating one is larger than what is visible of it
+    if ([view isKindOfClass:NSClassFromString(@"YTFloatingPivotBarView")] && [view respondsToSelector:@selector(contentView)]) {
+        UIView *contentView = [(id)view contentView];
+        if (CGRectGetHeight(contentView.bounds) > 0) view = contentView;
+        CGRect frame = [view convertRect:view.bounds toView:self.view];
+        BOOL isAtBottom = CGRectGetMinY(frame) > CGRectGetMidY(self.view.bounds) && CGRectGetMinY(frame) < top;
+        return isAtBottom && CGRectGetHeight(frame) > 0 ? CGRectGetMinY(frame) : top;
+    }
     if ([view isKindOfClass:NSClassFromString(@"YTPivotBarView")] || [view isKindOfClass:NSClassFromString(@"YTMMiniPlayerView")]) {
         CGRect frame = [view convertRect:view.bounds toView:self.view];
         BOOL isAtBottom = CGRectGetMinY(frame) > CGRectGetMidY(self.view.bounds) && CGRectGetMinY(frame) < top;
@@ -178,11 +199,20 @@ static const CGFloat kFolderCoverSize = 96;
     if (!self.view.window) return;
 
     CGFloat bottom = [self topOfBarsInView:self.view.window] - CGRectGetMaxY(self.view.bounds);
+    BOOL showsBar = !self.miniPlayer.hidden || self.isSelecting;
+    CGFloat covered = -bottom;
+    if (YTMUGlass.isEnabled) {
+        // Above the home indicator if there is no bar
+        bottom = MIN(bottom, -self.view.safeAreaInsets.bottom) - kGlassSpacing;
+        if (showsBar) covered = kGlassMiniPlayerHeight + kGlassSpacing - bottom;
+    }
     if (fabs(self.miniPlayerBottom.constant - bottom) > 0.5) self.miniPlayerBottom.constant = bottom;
 
     UIEdgeInsets insets = self.tableView.contentInset;
-    CGFloat inset = self.miniPlayer.hidden && !self.isSelecting ? 0 : kMiniPlayerHeight;
-    if (insets.bottom != inset) {
+    CGFloat inset = showsBar ? kMiniPlayerHeight : 0;
+    // The songs continue below the bars. The table adds the safe area itself.
+    if (YTMUGlass.isEnabled) inset = MAX(0, covered - self.view.safeAreaInsets.bottom);
+    if (fabs(insets.bottom - inset) > 0.5) {
         insets.bottom = inset;
         self.tableView.contentInset = insets;
     }
@@ -278,6 +308,7 @@ static const CGFloat kFolderCoverSize = 96;
 
     UIScrollView *scrollView = [[UIScrollView alloc] init];
     scrollView.showsHorizontalScrollIndicator = NO;
+    scrollView.clipsToBounds = !YTMUGlass.isEnabled; // Glass gets larger while it is touched
     [scrollView addSubview:self.chips];
 
     UIButton *sortButton = [self buttonWithTitle:nil icon:@"arrow.up.arrow.down" action:@selector(chooseSort:)];
@@ -287,7 +318,20 @@ static const CGFloat kFolderCoverSize = 96;
     UIButton *playButton = [self buttonWithTitle:LOC(@"PLAY") icon:@"play.fill" action:@selector(playAll)];
     UIButton *shuffleButton = [self buttonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" action:@selector(shuffleAll)];
 
-    self.headerButtons = [[UIStackView alloc] initWithArrangedSubviews:@[playButton, shuffleButton, sortButton, selectButton]];
+    if (YTMUGlass.isEnabled) {
+        playButton = [self glassButtonWithTitle:LOC(@"PLAY") icon:@"play.fill" isProminent:YES action:@selector(playAll)];
+        shuffleButton = [self glassButtonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" isProminent:NO action:@selector(shuffleAll)];
+        sortButton.backgroundColor = selectButton.backgroundColor = [UIColor clearColor];
+    }
+
+    self.headerButtons = [[UIStackView alloc] initWithArrangedSubviews:@[playButton, shuffleButton]];
+    if (YTMUGlass.isEnabled) {
+        UIStackView *pair = [[UIStackView alloc] initWithArrangedSubviews:@[sortButton, selectButton]];
+        [self.headerButtons addArrangedSubview:[YTMUGlass viewAround:pair insets:UIEdgeInsetsMake(0, 4, 0, 4)]];
+    } else {
+        [self.headerButtons addArrangedSubview:sortButton];
+        [self.headerButtons addArrangedSubview:selectButton];
+    }
     self.headerButtons.spacing = 8;
 
     self.searchField = [[UISearchTextField alloc] init];
@@ -380,8 +424,16 @@ static const CGFloat kFolderCoverSize = 96;
     changeButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [changeButton addTarget:self action:@selector(changeCover) forControlEvents:UIControlEventTouchUpInside];
 
+    if (YTMUGlass.isEnabled) {
+        changeButton = [YTMUGlass buttonWithTitle:LOC(@"CHANGE_COVER") icon:nil size:13 isProminent:NO];
+        [changeButton addTarget:self action:@selector(changeCover) forControlEvents:UIControlEventTouchUpInside];
+        [changeButton.heightAnchor constraintEqualToConstant:30].active = YES;
+        self.folderCover.layer.cornerRadius = 14;
+    }
+
     UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[self.folderName, self.folderCount, changeButton]];
     labels.axis = UILayoutConstraintAxisVertical;
+    if (YTMUGlass.isEnabled) [labels setCustomSpacing:6 afterView:self.folderCount];
     labels.alignment = UIStackViewAlignmentLeading;
 
     self.folderInfo = [[UIStackView alloc] initWithArrangedSubviews:@[self.folderCover, labels]];
@@ -469,6 +521,13 @@ static const CGFloat kFolderCoverSize = 96;
 }
 
 - (UIButton *)chipWithTitle:(NSString *)title isSelected:(BOOL)isSelected action:(SEL)action {
+    if (YTMUGlass.isEnabled) {
+        UIButton *chip = [YTMUGlass buttonWithTitle:title icon:nil size:14 isProminent:isSelected];
+        if (isSelected) chip.accessibilityTraits |= UIAccessibilityTraitSelected;
+        [chip addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+        return chip;
+    }
+
     UIButton *chip = [UIButton buttonWithType:UIButtonTypeSystem];
     [chip setTitle:title forState:UIControlStateNormal];
     [chip setTitleColor:isSelected ? [UIColor blackColor] : [UIColor whiteColor] forState:UIControlStateNormal];
@@ -556,20 +615,31 @@ static const CGFloat kFolderCoverSize = 96;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.selectionBar = [[UIView alloc] init];
-    self.selectionBar.backgroundColor = [UIColor colorWithWhite:0.18 alpha:1.0];
+    if (YTMUGlass.isEnabled) {
+        self.selectionLabel.textAlignment = NSTextAlignmentCenter;
+        UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[buttons[1], buttons[2], buttons[3]]];
+        for (UIView *view in stack.arrangedSubviews) [view removeFromSuperview];
+        [stack addArrangedSubview:[YTMUGlass viewAround:buttons[0] insets:UIEdgeInsetsMake(4, 4, 4, 4)]];
+        [stack addArrangedSubview:[YTMUGlass viewAround:self.selectionLabel insets:UIEdgeInsetsMake(0, 12, 0, 12)]];
+        [stack addArrangedSubview:[YTMUGlass viewAround:actions insets:UIEdgeInsetsMake(4, 8, 4, 8)]];
+        stack.alignment = UIStackViewAlignmentFill;
+    } else {
+        self.selectionBar.backgroundColor = [UIColor colorWithWhite:0.18 alpha:1.0];
+    }
     self.selectionBar.hidden = YES;
     self.selectionBar.translatesAutoresizingMaskIntoConstraints = NO;
     [self.selectionBar addSubview:stack];
     [self.view addSubview:self.selectionBar];
 
     // Covers the mini player
+    CGFloat barMargin = YTMUGlass.isEnabled ? 0 : 8;
     NSMutableArray *constraints = [NSMutableArray arrayWithArray:@[
         [self.selectionBar.topAnchor constraintEqualToAnchor:self.miniPlayer.topAnchor],
         [self.selectionBar.bottomAnchor constraintEqualToAnchor:self.miniPlayer.bottomAnchor],
         [self.selectionBar.leadingAnchor constraintEqualToAnchor:self.miniPlayer.leadingAnchor],
         [self.selectionBar.trailingAnchor constraintEqualToAnchor:self.miniPlayer.trailingAnchor],
-        [stack.leadingAnchor constraintEqualToAnchor:self.selectionBar.leadingAnchor constant:8],
-        [stack.trailingAnchor constraintEqualToAnchor:self.selectionBar.trailingAnchor constant:-8],
+        [stack.leadingAnchor constraintEqualToAnchor:self.selectionBar.leadingAnchor constant:barMargin],
+        [stack.trailingAnchor constraintEqualToAnchor:self.selectionBar.trailingAnchor constant:-barMargin],
         [stack.centerYAnchor constraintEqualToAnchor:self.selectionBar.centerYAnchor]
     ]];
     for (UIButton *button in buttons) {
@@ -595,6 +665,7 @@ static const CGFloat kFolderCoverSize = 96;
     [self.tableView setEditing:NO animated:NO]; // A swiped row counts as editing as well
     [self.tableView setEditing:YES animated:YES];
     self.selectionBar.hidden = NO;
+    if (YTMUGlass.isEnabled) self.miniPlayer.alpha = 0; // Would be visible through it
     [self selectionDidChange];
     [self updateMiniPlayerPosition];
 }
@@ -605,11 +676,13 @@ static const CGFloat kFolderCoverSize = 96;
     [self.selectedPaths removeAllObjects];
     [self.tableView setEditing:NO animated:YES];
     self.selectionBar.hidden = YES;
+    self.miniPlayer.alpha = 1;
     [self updateMiniPlayerPosition];
 }
 
 - (void)selectionDidChange {
-    self.selectionLabel.text = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.selectedPaths.count];
+    NSString *count = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.selectedPaths.count];
+    self.selectionLabel.text = [NSString stringWithFormat:@"%@ · %@", count, [YTMUOfflineLibrary sizeOfSongs:[self selectedSongs]]];
 }
 
 - (void)selectAllSongs {
@@ -680,6 +753,12 @@ static const CGFloat kFolderCoverSize = 96;
     button.tintColor = [UIColor whiteColor];
     button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
     button.layer.cornerRadius = 20;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (UIButton *)glassButtonWithTitle:(NSString *)title icon:(NSString *)icon isProminent:(BOOL)isProminent action:(SEL)action {
+    UIButton *button = [YTMUGlass buttonWithTitle:title icon:icon size:15 isProminent:isProminent];
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -765,18 +844,20 @@ static const CGFloat kFolderCoverSize = 96;
         cell.detailTextLabel.text = [details componentsJoinedByString:@" · "];
         cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle; // Keeps the size visible
         cell.detailTextLabel.textColor = [UIColor lightGrayColor];
-        cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:isCurrent ? 0.5 : 0.25];
-
-        UIImageView *playingView = isCurrent ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:player.isPlaying ? @"speaker.2.fill" : @"speaker.fill"]] : nil;
-        playingView.tintColor = [UIColor whiteColor];
-        cell.accessoryView = playingView;
+        cell.textLabel.font = [UIFont systemFontOfSize:17 weight:isCurrent ? UIFontWeightSemibold : UIFontWeightRegular];
+        if (YTMUGlass.isEnabled) {
+            [YTMUGlass styleCell:cell isHighlighted:isCurrent];
+        } else {
+            cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:isCurrent ? 0.5 : 0.25];
+        }
 
         UIImage *cover = [self.covers objectForKey:song.path];
         if (!cover) {
             cover = [self roundedImage:[song loadCover]];
             if (cover) [self.covers setObject:cover forKey:song.path];
         }
-        cell.imageView.image = cover;
+        cell.imageView.image = cover ?: [self emptyCover];
+        [YTMUPlayingIndicator showOnView:cell.imageView isVisible:isCurrent isPlaying:player.isPlaying];
     }
 
     else if (indexPath.section == 1) {
@@ -788,7 +869,11 @@ static const CGFloat kFolderCoverSize = 96;
         cell.textLabel.adjustsFontSizeToFitWidth = YES;
         cell.imageView.image = [UIImage systemImageNamed:data[@"icon"]];
         cell.imageView.tintColor = [data[@"isDestructive"] boolValue] ? [UIColor redColor] : [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0];
-        cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.25];
+        if (YTMUGlass.isEnabled) {
+            [YTMUGlass styleCell:cell isHighlighted:NO];
+        } else {
+            cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.25];
+        }
     }
 
     return cell;
@@ -818,11 +903,27 @@ static const CGFloat kFolderCoverSize = 96;
     return actions;
 }
 
+- (UIImage *)emptyCover {
+    static UIImage *emptyCover;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        CGRect rect = CGRectMake(0, 0, kCoverSize, kCoverSize);
+        emptyCover = [[[UIGraphicsImageRenderer alloc] initWithSize:rect.size] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [[UIColor colorWithWhite:1.0 alpha:0.12] setFill];
+            [[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:6] fill];
+            UIImage *note = [[UIImage systemImageNamed:@"music.note"] imageWithTintColor:[UIColor lightGrayColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+            [note drawAtPoint:CGPointMake((kCoverSize - note.size.width) / 2, (kCoverSize - note.size.height) / 2)];
+        }];
+        emptyCover = [emptyCover imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    });
+    return emptyCover;
+}
+
 - (UIImage *)roundedImage:(UIImage *)image {
     // The cover may not be there (yet). Drawing it with an invalid size crashes on iOS 17 and newer.
     if (image.size.width <= 0 || image.size.height <= 0) return nil;
 
-    CGFloat scaleFactor = 37.5 / MAX(image.size.width, image.size.height);
+    CGFloat scaleFactor = kCoverSize / MAX(image.size.width, image.size.height);
     CGRect rect = CGRectMake(0, 0, image.size.width * scaleFactor, image.size.height * scaleFactor);
 
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:rect.size];

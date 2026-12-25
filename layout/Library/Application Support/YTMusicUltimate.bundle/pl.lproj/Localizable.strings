@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "Włącza Klawiaturę w trybie OLED";
 "LOW_CONTRAST" = "Niski kontrast";
 "LOW_CONTRAST_DESC" = "Niższy kontrast dla przycisków i tekstu";
+"LIQUID_GLASS_DESC" = "Uses Liquid Glass for the offline songs and their player. Restart the app to apply";
+"FLOATING_TAB_BAR" = "Floating tab bar";
+"FLOATING_TAB_BAR_DESC" = "Turns on the app's own floating tab bar. Restart the app to apply";
 
 "NAVBAR_SETTINGS" = "Opcje paska nawigacji";
 "DONT_STICK_HEADERS" = "Nie przyczepiaj nagłówków";

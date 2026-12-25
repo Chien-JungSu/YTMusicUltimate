@@ -1,12 +1,15 @@
 #import "YTMUPlaylistProgressPage.h"
 #import "YTMUPlaylistDownloader.h"
 #import "YTMUAutoDownloader.h"
+#import "YTMUGlass.h"
 #import "Headers/Localization.h"
 
 static UIWindow *pageWindow;
 
 @interface YTMUPlaylistProgressPage ()
 @property (nonatomic, strong) UIImageView *coverView;
+@property (nonatomic, strong) UIImageView *backgroundView; // The same, blurred. Only with Liquid Glass.
+@property (nonatomic, copy) NSString *buttonTitle;
 @property (nonatomic, strong) UILabel *countLabel;
 @property (nonatomic, strong) UILabel *songLabel;
 @property (nonatomic, strong) UILabel *authorLabel;
@@ -71,6 +74,15 @@ static UIWindow *pageWindow;
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
+    BOOL isGlass = YTMUGlass.isEnabled;
+    if (isGlass) {
+        self.backgroundView = [[UIImageView alloc] initWithFrame:self.view.bounds];
+        self.backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.backgroundView.contentMode = UIViewContentModeScaleAspectFill;
+        self.backgroundView.clipsToBounds = YES;
+        self.backgroundView.alpha = 0.55; // Dark enough for white text on any cover
+        [self.view addSubview:self.backgroundView];
+    }
 
     UILabel *titleLabel = [self labelWithStyle:UIFontTextStyleHeadline color:[UIColor whiteColor]];
     titleLabel.text = LOC(@"DOWNLOAD_PLAYLIST");
@@ -78,7 +90,7 @@ static UIWindow *pageWindow;
     self.coverView = [[UIImageView alloc] init];
     self.coverView.contentMode = UIViewContentModeScaleAspectFill;
     self.coverView.backgroundColor = [UIColor colorWithWhite:0.15 alpha:1.0];
-    self.coverView.layer.cornerRadius = 12;
+    self.coverView.layer.cornerRadius = isGlass ? 24 : 12;
     self.coverView.clipsToBounds = YES;
 
     self.countLabel = [self labelWithStyle:UIFontTextStyleLargeTitle color:[UIColor whiteColor]];
@@ -91,14 +103,15 @@ static UIWindow *pageWindow;
     self.hintLabel.text = LOC(@"PLAYLIST_KEEP_OPEN");
 
     self.progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
-    self.progressView.progressTintColor = [UIColor redColor];
-    self.progressView.trackTintColor = [UIColor colorWithWhite:0.25 alpha:1.0];
+    self.progressView.progressTintColor = isGlass ? [UIColor whiteColor] : [UIColor redColor];
+    self.progressView.trackTintColor = isGlass ? [UIColor colorWithWhite:1.0 alpha:0.25] : [UIColor colorWithWhite:0.25 alpha:1.0];
 
     self.button = [UIButton buttonWithType:UIButtonTypeSystem];
     self.button.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     self.button.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1.0];
     self.button.layer.cornerRadius = 24;
     [self.button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    if (isGlass) self.button = [YTMUGlass buttonWithTitle:LOC(@"PLAYLIST_STOP_BUTTON") icon:@"stop.fill" size:17 isProminent:NO];
     [self.button addTarget:self action:@selector(didTapButton) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.coverView, self.songLabel, self.authorLabel, self.countLabel, self.progressView, self.statusLabel, self.hintLabel]];
@@ -144,13 +157,23 @@ static UIWindow *pageWindow;
     [self refresh];
 }
 
+- (void)setButtonTitle:(NSString *)title icon:(NSString *)icon {
+    if ([title isEqualToString:self.buttonTitle]) return;
+    self.buttonTitle = title;
+    if (YTMUGlass.isEnabled) {
+        [YTMUGlass setTitle:title icon:icon ofButton:self.button];
+    } else {
+        [self.button setTitle:title forState:UIControlStateNormal];
+    }
+}
+
 - (void)refresh {
     if (self.result) {
         [self.timer invalidate];
         self.statusLabel.text = self.result;
         self.hintLabel.hidden = YES;
         [self.progressView setProgress:1.0 animated:YES];
-        [self.button setTitle:LOC(@"DONE") forState:UIControlStateNormal];
+        [self setButtonTitle:LOC(@"DONE") icon:nil];
         return;
     }
 
@@ -164,7 +187,7 @@ static UIWindow *pageWindow;
     self.countLabel.text = [NSString stringWithFormat:@"%ld / %ld", (long)playlist.finishedCount, (long)playlist.totalCount];
     self.songLabel.text = downloader.requestedTitle ?: @" ";
     self.authorLabel.text = downloader.requestedAuthor ?: @" ";
-    [self.button setTitle:LOC(@"PLAYLIST_STOP_BUTTON") forState:UIControlStateNormal];
+    [self setButtonTitle:LOC(@"PLAYLIST_STOP_BUTTON") icon:@"stop.fill"];
 
     float songProgress = downloader.requestProgress;
     self.statusLabel.text = playlist.statusText;
@@ -187,7 +210,9 @@ static UIWindow *pageWindow;
     [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         UIImage *image = data ? [UIImage imageWithData:data] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (image && [self.coverURL isEqualToString:coverURL]) self.coverView.image = image;
+            if (!image || ![self.coverURL isEqualToString:coverURL]) return;
+            self.coverView.image = image;
+            self.backgroundView.image = [YTMUGlass blurredCover:image];
         });
     }] resume];
 }

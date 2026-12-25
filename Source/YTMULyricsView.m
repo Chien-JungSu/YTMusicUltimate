@@ -3,12 +3,14 @@
 #import "YTMULyricsLineView.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUFolderPicker.h"
+#import "YTMUGlass.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/Localization.h"
 
 static const NSUInteger kMaxResults = 12;
 static const CGFloat kOptionsHeight = 32;
 static const CGFloat kLineMargin = 11;
+static const CGFloat kFadeHeight = 28;
 static NSString *const kFuriganaKey = @"YTMUltimateLyricsFurigana";
 static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
@@ -46,6 +48,11 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 @property (nonatomic, strong) UIButton *furiganaButton;
 @property (nonatomic, strong) UIButton *romajiButton;
 @property (nonatomic, strong) NSLayoutConstraint *tableTop;
+@property (nonatomic, strong) NSLayoutConstraint *statusCenter;
+@property (nonatomic, strong) UIVisualEffectView *glassOptions; // Contains the options, see useGlass
+@property (nonatomic, strong) NSLayoutConstraint *glassOptionsBottom;
+@property (nonatomic, strong) UIView *fadingView; // Contains the table
+@property (nonatomic, strong) CAGradientLayer *fade;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSArray<YTMUJapaneseWord *> *> *words; // By line
 @property (nonatomic, strong) YTMULyricsLineView *measuringView;
 @property (nonatomic) CGFloat measuredWidth;
@@ -95,6 +102,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:view];
     }
+    self.statusCenter = [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor];
     self.tableTop = [self.tableView.topAnchor constraintEqualToAnchor:self.topAnchor];
     [NSLayoutConstraint activateConstraints:@[
         self.tableTop,
@@ -104,7 +112,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        self.statusCenter,
         [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.searchButton.heightAnchor constraintEqualToConstant:44]
@@ -112,6 +120,48 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
     return self;
+}
+
+#pragma mark - Liquid Glass
+
+// The lines fade out at the top and continue below the panel of the page, the options are above it
+- (void)useGlass {
+    if (!YTMUGlass.isEnabled || self.fadingView) return;
+
+    self.fadingView = [[UIView alloc] initWithFrame:self.bounds];
+    self.fadingView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.fade = [CAGradientLayer layer];
+    self.fade.colors = @[(id)[UIColor clearColor].CGColor, (id)[UIColor blackColor].CGColor];
+    self.fadingView.layer.mask = self.fade;
+    [self insertSubview:self.fadingView atIndex:0];
+
+    [self.tableView removeFromSuperview];
+    self.tableView.translatesAutoresizingMaskIntoConstraints = YES;
+    self.tableView.frame = self.fadingView.bounds;
+    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self.fadingView addSubview:self.tableView];
+
+    [self.options removeFromSuperview];
+    self.options.spacing = 2;
+    self.glassOptions = [YTMUGlass viewAround:self.options insets:UIEdgeInsetsMake(4, 4, 4, 4)];
+    self.glassOptions.hidden = self.options.hidden;
+    [self addSubview:self.glassOptions];
+    self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.glassOptions.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
+        self.glassOptionsBottom
+    ]];
+    [self updateOption:self.furiganaButton isOn:[[NSUserDefaults standardUserDefaults] boolForKey:kFuriganaKey]];
+    [self updateOption:self.romajiButton isOn:[[NSUserDefaults standardUserDefaults] boolForKey:kRomajiKey]];
+}
+
+- (void)setBottomInset:(CGFloat)bottomInset {
+    if (fabs(_bottomInset - bottomInset) < 0.5) return;
+    _bottomInset = bottomInset;
+    self.tableView.contentInset = UIEdgeInsetsMake(kFadeHeight, 0, bottomInset, 0);
+    self.statusCenter.constant = -bottomInset / 2;
+    self.glassOptionsBottom.constant = -bottomInset - 10;
 }
 
 - (UIButton *)buttonWithFrame:(CGRect)frame {
@@ -139,7 +189,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
 - (void)updateOption:(UIButton *)button isOn:(BOOL)isOn {
     [button setTitleColor:isOn ? [UIColor blackColor] : [UIColor whiteColor] forState:UIControlStateNormal];
-    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:isOn ? 1.0 : 0.15];
+    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:isOn ? 1.0 : self.glassOptions ? 0.0 : 0.15];
     button.accessibilityTraits = UIAccessibilityTraitButton | (isOn ? UIAccessibilityTraitSelected : 0);
 }
 
@@ -192,6 +242,15 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 // The heights depend on it
 - (void)layoutSubviews {
     [super layoutSubviews];
+    CGFloat height = CGRectGetHeight(self.bounds);
+    if (self.fade && height > 0) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.fade.frame = self.bounds;
+        self.fade.locations = @[@0, @(MIN(kFadeHeight / height, 1.0))];
+        [CATransaction commit];
+    }
+
     CGFloat width = CGRectGetWidth(self.bounds);
     if (width == self.measuredWidth) return;
     self.measuredWidth = width;
@@ -270,7 +329,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     self.statusLabel.text = status;
     self.statusLabel.superview.hidden = NO;
     self.tableView.hidden = YES;
-    self.options.hidden = YES;
+    self.options.hidden = self.glassOptions.hidden = YES;
 }
 
 - (void)showLyrics:(YTMULyrics *)lyrics {
@@ -281,10 +340,10 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     self.tableView.hidden = NO;
     self.changeButton.hidden = !lyrics;
     [self.words removeAllObjects];
-    self.options.hidden = !lyrics.isJapanese;
+    self.options.hidden = self.glassOptions.hidden = !lyrics.isJapanese;
     self.tableTop.constant = lyrics.isJapanese ? kOptionsHeight + 8 : 0;
     [self.tableView reloadData];
-    [self.tableView setContentOffset:CGPointZero animated:NO];
+    [self.tableView setContentOffset:CGPointMake(0, -self.tableView.contentInset.top) animated:NO];
     [self refreshTime];
 }
 

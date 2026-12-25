@@ -120,6 +120,9 @@
 "OLED_DARK_KEYBOARD_DESC" = "تفعيل الوضع الداكن في لوحة المفاتيح";
 "LOW_CONTRAST" = "تباين منخفض";
 "LOW_CONTRAST_DESC" = "انخفاض تباين النص والأزرار";
+"LIQUID_GLASS_DESC" = "Uses Liquid Glass for the offline songs and their player. Restart the app to apply";
+"FLOATING_TAB_BAR" = "Floating tab bar";
+"FLOATING_TAB_BAR_DESC" = "Turns on the app's own floating tab bar. Restart the app to apply";
 
 "NAVBAR_SETTINGS" = "خيارات الشريط العلوي";
 "DONT_STICK_HEADERS" = "تعطيل ميزة العناوين اللاصقة";
