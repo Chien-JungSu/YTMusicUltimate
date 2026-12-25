@@ -7,6 +7,30 @@
 #define ytmuBool(key) [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"][key] boolValue]
 #define ytmuInt(key) [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"][key] integerValue]
 
+// The toast API changed: YT Music 9.51 takes another action class, and calling the old selector crashes
+static BOOL hasNewToastAPI() {
+    return [%c(YTMToastController) instancesRespondToSelector:@selector(showMessage:action:infoType:duration:)];
+}
+
+static id toastAction(NSString *title, void (^handler)(void)) {
+    Class actionClass = hasNewToastAPI() ? %c(MDCSnackbarMessageAction) : %c(GOOHUDMessageAction);
+    GOOHUDMessageAction *action = [[actionClass alloc] init];
+    action.title = title;
+    [action setHandler:handler];
+    return action;
+}
+
+static void showToast(NSString *message, id action) {
+    YTMToastController *toastController = [[%c(YTMToastController) alloc] init];
+    CGFloat duration = ytmuInt(@"sbDuration");
+
+    if (hasNewToastAPI()) {
+        [toastController showMessage:message action:action infoType:0 duration:duration];
+    } else if ([toastController respondsToSelector:@selector(showMessage:HUDMessageAction:infoType:duration:)]) {
+        [toastController showMessage:message HUDMessageAction:action infoType:0 duration:duration];
+    }
+}
+
 %hook YTPlayerViewController
 %property (nonatomic, strong) NSMutableDictionary *sponsorBlockValues;
 
@@ -66,28 +90,24 @@
                 [segmentSkipValues setObject:@(0) forKey:uuid];
                 [self.sponsorBlockValues setObject:segmentSkipValues forKey:@"segments"];
 
-                GOOHUDMessageAction *unskipAction = [[%c(GOOHUDMessageAction) alloc] init];
-                unskipAction.title = LOC(@"UNSKIP");
-                [unskipAction setHandler:^ {
+                id unskipAction = toastAction(LOC(@"UNSKIP"), ^{
                     [self seekToTime:[[jsonDictionary objectForKey:@"segment"][0] floatValue]];
-                }];
+                });
                 
-                GOOHUDMessageAction *skipAction = [[%c(GOOHUDMessageAction) alloc] init];
-                skipAction.title = LOC(@"SKIP");
-                [skipAction setHandler:^ {
+                id skipAction = toastAction(LOC(@"SKIP"), ^{
                     [self seekToTime:[[jsonDictionary objectForKey:@"segment"][1] floatValue]];
 
-                    [[%c(YTMToastController) alloc] showMessage:LOC(@"SEGMENT_SKIPPED") HUDMessageAction:unskipAction infoType:0 duration:ytmuInt(@"sbDuration")];
-                }];
+                    showToast(LOC(@"SEGMENT_SKIPPED"), unskipAction);
+                });
 
                 if (ytmuInt(@"sbSkipMode") == 0) {
                     [self seekToTime:[[jsonDictionary objectForKey:@"segment"][1] floatValue]];
 
-                    [[%c(YTMToastController) alloc] showMessage:LOC(@"SEGMENT_SKIPPED") HUDMessageAction:unskipAction infoType:0 duration:ytmuInt(@"sbDuration")];
+                    showToast(LOC(@"SEGMENT_SKIPPED"), unskipAction);
                 }
 
                 else {
-                    [[%c(YTMToastController) alloc] showMessage:LOC(@"FOUND_SEGMENT") HUDMessageAction:skipAction infoType:0 duration:ytmuInt(@"sbDuration")];
+                    showToast(LOC(@"FOUND_SEGMENT"), skipAction);
                 }
             }
         }
