@@ -270,11 +270,20 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     NSLayoutConstraint *coverWidth = [self.coverView.widthAnchor constraintEqualToAnchor:coverArea.widthAnchor];
     stackWidth.priority = coverWidth.priority = UILayoutPriorityDefaultHigh;
 
+    // Large covers and long titles must not make the page wider than the screen
+    for (NSNumber *axis in @[@(UILayoutConstraintAxisHorizontal), @(UILayoutConstraintAxisVertical)]) {
+        [self.coverView setContentCompressionResistancePriority:1 forAxis:axis.integerValue];
+        [self.coverView setContentHuggingPriority:1 forAxis:axis.integerValue];
+    }
+    [self.titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [self.artistLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
     NSMutableArray *constraints = [NSMutableArray arrayWithArray:@[
         [stack.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
         [stack.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-32],
         [stack.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
         [stack.widthAnchor constraintLessThanOrEqualToConstant:500],
+        [stack.widthAnchor constraintLessThanOrEqualToAnchor:safeArea.widthAnchor constant:-48],
         stackWidth,
 
         coverWidth,

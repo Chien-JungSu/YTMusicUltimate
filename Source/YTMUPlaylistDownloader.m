@@ -3,6 +3,7 @@
 #import "YTMUPlaylistProgressPage.h"
 #import "YTMUKeepAlive.h"
 #import "YTMUFolderPicker.h"
+#import "YTMULiveActivity.h"
 #import "YTMUOfflinePlayer.h"
 #import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
@@ -265,6 +266,7 @@ static NSString *titleOfPage(id json) {
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     [YTMUAutoDownloader sharedInstance].isSilent = YES;
     [YTMUPlaylistProgressPage show];
+    [YTMULiveActivity start];
     [self progressDidChange];
     [self downloadNext];
 }
@@ -272,6 +274,7 @@ static NSString *titleOfPage(id json) {
 - (void)stop {
     if (!self.isRunning) return;
 
+    [YTMULiveActivity endWithResult:nil];
     self.isRunning = NO;
     self.isWaitingForForeground = NO;
     self.pendingIDs = nil;
@@ -283,6 +286,14 @@ static NSString *titleOfPage(id json) {
     [self progressDidChange];
 }
 
+- (NSString *)statusText {
+    YTMUAutoDownloader *downloader = [YTMUAutoDownloader sharedInstance];
+    if (self.isWaitingForForeground) return LOC(@"PLAYLIST_OPEN_APP");
+    if (downloader.isWaitingForNetwork) return LOC(@"PLAYLIST_WAITING_NETWORK");
+    if (downloader.requestProgress <= 0) return LOC(@"PLAYLIST_PREPARING");
+    return [NSString stringWithFormat:@"%@ %ld%%", LOC(@"DOWNLOADING"), (long)(downloader.requestProgress * 100)];
+}
+
 - (void)downloadNext {
     if (!self.isRunning) return;
 
@@ -290,8 +301,10 @@ static NSString *titleOfPage(id json) {
     if (!videoID || self.failuresInARow >= kMaxFailuresInARow) {
         NSUInteger saved = self.finishedCount - self.failedCount;
         NSUInteger notSaved = self.totalCount - saved;
+        NSString *result = [NSString stringWithFormat:LOC(videoID ? @"PLAYLIST_ABORTED" : @"PLAYLIST_FINISHED"), (long)saved, (long)notSaved];
+        [YTMULiveActivity endWithResult:result];
         [self stop];
-        [YTMUPlaylistProgressPage showResult:[NSString stringWithFormat:LOC(videoID ? @"PLAYLIST_ABORTED" : @"PLAYLIST_FINISHED"), (long)saved, (long)notSaved]];
+        [YTMUPlaylistProgressPage showResult:result];
         return;
     }
 

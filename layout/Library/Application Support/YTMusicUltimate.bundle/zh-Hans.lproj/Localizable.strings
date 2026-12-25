@@ -29,6 +29,7 @@
 "PLAYLIST_STOP" = "停止下载播放列表 (%ld/%ld)";
 "PLAYLIST_CONFIRM" = "共 %ld 首，%ld 首尚未下载。\n下载时会逐首保存，不会播放歌曲。期间可以切换到其他 App，但请不要关闭这个 App";
 "PLAYLIST_PREPARING" = "正在准备歌曲…";
+"PLAYLIST_OPEN_APP" = "请打开 App 以继续下载";
 "PLAYLIST_WAITING_NETWORK" = "等待网络连接";
 "PLAYLIST_KEEP_OPEN" = "下载时不会播放歌曲。可以切换到其他 App，但请不要关闭这个 App";
 "PLAYLIST_STOP_BUTTON" = "停止";

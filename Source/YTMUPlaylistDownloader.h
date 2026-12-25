@@ -7,6 +7,8 @@
 @property (nonatomic, readonly) BOOL isRunning;
 @property (nonatomic, readonly) NSUInteger finishedCount;
 @property (nonatomic, readonly) NSUInteger totalCount;
+@property (nonatomic, copy, readonly) NSString *playlistTitle; // nil if unknown
+@property (nonatomic, readonly) NSString *statusText; // Of the current song
 // Last playlist page that was opened in the app
 @property (nonatomic, copy) NSString *lastBrowseID;
 - (void)startWithLink:(NSString *)link;

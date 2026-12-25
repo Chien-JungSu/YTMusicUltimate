@@ -167,13 +167,7 @@ static UIWindow *pageWindow;
     [self.button setTitle:LOC(@"PLAYLIST_STOP_BUTTON") forState:UIControlStateNormal];
 
     float songProgress = downloader.requestProgress;
-    if (downloader.isWaitingForNetwork) {
-        self.statusLabel.text = LOC(@"PLAYLIST_WAITING_NETWORK");
-    } else if (songProgress > 0) {
-        self.statusLabel.text = [NSString stringWithFormat:@"%@ %ld%%", LOC(@"DOWNLOADING"), (long)(songProgress * 100)];
-    } else {
-        self.statusLabel.text = LOC(@"PLAYLIST_PREPARING");
-    }
+    self.statusLabel.text = playlist.statusText;
 
     if (playlist.totalCount > 0) {
         float progress = (playlist.finishedCount + songProgress) / playlist.totalCount;

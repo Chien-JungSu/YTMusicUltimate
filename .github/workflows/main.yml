@@ -96,6 +96,9 @@ jobs:
       - name: Download YouTube Music
         run: wget "${{ inputs.ipa_url }}" --no-verbose -O ytm.ipa
 
+      - name: Add Live Activity
+        run: main/LiveActivity/build.sh ytm.ipa
+
       - name: Build Tweak for Sideloading
         run: |
           cd main

@@ -19,6 +19,9 @@ static const CGFloat kFolderCoverSize = 96;
 @property (nonatomic, strong) UILabel *folderName;
 @property (nonatomic, strong) UILabel *folderCount;
 @property (nonatomic, copy) NSString *pickingFolder;
+@property (nonatomic, weak) UIView *appPlayerView; // The app's player page, which is also its mini player
+@property (nonatomic) BOOL isAppPlayerHidden;
+@property (nonatomic) BOOL isVisible;
 @property (nonatomic, strong) YTMUOfflineMiniPlayer *miniPlayer;
 @property (nonatomic, strong) NSLayoutConstraint *miniPlayerBottom;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
@@ -113,6 +116,7 @@ static const CGFloat kFolderCoverSize = 96;
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    self.isVisible = YES;
     [self updateMiniPlayerPosition];
 }
 
@@ -140,7 +144,35 @@ static const CGFloat kFolderCoverSize = 96;
     return top;
 }
 
+- (UIView *)viewOfClass:(Class)viewClass inView:(UIView *)view {
+    if (!viewClass || [view isKindOfClass:viewClass]) return viewClass ? view : nil;
+    for (UIView *subview in view.subviews) {
+        UIView *found = [self viewOfClass:viewClass inView:subview];
+        if (found) return found;
+    }
+    return nil;
+}
+
+// Only one mini player is shown here. The app's is back on the other tabs and when it plays again.
+- (void)updateAppPlayer {
+    BOOL hides = self.isVisible && self.view.window && [YTMUOfflinePlayer sharedInstance].isActive;
+    if (!hides && !self.isAppPlayerHidden) return;
+    if (hides && !self.appPlayerView) self.appPlayerView = [self viewOfClass:NSClassFromString(@"YTMWatchView") inView:self.view.window];
+
+    self.appPlayerView.alpha = hides ? 0 : 1;
+    self.isAppPlayerHidden = hides && self.appPlayerView;
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    // Pages that cover this one, like the offline player, don't change the tab
+    if (self.presentedViewController) return;
+    self.isVisible = NO;
+    [self updateAppPlayer];
+}
+
 - (void)updateMiniPlayerPosition {
+    [self updateAppPlayer];
     if (!self.view.window) return;
 
     CGFloat bottom = [self topOfBarsInView:self.view.window] - CGRectGetMaxY(self.view.bounds);
@@ -155,6 +187,7 @@ static const CGFloat kFolderCoverSize = 96;
 }
 
 - (void)dealloc {
+    if (_isAppPlayerHidden) _appPlayerView.alpha = 1;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 

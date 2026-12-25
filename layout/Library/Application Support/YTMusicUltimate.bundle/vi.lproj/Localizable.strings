@@ -29,6 +29,7 @@
 "PLAYLIST_STOP" = "Stop playlist download (%ld/%ld)";
 "PLAYLIST_CONFIRM" = "%ld songs, %ld not saved yet.\nPlayback pauses while they are saved, one after another. You can use other apps meanwhile, but don't close this one";
 "PLAYLIST_PREPARING" = "Preparing song...";
+"PLAYLIST_OPEN_APP" = "Open the app to continue downloading";
 "PLAYLIST_WAITING_NETWORK" = "Waiting for the network";
 "PLAYLIST_KEEP_OPEN" = "Nothing is played while downloading. You can use other apps meanwhile, but don't close this one";
 "PLAYLIST_STOP_BUTTON" = "Stop";
