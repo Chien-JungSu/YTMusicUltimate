@@ -1,7 +1,7 @@
 #!/bin/bash
 # Adds the Live Activity for playlist downloads to an IPA: an extension that draws it, and
 # a library that lets the tweak start and update it. Needs Xcode.
-# Usage: build.sh app.ipa
+# Usage: build.sh app.ipa [bundle ID that the app will get]
 set -euo pipefail
 
 IPA="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -52,6 +52,15 @@ cat > "$EXTENSION/Info.plist" <<PLIST
 PLIST
 plutil -lint "$EXTENSION/Info.plist"
 plutil -replace NSSupportsLiveActivities -bool true "$INFO"
+
+# For the task that shows the progress since iOS 26. The second one is for tools that append
+# something to the bundle ID when they sign the app.
+/usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers array" "$INFO" 2>/dev/null || true
+for ID in $(printf '%s\n' "$(value CFBundleIdentifier)" "${2:-}" | sort -u); do
+    /usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers: string $ID.ytmu.*" "$INFO"
+    /usr/libexec/PlistBuddy -c "Add :BGTaskSchedulerPermittedIdentifiers: string $ID.*" "$INFO"
+done
+/usr/libexec/PlistBuddy -c "Print :BGTaskSchedulerPermittedIdentifiers" "$INFO"
 
 zip -qr "$IPA" Payload
 unzip -l "$IPA" | grep "$NAME"

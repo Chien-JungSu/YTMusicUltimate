@@ -106,7 +106,7 @@ jobs:
         run: wget "${{ inputs.ipa_url }}" --no-verbose -O ytm.ipa
 
       - name: Add Live Activity
-        run: main/LiveActivity/build.sh ytm.ipa
+        run: main/LiveActivity/build.sh ytm.ipa "${{ inputs.bundle_id }}"
 
       - name: Build Tweak for Sideloading
         run: |

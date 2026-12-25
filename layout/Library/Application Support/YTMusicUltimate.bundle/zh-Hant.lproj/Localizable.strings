@@ -30,6 +30,7 @@
 "PLAYLIST_CONFIRM" = "共 %ld 首，%ld 首尚未下載。\n下載時會逐首儲存，不會播放歌曲。期間可以切換到其他 App，但請不要關閉這個 App";
 "PLAYLIST_PREPARING" = "正在準備歌曲…";
 "PLAYLIST_OPEN_APP" = "請打開 App 以繼續下載";
+"PLAYLIST_PROGRESS_STALE" = "打開 App 以查看目前進度";
 "PLAYLIST_WAITING_NETWORK" = "等待網路連線";
 "PLAYLIST_KEEP_OPEN" = "下載時不會播放歌曲。可以切換到其他 App，但請不要關閉這個 App";
 "PLAYLIST_STOP_BUTTON" = "停止";

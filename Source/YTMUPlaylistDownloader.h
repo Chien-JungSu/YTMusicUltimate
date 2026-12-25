@@ -8,6 +8,7 @@
 @property (nonatomic, readonly) NSUInteger finishedCount;
 @property (nonatomic, readonly) NSUInteger totalCount;
 @property (nonatomic, copy, readonly) NSString *playlistTitle; // nil if unknown
+@property (nonatomic, readonly) BOOL isWaitingForForeground; // It didn't work in the background
 @property (nonatomic, readonly) NSString *statusText; // Of the current song
 // Last playlist page that was opened in the app
 @property (nonatomic, copy) NSString *lastBrowseID;
