@@ -103,15 +103,15 @@ static NSDictionary<NSString *, NSString *> *commonReadings(void) {
         table = pairs(@"私:わたし 私達:わたしたち 私たち:わたしたち 僕等:ぼくら 僕達:ぼくたち 俺達:おれたち 貴方:あなた 貴女:あなた 貴男:あなた 彼女:かのじょ "
                       @"今日:きょう 明日:あした 昨日:きのう 明後日:あさって 一昨日:おととい 今朝:けさ 昨夜:ゆうべ 今夜:こんや 大人:おとな 一人:ひとり 二人:ふたり 独り:ひとり 1人:ひとり 2人:ふたり １人:ひとり ２人:ふたり 一人ぼっち:ひとりぼっち 独りぼっち:ひとりぼっち 一つ:ひとつ 二つ:ふたつ "
                       @"何処:どこ 此処:ここ 其処:そこ 何故:なぜ 何時か:いつか 何時も:いつも 何時までも:いつまでも 何が:なにが 何も:なにも 何を:なにを 何か:なにか 何で:なんで 何だ:なんだ 何て:なんて 何でも:なんでも 何と:なんと 何の:なんの 何な:なんな 何にも:なんにも 何度:なんど 何度も:なんども "
-                      @"行く:いく 行こう:いこう 行け:いけ 行き:いき 行かない:いかない 行きたい:いきたい 逝く:いく 身体:からだ 家:いえ 他:ほか 側:そば 傍:そば 頬:ほほ 日々:ひび 人々:ひとびと 時々:ときどき 真っ直ぐ:まっすぐ 真っ赤:まっか 真っ白:まっしろ 真っ青:まっさお 笑顔:えがお 瞳:ひとみ 掌:てのひら 永遠:えいえん 紅葉:もみじ 向日葵:ひまわり 桜:さくら 上手く:うまく 上手:じょうず 下手:へた 相応しい:ふさわしい 儚い:はかない 儚く:はかなく 微笑み:ほほえみ 微笑む:ほほえむ 眩しい:まぶしい 眩しく:まぶしく 煌めき:きらめき 煌めく:きらめく 夜空:よぞら 星空:ほしぞら 青空:あおぞら 夕焼け:ゆうやけ 木漏れ日:こもれび 陽だまり:ひだまり 黄昏:たそがれ 陽炎:かげろう 蜃気楼:しんきろう 吐息:といき 欠片:かけら 温もり:ぬくもり");
+                      @"行く:いく 行っ:いっ 行こう:いこう 行け:いけ 行き:いき 行かない:いかない 行きたい:いきたい 逝く:いく 身体:からだ 家:いえ 他:ほか 側:そば 傍:そば 頬:ほほ 日々:ひび 人々:ひとびと 時々:ときどき 真っ直ぐ:まっすぐ 真っ赤:まっか 真っ白:まっしろ 真っ青:まっさお 笑顔:えがお 瞳:ひとみ 掌:てのひら 永遠:えいえん 紅葉:もみじ 向日葵:ひまわり 桜:さくら 上手く:うまく 上手:じょうず 下手:へた 相応しい:ふさわしい 儚い:はかない 儚く:はかなく 微笑み:ほほえみ 微笑む:ほほえむ 眩しい:まぶしい 眩しく:まぶしく 煌めき:きらめき 煌めく:きらめく 夜空:よぞら 星空:ほしぞら 青空:あおぞら 夕焼け:ゆうやけ 木漏れ日:こもれび 陽だまり:ひだまり 黄昏:たそがれ 陽炎:かげろう 蜃気楼:しんきろう 吐息:といき 欠片:かけら 温もり:ぬくもり");
     });
     return table;
 }
 
-// づ and particles may be written differently in the reading. Keeps the length.
+// づ, っ and particles may be written differently in the reading. Keeps the length.
 static NSString *foldedKana(NSString *text) {
     NSString *folded = hiraganaFromKatakana(text);
-    NSDictionary *same = @{@"づ": @"ず", @"ぢ": @"じ", @"を": @"お", @"は": @"わ", @"へ": @"え"};
+    NSDictionary *same = @{@"づ": @"ず", @"ぢ": @"じ", @"を": @"お", @"は": @"わ", @"へ": @"え", @"っ": @"つ"};
     for (NSString *kana in same) folded = [folded stringByReplacingOccurrencesOfString:kana withString:same[kana]];
     return folded;
 }
@@ -230,6 +230,25 @@ static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
     while (i < text.length) {
         unichar c = [text characterAtIndex:i];
         unichar next = i + 1 < text.length ? [text characterAtIndex:i + 1] : 0;
+
+        // Small kana on their own, 知っ is "shi~tsu"
+        if (c == '~') {
+            static NSDictionary *small;
+            static dispatch_once_t onceToken;
+            dispatch_once(&onceToken, ^{
+                small = pairs(@"tsu:っ tu:っ ya:ゃ yu:ゅ yo:ょ wa:ゎ ka:ゕ ke:ゖ a:ぁ i:ぃ u:ぅ e:ぇ o:ぉ");
+            });
+            NSString *smallKana;
+            NSUInteger smallLength = MIN(text.length - i - 1, 3);
+            for (; smallLength > 0; smallLength--) {
+                smallKana = small[[text substringWithRange:NSMakeRange(i + 1, smallLength)]];
+                if (smallKana) break;
+            }
+            if (!smallKana) return nil;
+            [result appendString:smallKana];
+            i += smallLength + 1;
+            continue;
+        }
         if (isHiragana(c)) {
             [result appendString:[text substringWithRange:NSMakeRange(i, 1)]];
             i++;
@@ -260,6 +279,21 @@ static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
 
 #pragma mark - Words
 
+// The system divides 知って after っ, and may not know how the first part is read. It is
+// read like the dictionary form, 知る or 言う.
++ (NSString *)readingOfStem:(NSString *)word {
+    NSString *stem = [word substringToIndex:word.length - 1];
+    if (!containsKanji(stem)) return nil;
+    for (NSString *ending in @[@"る", @"う", @"つ", @"く"]) {
+        NSArray<NSArray<NSString *> *> *words = [self systemWordsOfText:[stem stringByAppendingString:ending]];
+        NSString *reading = words.firstObject[1];
+        if (words.count == 1 && reading.length > 1 && [reading hasSuffix:ending]) {
+            return [[reading substringToIndex:reading.length - 1] stringByAppendingString:@"っ"];
+        }
+    }
+    return nil;
+}
+
 // Pairs of a word and its reading, which is empty if unknown. Has every character of the text.
 + (NSArray<NSArray<NSString *> *> *)systemWordsOfText:(NSString *)text {
     NSMutableArray *words = [NSMutableArray array];
@@ -274,7 +308,9 @@ static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
 
         NSString *latin = CFBridgingRelease(CFStringTokenizerCopyCurrentTokenAttribute(tokenizer, kCFStringTokenizerAttributeLatinTranscription));
         NSString *reading = [latin isKindOfClass:[NSString class]] ? [self hiraganaFrom:latin] : nil;
-        [words addObject:@[[text substringWithRange:NSMakeRange(range.location, range.length)], reading ?: @""]];
+        NSString *word = [text substringWithRange:NSMakeRange(range.location, range.length)];
+        if ([word hasSuffix:@"っ"] && word.length > 1 && !(reading && alignedPieces(word, reading))) reading = [self readingOfStem:word] ?: reading;
+        [words addObject:@[word, reading ?: @""]];
         end = range.location + range.length;
     }
     if (end < text.length) [words addObject:@[[text substringFromIndex:end], @""]];
