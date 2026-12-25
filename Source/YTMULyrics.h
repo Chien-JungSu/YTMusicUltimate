@@ -14,7 +14,7 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @end
 
 // Lyrics are saved beside the song as "Artist - Title.lrc" and come from lrclib.net, which only gets
-// the artist and title. All methods must be called on the main thread.
+// the artist and title. YouTube Music is asked for the original title if there are none. All methods must be called on the main thread.
 @interface YTMULyrics : NSObject
 @property (nonatomic, copy, readonly) NSArray<YTMULyricsLine *> *lines;
 @property (nonatomic, readonly) BOOL isSynced; // Otherwise the times mean nothing
@@ -25,18 +25,18 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 + (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song;
 - (NSInteger)lineIndexAtTime:(NSTimeInterval)time; // -1 before the first line
 
-+ (BOOL)isSavedForSong:(YTMUOfflineSong *)song;
++ (BOOL)shouldFetchForSong:(YTMUOfflineSong *)song; // There are none, or only romaji that the user didn't choose
 + (instancetype)savedForSong:(YTMUOfflineSong *)song; // nil if there are none
 
-// Finds and saves the best match
+// Finds and saves the best match, but never Japanese lyrics that are written only in romaji
 + (void)fetchForSong:(YTMUOfflineSong *)song completion:(void (^)(YTMULyricsResult result))completion;
 
-// For choosing them by hand. The results are nil without a connection.
-+ (void)search:(NSString *)query completion:(void (^)(NSArray<NSDictionary *> *results))completion;
+// For choosing them by hand. Also searches with other titles of the song if there are none. The results are nil without a connection.
++ (void)search:(NSString *)query forSong:(YTMUOfflineSong *)song completion:(void (^)(NSArray<NSDictionary *> *results))completion;
 + (NSString *)descriptionOfResult:(NSDictionary *)result;
 + (BOOL)saveResult:(NSDictionary *)result forSong:(YTMUOfflineSong *)song;
 
-// One after another, songs that have lyrics are skipped
+// One after another, only those that shouldFetchForSong:
 + (void)downloadForSongs:(NSArray<YTMUOfflineSong *> *)songs completion:(void (^)(NSUInteger foundCount, BOOL failed))completion;
 + (void)downloadForName:(NSString *)name; // A song that was just saved
 + (void)stopDownloading;

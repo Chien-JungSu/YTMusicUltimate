@@ -187,6 +187,39 @@ static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
     return count >= 5;
 }
 
+// Most words consist of Japanese syllables and many are particles. Songs in other languages, also those
+// with similar syllables like Italian or Indonesian, have at most one of both.
++ (BOOL)isRomanized:(NSString *)text {
+    static NSRegularExpression *tag, *native, *word, *syllables;
+    static NSSet<NSString *> *particles;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSRegularExpression *(^expression)(NSString *) = ^(NSString *pattern) {
+            return [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+        };
+        tag = expression(@"\\[[^\\]\\n]*\\]");
+        native = expression(@"[\\u3041-\\u30ff\\u4e00-\\u9fff\\uac00-\\ud7af]");
+        word = expression(@"\\p{L}+(?:['’]\\p{L}+)*");
+        syllables = expression(@"^(?:(?:[kgszjtdnhbpmyrfvw]|[kgnhbpmr]y|sh|ch|ts|dz|cch|tch|ssh|tts|kk|ss|tt|pp|kky|ppy)?[aiueoāīūēōâîûêô]|n(?![aiueoāīūēō]))+$");
+        particles = [NSSet setWithArray:[@"wa no ga o wo ni de to mo te ka e he kara boku kimi watashi" componentsSeparatedByString:@" "]];
+    });
+
+    text = [tag stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:@" "];
+    text = text.lowercaseString.precomposedStringWithCanonicalMapping;
+    NSRange range = NSMakeRange(0, text.length);
+    if ([native numberOfMatchesInString:text options:0 range:range] >= 5) return NO;
+
+    NSArray<NSTextCheckingResult *> *words = [word matchesInString:text options:0 range:range];
+    NSUInteger syllableCount = 0, particleCount = 0;
+    for (NSTextCheckingResult *match in words) {
+        NSString *item = [text substringWithRange:match.range];
+        item = [[item stringByReplacingOccurrencesOfString:@"'" withString:@""] stringByReplacingOccurrencesOfString:@"’" withString:@""];
+        if ([syllables firstMatchInString:item options:0 range:NSMakeRange(0, item.length)]) syllableCount++;
+        if ([particles containsObject:item]) particleCount++;
+    }
+    return words.count >= 10 && syllableCount >= words.count * 0.6 && particleCount >= words.count * 0.1;
+}
+
 + (NSString *)hiraganaFrom:(NSString *)text {
     text = hiraganaFromKatakana([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]).lowercaseString;
     NSDictionary *longVowels = @{@"ā": @"aa", @"ī": @"ii", @"ū": @"uu", @"ē": @"ei", @"ō": @"ou", @"â": @"aa", @"î": @"ii", @"û": @"uu", @"ê": @"ei", @"ô": @"ou", @"’": @"'", @" ": @"", @"-": @""};

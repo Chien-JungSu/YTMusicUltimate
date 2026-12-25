@@ -20,6 +20,7 @@
 // All methods must be called on the main thread.
 @interface YTMUJapanese : NSObject
 + (BOOL)isJapanese:(NSString *)text; // Of a whole song, a single line may have only kanji
++ (BOOL)isRomanized:(NSString *)text; // Japanese that is written only in romaji
 + (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)line readings:(NSDictionary<NSString *, NSString *> *)readings;
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words;
 + (NSString *)hiraganaFrom:(NSString *)text; // Of katakana and romaji, nil if something else is left

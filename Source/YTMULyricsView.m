@@ -249,9 +249,9 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     if (song == _song) return;
     _song = song;
     [self showLyrics:song ? [YTMULyrics savedForSong:song] : nil];
-    if (!song || self.lyrics) return;
+    if (!song || ![YTMULyrics shouldFetchForSong:song]) return;
 
-    [self showStatus:LOC(@"LYRICS_SEARCHING")];
+    if (!self.lyrics) [self showStatus:LOC(@"LYRICS_SEARCHING")];
     __weak YTMULyricsView *weakSelf = self;
     [YTMULyrics fetchForSong:song completion:^(YTMULyricsResult result) {
         if (weakSelf.song != song || weakSelf.lyrics) return; // Found ones are shown by didSaveLyrics:
@@ -328,7 +328,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     [YTMUFolderPicker askNameWithTitle:LOC(@"CHOOSE_LYRICS") text:[NSString stringWithFormat:@"%@ %@", song.artist, song.title] completion:^(NSString *query) {
         if ([query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) return;
 
-        [YTMULyrics search:query completion:^(NSArray<NSDictionary *> *results) {
+        [YTMULyrics search:query forSong:song completion:^(NSArray<NSDictionary *> *results) {
             if (results.count == 0) {
                 [self showToast:LOC(results ? @"LYRICS_NOT_FOUND" : @"LYRICS_FAILED")];
                 return;

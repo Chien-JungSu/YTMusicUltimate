@@ -235,7 +235,7 @@ static const CGFloat kFolderCoverSize = 96;
     }];
     self.audioFiles = [[self.folderSongs filteredArrayUsingPredicate:predicate] mutableCopy];
     self.songsWithoutLyrics = [self.audioFiles filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
-        return ![YTMULyrics isSavedForSong:song];
+        return [YTMULyrics shouldFetchForSong:song];
     }]];
 
     // An empty folder has other rows there

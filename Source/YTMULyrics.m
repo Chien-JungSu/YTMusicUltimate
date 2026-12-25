@@ -1,5 +1,6 @@
 #import "YTMULyrics.h"
 #import "YTMUJapanese.h"
+#import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
 
 NSString *const YTMULyricsDidSave = @"YTMULyricsDidSave";
@@ -13,6 +14,9 @@ static const NSTimeInterval kMaxDifference = 3;
 // Readings are lines like [ytmu-reading:運命=さだめ] in the lyrics, or in the settings for all songs
 static NSString *const kReadingTag = @"[ytmu-reading:";
 static NSString *const kReadingsKey = @"YTMUltimateLyricsReadings";
+
+// In romanized lyrics that stay, because they were chosen by hand or there are no others
+static NSString *const kKeepTag = @"[ytmu-keep]";
 
 static NSMutableArray<YTMUOfflineSong *> *pendingSongs;
 static NSUInteger foundCount;
@@ -113,6 +117,16 @@ static NSInteger titleRank(NSString *found, NSString *foundArtist, NSString *tit
     return text.length >= 2 && [compact(title) containsString:text] ? 0 : -1;
 }
 
+// "タイトル - Title" for "Title"
+static BOOL containsTitle(NSString *found, NSArray<NSString *> *titles) {
+    NSSet *foundTokens = tokens(found);
+    for (NSString *title in titles) {
+        NSSet *titleTokens = tokens(title);
+        if (titleTokens.count > 0 && [titleTokens isSubsetOfSet:foundTokens]) return YES;
+    }
+    return NO;
+}
+
 #pragma mark - Requests
 
 static NSString *stringValue(NSDictionary *result, NSString *key) {
@@ -124,6 +138,24 @@ static NSTimeInterval durationOf(NSDictionary *result) {
 }
 
 // nil without a connection. Must not be called on the main thread.
+static id responseOf(NSURLRequest *request) {
+    static NSURLSession *session; // Without the cookies of the app
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
+    });
+
+    __block id json;
+    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        BOOL isOK = [response isKindOfClass:[NSHTTPURLResponse class]] && ((NSHTTPURLResponse *)response).statusCode == 200;
+        if (!error && isOK && data) json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        dispatch_semaphore_signal(semaphore);
+    }] resume];
+    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+    return json;
+}
+
 static NSArray<NSDictionary *> *results(NSDictionary<NSString *, NSString *> *parameters) {
     NSURLComponents *components = [NSURLComponents componentsWithString:@"https://lrclib.net/api/search"];
     NSMutableArray *items = [NSMutableArray array];
@@ -135,14 +167,7 @@ static NSArray<NSDictionary *> *results(NSDictionary<NSString *, NSString *> *pa
     request.timeoutInterval = 20;
     [request setValue:@"YTMusicUltimate" forHTTPHeaderField:@"User-Agent"];
 
-    __block NSArray *json;
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        BOOL isOK = [response isKindOfClass:[NSHTTPURLResponse class]] && ((NSHTTPURLResponse *)response).statusCode == 200;
-        if (!error && isOK && data) json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        dispatch_semaphore_signal(semaphore);
-    }] resume];
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+    NSArray *json = responseOf(request);
     if (![json isKindOfClass:[NSArray class]]) return nil;
 
     return [json filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *result, NSDictionary *bindings) {
@@ -150,7 +175,17 @@ static NSArray<NSDictionary *> *results(NSDictionary<NSString *, NSString *> *pa
     }]];
 }
 
-static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterval duration, BOOL *failed) {
+static NSString *anyText(NSDictionary *result) {
+    NSString *text = stringValue(result, @"plainLyrics");
+    return text.length > 0 ? text : stringValue(result, @"syncedLyrics");
+}
+
+static BOOL isRomanized(NSDictionary *result) {
+    return [YTMUJapanese isRomanized:anyText(result)];
+}
+
+// otherArtist is the same one in another language
+static NSDictionary *bestResult(NSString *artist, NSString *otherArtist, NSString *title, NSTimeInterval duration, BOOL *isSyncedResult, BOOL *failed) {
     if ([title hasPrefix:@"Topic - "]) title = [title substringFromIndex:8]; // From "Artist - Topic"
     NSArray<NSString *> *titles = possibleTitles(title);
 
@@ -160,9 +195,12 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
         [queries addObject:@{@"track_name": possibleTitle}];
     }
 
-    NSDictionary *best;
-    double bestScore = 0;
-    for (NSDictionary *query in queries) {
+    NSDictionary *best, *bestJapanese;
+    double bestScore = 0, bestJapaneseScore = 0;
+    BOOL isEnglish = [title rangeOfString:@"english" options:NSCaseInsensitiveSearch].location != NSNotFound;
+    BOOL skippedRomanized = NO;
+    for (NSUInteger i = 0; i < queries.count; i++) {
+        NSDictionary *query = queries[i];
         NSArray<NSDictionary *> *found = results(query);
         if (!found) {
             *failed = YES;
@@ -173,7 +211,14 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
             NSString *foundArtist = stringValue(result, @"artistName");
             NSTimeInterval difference = fabs(durationOf(result) - duration);
             NSInteger rank = titleRank(stringValue(result, @"trackName"), foundArtist, title, titles);
-            if (rank < 0 || (rank == 0 && difference > kMaxDifference) || !isSameArtist(foundArtist, artist, title)) continue;
+            // Those with the original text often have the Japanese title too
+            if (rank < 0 && skippedRomanized && containsTitle(stringValue(result, @"trackName"), titles)) rank = 0;
+            if (rank < 0 || (rank == 0 && difference > kMaxDifference) || !(isSameArtist(foundArtist, artist, title) || (otherArtist.length > 0 && isSameArtist(foundArtist, otherArtist, title)))) continue;
+            if (isRomanized(result)) {
+                if (!skippedRomanized) [queries addObject:@{@"q": [NSString stringWithFormat:@"%@ %@", artist, titles.lastObject]}];
+                skippedRomanized = YES;
+                continue;
+            }
 
             // Synced lyrics that fit, then the better title, then the closer length
             BOOL isSynced = difference <= kMaxDifference && stringValue(result, @"syncedLyrics").length > 0;
@@ -182,10 +227,192 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
                 best = result;
                 bestScore = score;
             }
+            if (score > bestJapaneseScore && [YTMUJapanese isJapanese:anyText(result)]) {
+                bestJapanese = result;
+                bestJapaneseScore = score;
+            }
         }
-        if (bestScore >= 10) break;
+        // Romaji means that the song is Japanese, but there may be a version in English with the same title
+        if (!skippedRomanized || isEnglish) {
+            if (bestScore >= 10) break;
+        } else if (bestJapaneseScore >= 10) {
+            *isSyncedResult = YES;
+            return bestJapanese;
+        }
     }
-    return best;
+    *isSyncedResult = bestScore >= 10;
+    return skippedRomanized && !isEnglish && bestJapanese && bestScore < 10 ? bestJapanese : best;
+}
+
+#pragma mark - Original titles
+
+static NSString *textOfRuns(id column) {
+    NSArray *runs = [column valueForKeyPath:@"musicResponsiveListItemFlexColumnRenderer.text.runs"];
+    if (![runs isKindOfClass:[NSArray class]]) return @"";
+    NSMutableString *text = [NSMutableString string];
+    for (NSDictionary *run in runs) {
+        if ([run isKindOfClass:[NSDictionary class]]) [text appendString:stringValue(run, @"text")];
+    }
+    return text;
+}
+
+static void collectItems(id json, NSMutableArray<NSDictionary *> *items) {
+    if ([json isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *item = json[@"musicResponsiveListItemRenderer"];
+        if ([item isKindOfClass:[NSDictionary class]]) {
+            [items addObject:item];
+        } else {
+            for (id value in [json allValues]) collectItems(value, items);
+        }
+    } else if ([json isKindOfClass:[NSArray class]]) {
+        for (id value in json) collectItems(value, items);
+    }
+}
+
+// The app translates titles to its language. The search of YouTube Music understands them, and in
+// Japanese it answers with the original ones, also for songs in other languages. nil if it is the
+// same or unknown. The first item is the artist, the second the title.
+static NSArray<NSString *> *originalSong(NSString *artist, NSString *title, NSTimeInterval duration) {
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://music.youtube.com/youtubei/v1/search?prettyPrint=false"]];
+    request.HTTPMethod = @"POST";
+    request.timeoutInterval = 20;
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{
+        @"context": @{@"client": @{@"clientName": @"WEB_REMIX", @"clientVersion": @"1.20250101.01.00", @"hl": @"ja", @"gl": @"JP"}},
+        @"query": [NSString stringWithFormat:@"%@ %@", artist, title],
+        @"params": @"EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D" // Only songs
+    } options:0 error:nil];
+
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+    id json = responseOf(request);
+    if (json) collectItems(json, items);
+
+    for (NSDictionary *item in [items subarrayWithRange:NSMakeRange(0, MIN(items.count, 5))]) {
+        NSArray *columns = item[@"flexColumns"];
+        if (![columns isKindOfClass:[NSArray class]] || columns.count < 2) continue;
+
+        // "Artist • Album • 4:22"
+        NSArray<NSString *> *details = [textOfRuns(columns[1]) componentsSeparatedByString:@" • "];
+        NSArray<NSString *> *time = [details.lastObject componentsSeparatedByString:@":"];
+        if (details.count < 2 || time.count != 2 || fabs(time[0].doubleValue * 60 + time[1].doubleValue - duration) > 2) continue;
+
+        NSString *foundTitle = textOfRuns(columns[0]);
+        if (foundTitle.length == 0 || [tokens(foundTitle) isEqualToSet:tokens(title)]) return nil;
+        return @[details[0], foundTitle];
+    }
+    return nil;
+}
+
+#pragma mark - Covers
+
+#define COVER @"(?i)\\bcover(ed)?\\b|翻唱|歌ってみた|カバー|커버"
+
+static NSString *withoutPunctuation(NSString *text) {
+    return stringWithoutPattern(@"[\\W_]", [YTMUOfflineLibrary searchableText:text]);
+}
+
+// "【Singer】 Title - Original artist COVER", the title may be on either side
+static NSArray<NSString *> *possibleTitlesOfCover(NSString *title) {
+    title = stringWithoutPattern(@"(?i)\\s*[\\(\\[（【][^\\)\\]）】]*(cover|翻唱|歌ってみた|カバー|커버)[^\\)\\]）】]*[\\)\\]）】]", title);
+    NSRange range = [title rangeOfString:COVER options:NSRegularExpressionSearch];
+    if (range.location != NSNotFound && range.location > 0) title = [title substringToIndex:range.location];
+
+    NSString *separated = [title stringByReplacingOccurrencesOfString:@"\\s+[-–]\\s+|[／｜/|]" withString:@"\n" options:NSRegularExpressionSearch range:NSMakeRange(0, title.length)];
+    NSMutableOrderedSet<NSString *> *titles = [NSMutableOrderedSet orderedSet];
+    for (NSString *part in [[separated componentsSeparatedByString:@"\n"] arrayByAddingObject:title]) {
+        for (NSString *possibleTitle in possibleTitles(part)) {
+            if (tokens(possibleTitle).count > 0) [titles addObject:possibleTitle];
+        }
+    }
+    return [titles.array subarrayWithRange:NSMakeRange(0, MIN(titles.count, 4))];
+}
+
+// To recognize the same lyrics
+static NSSet<NSString *> *longLines(NSDictionary *result) {
+    NSMutableSet *lines = [NSMutableSet set];
+    for (NSString *line in [stringWithoutPattern(@"\\[[^\\]\\n]*\\]", anyText(result)) componentsSeparatedByString:@"\n"]) {
+        NSString *text = withoutPunctuation(line);
+        if (text.length >= 4) [lines addObject:text];
+    }
+    return lines;
+}
+
+// Lyrics of the song by any artist. They must be by one that is in the title, or most results for
+// the title must have the same lyrics, because other songs may have the same name.
+static NSDictionary *bestResultForCover(NSString *title, NSTimeInterval duration, BOOL *failed) {
+    NSArray<NSString *> *titles = possibleTitlesOfCover(title);
+    if (titles.count == 0) return nil;
+    BOOL isCover = [title rangeOfString:COVER options:NSRegularExpressionSearch].location != NSNotFound;
+
+    NSMutableArray<NSDictionary *> *queries = [NSMutableArray array];
+    for (NSString *possibleTitle in titles) [queries addObject:@{@"track_name": possibleTitle}];
+    if (isCover) {
+        NSString *words = [title stringByReplacingOccurrencesOfString:COVER @"|[\\[\\]()（）【】「」『』/|]" withString:@" " options:NSRegularExpressionSearch range:NSMakeRange(0, title.length)];
+        [queries addObject:@{@"q": words}];
+    }
+
+    NSMutableArray<NSDictionary *> *all = [NSMutableArray array], *named = [NSMutableArray array];
+    NSMutableSet *ids = [NSMutableSet set];
+    for (NSDictionary *query in queries) {
+        NSArray<NSDictionary *> *found = results(query);
+        if (!found) {
+            *failed = YES;
+            return nil;
+        }
+        for (NSDictionary *result in found) {
+            NSString *foundTitle = cleanTitle(stringValue(result, @"trackName"));
+            if (foundTitle.length == 0) foundTitle = stringValue(result, @"trackName");
+            foundTitle = withoutPunctuation(foundTitle);
+            NSUInteger index = [titles indexOfObjectPassingTest:^BOOL(NSString *possibleTitle, NSUInteger i, BOOL *stop) {
+                return [withoutPunctuation(possibleTitle) isEqualToString:foundTitle];
+            }];
+            id resultID = result[@"id"] ?: @0;
+            if (index == NSNotFound || [ids containsObject:resultID] || isRomanized(result) || longLines(result).count < 4) continue;
+            [ids addObject:resultID];
+            [all addObject:result];
+
+            NSMutableSet *artistTokens = [tokens(stringValue(result, @"artistName")) mutableCopy];
+            NSMutableSet *otherTokens = [tokens(title) mutableCopy];
+            [artistTokens minusSet:tokens(titles[index])];
+            [otherTokens minusSet:tokens(titles[index])];
+            if (artistTokens.count > 0 && [artistTokens isSubsetOfSet:otherTokens]) [named addObject:result];
+        }
+    }
+
+    NSArray<NSDictionary *> *candidates = named.count > 0 ? named : all;
+    NSMutableArray<NSSet *> *lines = [NSMutableArray array];
+    for (NSDictionary *result in candidates) [lines addObject:longLines(result)];
+
+    NSArray<NSDictionary *> *group = @[];
+    for (NSSet *a in lines) {
+        NSMutableArray *same = [NSMutableArray array];
+        [lines enumerateObjectsUsingBlock:^(NSSet *b, NSUInteger i, BOOL *stop) {
+            NSMutableSet *common = [a mutableCopy];
+            [common intersectSet:b];
+            if (common.count * 2 >= MIN(a.count, b.count)) [same addObject:candidates[i]];
+        }];
+        if (same.count > group.count) group = same;
+    }
+
+    NSDictionary *best;
+    double bestScore = -1;
+    BOOL hasSimilarDuration = NO;
+    for (NSDictionary *result in group) {
+        double difference = fabs(durationOf(result) - duration);
+        if (difference <= duration * 0.15) hasSimilarDuration = YES;
+        double score = (stringValue(result, @"syncedLyrics").length > 0 ? 1 : 0) + 1 / (1 + difference);
+        if (score > bestScore) {
+            best = result;
+            bestScore = score;
+        }
+    }
+
+    if (named.count > 0) return best;
+    if (isCover) return group.count >= 2 && group.count * 2 >= all.count ? best : nil;
+
+    // Many songs are named "Hello"
+    BOOL isUsualWord = matches(@"[" CJK @"]", titles[0]).count < 2 && matches(@"\\w+", titles[0]).count < 2;
+    return !isUsualWord && hasSimilarDuration && group.count >= 3 && group.count >= all.count * 0.7 ? best : nil;
 }
 
 #pragma mark -
@@ -202,6 +429,7 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
     NSMutableDictionary *readings = [NSMutableDictionary dictionaryWithDictionary:[[NSUserDefaults standardUserDefaults] dictionaryForKey:kReadingsKey]];
 
     for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        if ([line isEqualToString:kKeepTag]) continue;
         if ([line hasPrefix:kReadingTag]) {
             NSString *pair = [line substringFromIndex:kReadingTag.length];
             NSArray<NSString *> *parts = [[pair stringByReplacingOccurrencesOfString:@"]" withString:@""] componentsSeparatedByString:@"="];
@@ -245,8 +473,34 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
     return index;
 }
 
-+ (BOOL)isSavedForSong:(YTMUOfflineSong *)song {
-    return [[NSFileManager defaultManager] fileExistsAtPath:song.lyricsURL.path];
+// By name of the song, whether its saved lyrics are romaji that should be replaced
++ (NSMutableDictionary<NSString *, NSNumber *> *)romanizedNames {
+    static NSMutableDictionary *names;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        names = [NSMutableDictionary dictionary];
+    });
+    return names;
+}
+
++ (BOOL)shouldFetchForSong:(YTMUOfflineSong *)song {
+    if (![[NSFileManager defaultManager] fileExistsAtPath:song.lyricsURL.path]) return YES;
+
+    NSNumber *isRomanized = [self romanizedNames][song.name];
+    if (!isRomanized) {
+        NSString *text = [NSString stringWithContentsOfURL:song.lyricsURL encoding:NSUTF8StringEncoding error:nil];
+        isRomanized = @(text && ![text containsString:kKeepTag] && [YTMUJapanese isRomanized:text]);
+        [self romanizedNames][song.name] = isRomanized;
+    }
+    return isRomanized.boolValue;
+}
+
+// Not searched again
++ (void)keepLyricsOfSong:(YTMUOfflineSong *)song {
+    NSString *text = [NSString stringWithContentsOfURL:song.lyricsURL encoding:NSUTF8StringEncoding error:nil];
+    if (!text) return;
+    [[text stringByAppendingFormat:@"\n%@", kKeepTag] writeToURL:song.lyricsURL atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [[self romanizedNames] removeObjectForKey:song.name];
 }
 
 + (instancetype)savedForSong:(YTMUOfflineSong *)song {
@@ -289,6 +543,7 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
     // It may have been moved to another folder in the meantime
     if (![[NSFileManager defaultManager] fileExistsAtPath:song.audioURL.path]) song = [YTMUOfflineLibrary songForName:song.name];
     if (!song || text.length == 0 || ![text writeToURL:song.lyricsURL atomically:YES encoding:NSUTF8StringEncoding error:nil]) return NO;
+    [[self romanizedNames] removeObjectForKey:song.name];
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMULyricsDidSave object:song.name];
     return YES;
 }
@@ -323,12 +578,26 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     dispatch_async([self requestQueue], ^{
         NSTimeInterval duration = durationOfFile(audioURL);
         BOOL failed = NO;
-        NSDictionary *result = bestResult(artist, title, duration, &failed);
+        BOOL isSynced = NO;
+        NSDictionary *result = bestResult(artist, nil, title, duration, &isSynced, &failed);
+
+        if (!failed && !isSynced) {
+            NSArray<NSString *> *original = originalSong(artist, title, duration);
+            if (original) {
+                NSDictionary *otherResult = bestResult(original[0], artist, original[1], duration, &isSynced, &failed);
+                if (otherResult && (isSynced || !result)) result = otherResult;
+            }
+            if (!result && !failed) result = bestResultForCover(title, duration, &failed);
+            if (!result && !failed && original) result = bestResultForCover(original[1], duration, &failed);
+        }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (result && [self saveText:textOfResult(result, duration) forSong:song]) {
+            if (![self shouldFetchForSong:song]) { // Chosen by hand in the meantime
+                completion(YTMULyricsFound);
+            } else if (result && [self saveText:textOfResult(result, duration) forSong:song]) {
                 completion(YTMULyricsFound);
             } else {
+                if (!failed && !result) [self keepLyricsOfSong:song];
                 completion(failed ? YTMULyricsFailed : YTMULyricsNotFound);
             }
         });
@@ -337,9 +606,17 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 
 #pragma mark - By hand
 
-+ (void)search:(NSString *)query completion:(void (^)(NSArray<NSDictionary *> *))completion {
++ (void)search:(NSString *)query forSong:(YTMUOfflineSong *)song completion:(void (^)(NSArray<NSDictionary *> *))completion {
+    NSURL *audioURL = song.audioURL;
+    NSString *artist = song.artist, *title = song.title;
+
     dispatch_async([self requestQueue], ^{
         NSArray *found = results(@{@"q": query});
+        if (found && found.count == 0) {
+            NSArray<NSString *> *original = originalSong(artist, title, durationOfFile(audioURL));
+            if (original) found = results(@{@"q": [original componentsJoinedByString:@" "]});
+            if (found && found.count == 0) found = results(@{@"track_name": possibleTitlesOfCover(original[1] ?: title).firstObject ?: title});
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(found);
         });
@@ -349,11 +626,14 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 + (NSString *)descriptionOfResult:(NSDictionary *)result {
     NSInteger duration = durationOf(result);
     NSString *mark = stringValue(result, @"syncedLyrics").length > 0 ? @" ⏱" : @"";
+    if (isRomanized(result)) mark = [mark stringByAppendingFormat:@" [%@]", LOC(@"ROMAJI")];
     return [NSString stringWithFormat:@"%@ - %@ (%ld:%02ld)%@", stringValue(result, @"artistName"), stringValue(result, @"trackName"), (long)(duration / 60), (long)(duration % 60), mark];
 }
 
 + (BOOL)saveResult:(NSDictionary *)result forSong:(YTMUOfflineSong *)song {
-    return [self saveText:textOfResult(result, durationOfFile(song.audioURL)) forSong:song];
+    NSString *text = textOfResult(result, durationOfFile(song.audioURL));
+    if (isRomanized(result)) text = [text stringByAppendingFormat:@"\n%@", kKeepTag];
+    return [self saveText:text forSong:song];
 }
 
 #pragma mark - Downloading
@@ -368,7 +648,7 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 
 + (void)downloadForName:(NSString *)name {
     YTMUOfflineSong *song = [YTMUOfflineLibrary songForName:name];
-    if (!song || [self isSavedForSong:song]) return;
+    if (!song || ![self shouldFetchForSong:song]) return;
     [self fetchForSong:song completion:^(YTMULyricsResult result) {}];
 }
 
@@ -387,7 +667,7 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 + (void)downloadNext {
     YTMUOfflineSong *song;
     while (pendingSongs.count > 0 && !song) {
-        if (![self isSavedForSong:pendingSongs.firstObject]) song = pendingSongs.firstObject;
+        if ([self shouldFetchForSong:pendingSongs.firstObject]) song = pendingSongs.firstObject;
         [pendingSongs removeObjectAtIndex:0];
     }
     if (!song) {
