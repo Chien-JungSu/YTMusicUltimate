@@ -14,7 +14,7 @@
 
 // Saves the song that is about to be opened, even if auto-download is turned off.
 // The completion is called once, unless the request is cancelled or replaced.
-- (void)requestVideoID:(NSString *)videoID completion:(void (^)(BOOL success))completion;
+- (void)requestVideoID:(NSString *)videoID folder:(NSString *)folder completion:(void (^)(BOOL success))completion;
 - (void)cancelRequest;
 
 // About the requested song, nil or 0 until it is known

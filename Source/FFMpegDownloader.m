@@ -1,4 +1,5 @@
 #import "FFMpegDownloader.h"
+#import "YTMUOfflineLibrary.h"
 
 @implementation FFMpegDownloader {
 
@@ -71,8 +72,8 @@
 
     NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
     NSURL *destinationURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.m4a", self.tempName]];
-    NSURL *outputURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@.m4a", self.mediaName]];
-    NSURL *folderURL = [documentsURL URLByAppendingPathComponent:@"YTMusicUltimate"];
+    NSURL *folderURL = [YTMUOfflineLibrary URLOfFolder:self.folder];
+    NSURL *outputURL = [folderURL URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.m4a", self.mediaName]];
     [[NSFileManager defaultManager] createDirectoryAtURL:folderURL withIntermediateDirectories:YES attributes:nil error:nil];
     [[NSFileManager defaultManager] removeItemAtURL:destinationURL error:nil];
 

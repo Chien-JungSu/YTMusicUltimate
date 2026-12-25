@@ -45,6 +45,21 @@
 "SORT_OLDEST" = "最早下載";
 "SORT_TITLE" = "歌名";
 "SORT_ARTIST" = "歌手";
+
+"DEFAULT_FOLDER" = "離線歌曲";
+"ALL_FOLDERS" = "全部";
+"NEW_FOLDER" = "新增資料夾";
+"FOLDER_NAME" = "資料夾名稱";
+"FOLDER_NAME_INVALID" = "無法使用這個資料夾名稱";
+"RENAME_FOLDER" = "重新命名資料夾";
+"DELETE_FOLDER" = "刪除資料夾";
+"DELETE_FOLDER_MESSAGE" = "裡面的歌曲不會被刪除，會移到「%@」";
+"SAVE_TO_FOLDER" = "儲存到資料夾";
+"MOVE_TO_FOLDER" = "移動到資料夾";
+"SELECT" = "選取";
+"SELECT_ALL" = "全選";
+"SONG_COUNT" = "%ld 首歌曲";
+"SOME_FAILED" = "有項目無法變更";
 "PLAYLIST_NOT_FOUND" = "找不到歌曲。播放清單必須是公開或不公開（知道連結即可觀看），不支援合輯電台和「喜歡的音樂」";
 "PLAYLIST_ALREADY_SAVED" = "這個播放清單的歌曲都已經下載了";
 "PLAYLIST_FINISHED" = "下載完成。成功 %ld 首，未下載 %ld 首";

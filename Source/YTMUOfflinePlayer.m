@@ -20,41 +20,6 @@ static void saveSetting(NSString *key, NSInteger value) {
     [defaults setObject:settings forKey:kSettingsKey];
 }
 
-static NSURL *downloadsURL() {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    return [documentsURL URLByAppendingPathComponent:@"YTMusicUltimate"];
-}
-
-@implementation YTMUOfflineSong
-
-- (NSString *)name {
-    return self.fileName.stringByDeletingPathExtension;
-}
-
-- (NSString *)title {
-    NSRange separator = [self.name rangeOfString:@" - "];
-    return separator.location == NSNotFound ? self.name : [self.name substringFromIndex:NSMaxRange(separator)];
-}
-
-- (NSString *)artist {
-    NSRange separator = [self.name rangeOfString:@" - "];
-    return separator.location == NSNotFound ? @"" : [self.name substringToIndex:separator.location];
-}
-
-- (NSURL *)audioURL {
-    return [downloadsURL() URLByAppendingPathComponent:self.fileName];
-}
-
-- (NSURL *)coverURL {
-    return [downloadsURL() URLByAppendingPathComponent:[self.name stringByAppendingString:@".png"]];
-}
-
-- (UIImage *)loadCover {
-    return [UIImage imageWithContentsOfFile:self.coverURL.path];
-}
-
-@end
-
 @interface YTMUOfflinePlayer ()
 @property (nonatomic, strong) AVPlayer *player;
 @property (nonatomic, readwrite) BOOL isPlaying;
@@ -106,45 +71,6 @@ static NSURL *downloadsURL() {
     [center addObserver:self selector:@selector(didFailItem:) name:AVPlayerItemFailedToPlayToEndTimeNotification object:nil];
     [center addObserver:self selector:@selector(didInterrupt:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(didChangeRoute:) name:AVAudioSessionRouteChangeNotification object:nil];
-}
-
-#pragma mark - Saved songs
-
-+ (NSArray<YTMUOfflineSong *> *)savedSongs {
-    NSArray<NSURL *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:downloadsURL() includingPropertiesForKeys:@[NSURLCreationDateKey] options:0 error:nil];
-    NSMutableArray<YTMUOfflineSong *> *songs = [NSMutableArray array];
-
-    for (NSURL *file in files) {
-        NSString *extension = file.pathExtension.lowercaseString;
-        if (![extension isEqualToString:@"m4a"] && ![extension isEqualToString:@"mp3"]) continue;
-
-        NSDate *date;
-        [file getResourceValue:&date forKey:NSURLCreationDateKey error:nil];
-
-        YTMUOfflineSong *song = [[YTMUOfflineSong alloc] init];
-        song.fileName = file.lastPathComponent;
-        song.date = date ?: [NSDate distantPast];
-        [songs addObject:song];
-    }
-
-    YTMUOfflineSort sort = [self sharedInstance].sort;
-    [songs sortUsingComparator:^NSComparisonResult(YTMUOfflineSong *a, YTMUOfflineSong *b) {
-        NSComparisonResult result = NSOrderedSame;
-        if (sort == YTMUOfflineSortNewest) result = [b.date compare:a.date];
-        if (sort == YTMUOfflineSortOldest) result = [a.date compare:b.date];
-        if (sort == YTMUOfflineSortArtist) result = [a.artist localizedStandardCompare:b.artist];
-        if (result == NSOrderedSame) result = [a.title localizedStandardCompare:b.title];
-        return result == NSOrderedSame ? [a.fileName compare:b.fileName] : result;
-    }];
-    return songs;
-}
-
-- (YTMUOfflineSort)sort {
-    return setting(@"sort");
-}
-
-- (void)setSort:(YTMUOfflineSort)sort {
-    saveSetting(@"sort", sort);
 }
 
 #pragma mark - Queue
@@ -220,19 +146,39 @@ static NSURL *downloadsURL() {
     [self didChange];
 }
 
-- (void)didRenameFile:(NSString *)fileName to:(NSString *)newFileName {
-    for (YTMUOfflineSong *song in self.songs) {
-        if ([song.fileName isEqualToString:fileName]) song.fileName = newFileName;
+- (void)didMovePaths:(NSDictionary<NSString *, NSString *> *)paths {
+    if (paths.count == 0) return;
+    BOOL isCurrentMoved = self.currentSong && paths[self.currentSong.path];
+
+    // The queues may have different objects for the same song
+    NSMutableSet<YTMUOfflineSong *> *songs = [NSMutableSet setWithArray:self.songs];
+    [songs addObjectsFromArray:self.unshuffledSongs ?: @[]];
+    for (YTMUOfflineSong *song in songs) {
+        NSString *path = paths[song.path];
+        if (path) song.path = path;
+    }
+
+    // The player would keep reading the old file
+    if (isCurrentMoved) {
+        NSTimeInterval time = self.currentTime;
+        [self loadCurrentSong];
+        [self seekToTime:time];
+        if (self.isPlaying) [self.player play];
     }
     [self didChange];
 }
 
-- (void)didRemoveFile:(NSString *)fileName {
+- (void)didRemovePaths:(NSSet<NSString *> *)paths {
+    if (paths.count == 0) return;
     NSPredicate *isKept = [NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
-        return fileName && ![song.fileName isEqualToString:fileName];
+        return ![paths containsObject:song.path];
     }];
     BOOL isCurrent = self.currentSong && ![isKept evaluateWithObject:self.currentSong];
-    NSUInteger index = [self currentIndex];
+    NSUInteger index = 0; // Number of kept songs before the current one
+    for (YTMUOfflineSong *song in self.songs) {
+        if (song == self.currentSong) break;
+        if ([isKept evaluateWithObject:song]) index++;
+    }
 
     [self.songs filterUsingPredicate:isKept];
     self.unshuffledSongs = [self.unshuffledSongs filteredArrayUsingPredicate:isKept];

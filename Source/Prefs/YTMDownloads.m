@@ -1,6 +1,7 @@
 #import "YTMDownloads.h"
 #import "../YTMUPlaylistDownloader.h"
 #import "../YTMUOfflinePlayerPage.h"
+#import "../YTMUFolderPicker.h"
 
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
@@ -9,6 +10,15 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 @property (nonatomic, strong) YTMUOfflineMiniPlayer *miniPlayer;
 @property (nonatomic, strong) NSLayoutConstraint *miniPlayerBottom;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
+@property (nonatomic, copy) NSString *folder; // nil shows the songs of all folders
+@property (nonatomic, strong) UIView *header;
+@property (nonatomic, strong) UIStackView *chips;
+@property (nonatomic, strong) UIStackView *headerButtons;
+@property (nonatomic, copy) NSArray<NSString *> *folders;
+@property (nonatomic, strong) UIView *selectionBar;
+@property (nonatomic, strong) UILabel *selectionLabel;
+@property (nonatomic) BOOL isSelecting;
+@property (nonatomic, strong) NSMutableSet<NSString *> *selectedPaths;
 @end
 
 @implementation YTMDownloads
@@ -31,6 +41,9 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     ]];
 
     self.covers = [[NSCache alloc] init];
+    self.selectedPaths = [NSMutableSet set];
+    self.tableView.allowsMultipleSelectionDuringEditing = YES;
+    [self setUpHeader];
     [self maybeShowEmptyState];
     [self refreshAudioFiles];
 
@@ -45,6 +58,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
         [self.miniPlayer.heightAnchor constraintEqualToConstant:kMiniPlayerHeight],
         self.miniPlayerBottom
     ]];
+    [self setUpSelectionBar];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadData) name:@"ReloadDataNotification" object:nil];
@@ -96,7 +110,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 
 - (void)playerDidChange {
     [self updateMiniPlayerPosition];
-    [self.tableView reloadData]; // Marks the current song
+    [self reloadTable]; // Marks the current song
 }
 
 // The app's own bars cover the bottom of this page
@@ -120,7 +134,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     if (fabs(self.miniPlayerBottom.constant - bottom) > 0.5) self.miniPlayerBottom.constant = bottom;
 
     UIEdgeInsets insets = self.tableView.contentInset;
-    CGFloat inset = self.miniPlayer.hidden ? 0 : kMiniPlayerHeight;
+    CGFloat inset = self.miniPlayer.hidden && !self.isSelecting ? 0 : kMiniPlayerHeight;
     if (insets.bottom != inset) {
         insets.bottom = inset;
         self.tableView.contentInset = insets;
@@ -133,11 +147,34 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 
 - (void)reloadData {
     [self refreshAudioFiles];
+    [self reloadTable];
+}
+
+// Reloading a table forgets what was selected
+- (void)reloadTable {
     [self.tableView reloadData];
+    if (!self.isSelecting) return;
+
+    NSMutableSet *existingPaths = [NSMutableSet set];
+    [self.audioFiles enumerateObjectsUsingBlock:^(YTMUOfflineSong *song, NSUInteger index, BOOL *stop) {
+        if (![self.selectedPaths containsObject:song.path]) return;
+        [existingPaths addObject:song.path];
+        [self.tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
+    }];
+    self.selectedPaths = existingPaths;
+    [self selectionDidChange];
 }
 
 - (void)refreshAudioFiles {
-    self.audioFiles = [[YTMUOfflinePlayer savedSongs] mutableCopy];
+    NSArray<NSString *> *folders = [YTMUOfflineLibrary folders];
+    if (self.folder.length > 0 && ![folders containsObject:self.folder]) self.folder = nil;
+
+    self.audioFiles = [[YTMUOfflineLibrary songsInFolder:self.folder] mutableCopy];
+    self.headerButtons.hidden = self.audioFiles.count == 0;
+    if (![folders isEqualToArray:self.folders]) {
+        self.folders = folders;
+        [self updateChips];
+    }
 
     self.imageView.tintColor = self.audioFiles.count == 0 ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
     self.label.textColor = self.audioFiles.count == 0 ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
@@ -153,38 +190,292 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return section == 0 && self.audioFiles.count > 0 ? kNavigationBarSpace + 56 : UITableViewAutomaticDimension;
+    if (section != 0) return UITableViewAutomaticDimension;
+    return kNavigationBarSpace + (self.audioFiles.count > 0 ? 100 : 48);
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (section != 0 || self.audioFiles.count == 0) return nil;
-
-    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self buttonWithTitle:LOC(@"PLAY") icon:@"play.fill" action:@selector(playAll)],
-        [self buttonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" action:@selector(shuffleAll)],
-        [self buttonWithTitle:LOC(@"SORT") icon:@"arrow.up.arrow.down" action:@selector(chooseSort:)]
-    ]];
-    buttons.distribution = UIStackViewDistributionFillEqually;
-    buttons.spacing = 8;
-    buttons.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UIView *header = [[UIView alloc] init];
-    [header addSubview:buttons];
-    [NSLayoutConstraint activateConstraints:@[
-        [buttons.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
-        [buttons.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
-        [buttons.topAnchor constraintEqualToAnchor:header.topAnchor constant:kNavigationBarSpace],
-        [buttons.heightAnchor constraintEqualToConstant:40]
-    ]];
-    return header;
+    return section == 0 ? self.header : nil;
 }
+
+// Kept while the table reloads, so that the folders stay scrolled
+- (void)setUpHeader {
+    self.chips = [[UIStackView alloc] init];
+    self.chips.spacing = 8;
+    self.chips.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.showsHorizontalScrollIndicator = NO;
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    [scrollView addSubview:self.chips];
+
+    UIButton *sortButton = [self buttonWithTitle:nil icon:@"arrow.up.arrow.down" action:@selector(chooseSort:)];
+    sortButton.accessibilityLabel = LOC(@"SORT");
+    UIButton *selectButton = [self buttonWithTitle:nil icon:@"checkmark.circle" action:@selector(startSelecting)];
+    selectButton.accessibilityLabel = LOC(@"SELECT");
+    UIButton *playButton = [self buttonWithTitle:LOC(@"PLAY") icon:@"play.fill" action:@selector(playAll)];
+    UIButton *shuffleButton = [self buttonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" action:@selector(shuffleAll)];
+
+    self.headerButtons = [[UIStackView alloc] initWithArrangedSubviews:@[playButton, shuffleButton, sortButton, selectButton]];
+    self.headerButtons.spacing = 8;
+    self.headerButtons.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.header = [[UIView alloc] init];
+    self.header.clipsToBounds = YES;
+    [self.header addSubview:scrollView];
+    [self.header addSubview:self.headerButtons];
+
+    // The table gives the header no width at first
+    NSLayoutConstraint *trailing = [self.headerButtons.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor];
+    trailing.priority = UILayoutPriorityDefaultHigh;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [scrollView.topAnchor constraintEqualToAnchor:self.header.topAnchor constant:kNavigationBarSpace],
+        [scrollView.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor],
+        [scrollView.heightAnchor constraintEqualToConstant:36],
+
+        [self.chips.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
+        [self.chips.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor],
+        [self.chips.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
+        [self.chips.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
+        [self.chips.heightAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.heightAnchor],
+
+        [self.headerButtons.topAnchor constraintEqualToAnchor:scrollView.bottomAnchor constant:12],
+        [self.headerButtons.leadingAnchor constraintEqualToAnchor:self.header.leadingAnchor],
+        trailing,
+        [self.headerButtons.heightAnchor constraintEqualToConstant:40],
+        [playButton.widthAnchor constraintEqualToAnchor:shuffleButton.widthAnchor],
+        [sortButton.widthAnchor constraintEqualToConstant:44],
+        [selectButton.widthAnchor constraintEqualToConstant:44]
+    ]];
+}
+
+#pragma mark - Folders
+
+// The first two are all songs and the default folder
+- (void)updateChips {
+    for (UIView *chip in self.chips.arrangedSubviews) [chip removeFromSuperview];
+
+    NSMutableArray<NSString *> *titles = [NSMutableArray arrayWithObjects:LOC(@"ALL_FOLDERS"), [YTMUOfflineLibrary displayNameOfFolder:@""], nil];
+    [titles addObjectsFromArray:self.folders];
+    NSUInteger selectedIndex = !self.folder ? 0 : self.folder.length == 0 ? 1 : [self.folders indexOfObject:self.folder] + 2;
+
+    [titles enumerateObjectsUsingBlock:^(NSString *title, NSUInteger index, BOOL *stop) {
+        UIButton *chip = [self chipWithTitle:title isSelected:index == selectedIndex action:@selector(didTapChip:)];
+        chip.tag = index;
+        [self.chips addArrangedSubview:chip];
+    }];
+
+    UIButton *addChip = [self chipWithTitle:@"+" isSelected:NO action:@selector(createFolder)];
+    addChip.accessibilityLabel = LOC(@"NEW_FOLDER");
+    [self.chips addArrangedSubview:addChip];
+}
+
+- (UIButton *)chipWithTitle:(NSString *)title isSelected:(BOOL)isSelected action:(SEL)action {
+    UIButton *chip = [UIButton buttonWithType:UIButtonTypeSystem];
+    [chip setTitle:title forState:UIControlStateNormal];
+    [chip setTitleColor:isSelected ? [UIColor blackColor] : [UIColor whiteColor] forState:UIControlStateNormal];
+    chip.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    chip.backgroundColor = isSelected ? [UIColor whiteColor] : [UIColor colorWithWhite:1.0 alpha:0.12];
+    chip.layer.cornerRadius = 8;
+    chip.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+    if (isSelected) chip.accessibilityTraits |= UIAccessibilityTraitSelected;
+    [chip addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return chip;
+}
+
+- (void)didTapChip:(UIButton *)chip {
+    if (chip.tag == 0) {
+        [self showFolder:nil];
+    } else {
+        [self showFolder:chip.tag == 1 ? @"" : self.folders[chip.tag - 2]];
+    }
+}
+
+- (void)showFolder:(NSString *)folder {
+    [self stopSelecting];
+    self.folder = folder;
+    self.folders = nil; // Updates the chips as well
+    [self reloadData];
+}
+
+- (void)createFolder {
+    [YTMUFolderPicker createFolderWithSuggestedName:nil completion:^(NSString *folder) {
+        [self showFolder:folder];
+    }];
+}
+
+- (void)renameFolder {
+    NSString *folder = self.folder;
+    [YTMUFolderPicker askNameWithTitle:LOC(@"RENAME_FOLDER") text:folder completion:^(NSString *name) {
+        NSString *newFolder = [YTMUOfflineLibrary renameFolder:folder to:name];
+        if (newFolder) {
+            [self showFolder:newFolder];
+        } else {
+            [self showToast:LOC(@"FOLDER_NAME_INVALID")];
+        }
+    }];
+}
+
+- (void)deleteFolder {
+    NSString *folder = self.folder;
+    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+        BOOL success = [YTMUOfflineLibrary deleteFolder:folder];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showFolder:success ? nil : folder];
+            if (!success) [self showToast:LOC(@"SOME_FAILED")];
+        });
+    }
+    actionTitle:LOC(@"DELETE")];
+    alertView.title = [NSString stringWithFormat:@"%@: %@", LOC(@"DELETE_FOLDER"), folder];
+    alertView.subtitle = [NSString stringWithFormat:LOC(@"DELETE_FOLDER_MESSAGE"), [YTMUOfflineLibrary displayNameOfFolder:@""]];
+    [alertView show];
+}
+
+- (void)showToast:(NSString *)message {
+    [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:message];
+}
+
+#pragma mark - Selecting songs
+
+- (void)setUpSelectionBar {
+    self.selectionLabel = [[UILabel alloc] init];
+    self.selectionLabel.textColor = [UIColor whiteColor];
+    self.selectionLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    self.selectionLabel.adjustsFontSizeToFitWidth = YES;
+
+    NSArray<UIButton *> *buttons = @[
+        [self barButtonWithIcon:@"xmark" label:LOC(@"CANCEL") action:@selector(stopSelecting)],
+        [self barButtonWithIcon:@"checkmark.circle" label:LOC(@"SELECT_ALL") action:@selector(selectAllSongs)],
+        [self barButtonWithIcon:@"folder" label:LOC(@"MOVE_TO_FOLDER") action:@selector(moveSelectedSongs)],
+        [self barButtonWithIcon:@"trash" label:LOC(@"DELETE") action:@selector(deleteSelectedSongs)]
+    ];
+    buttons[3].tintColor = [UIColor systemRedColor];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[buttons[0], self.selectionLabel, buttons[1], buttons[2], buttons[3]]];
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 8;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.selectionBar = [[UIView alloc] init];
+    self.selectionBar.backgroundColor = [UIColor colorWithWhite:0.18 alpha:1.0];
+    self.selectionBar.hidden = YES;
+    self.selectionBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.selectionBar addSubview:stack];
+    [self.view addSubview:self.selectionBar];
+
+    // Covers the mini player
+    NSMutableArray *constraints = [NSMutableArray arrayWithArray:@[
+        [self.selectionBar.topAnchor constraintEqualToAnchor:self.miniPlayer.topAnchor],
+        [self.selectionBar.bottomAnchor constraintEqualToAnchor:self.miniPlayer.bottomAnchor],
+        [self.selectionBar.leadingAnchor constraintEqualToAnchor:self.miniPlayer.leadingAnchor],
+        [self.selectionBar.trailingAnchor constraintEqualToAnchor:self.miniPlayer.trailingAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:self.selectionBar.leadingAnchor constant:8],
+        [stack.trailingAnchor constraintEqualToAnchor:self.selectionBar.trailingAnchor constant:-8],
+        [stack.centerYAnchor constraintEqualToAnchor:self.selectionBar.centerYAnchor]
+    ]];
+    for (UIButton *button in buttons) {
+        [constraints addObject:[button.widthAnchor constraintEqualToConstant:44]];
+        [constraints addObject:[button.heightAnchor constraintEqualToConstant:44]];
+    }
+    [NSLayoutConstraint activateConstraints:constraints];
+}
+
+- (UIButton *)barButtonWithIcon:(NSString *)icon label:(NSString *)label action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
+    button.tintColor = [UIColor whiteColor];
+    button.accessibilityLabel = label;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)startSelecting {
+    if (self.isSelecting) return;
+    self.isSelecting = YES;
+    [self.selectedPaths removeAllObjects];
+    [self.tableView setEditing:NO animated:NO]; // A swiped row counts as editing as well
+    [self.tableView setEditing:YES animated:YES];
+    self.selectionBar.hidden = NO;
+    [self selectionDidChange];
+    [self updateMiniPlayerPosition];
+}
+
+- (void)stopSelecting {
+    if (!self.isSelecting) return;
+    self.isSelecting = NO;
+    [self.selectedPaths removeAllObjects];
+    [self.tableView setEditing:NO animated:YES];
+    self.selectionBar.hidden = YES;
+    [self updateMiniPlayerPosition];
+}
+
+- (void)selectionDidChange {
+    self.selectionLabel.text = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.selectedPaths.count];
+}
+
+- (void)selectAllSongs {
+    BOOL areAllSelected = self.selectedPaths.count == self.audioFiles.count;
+    [self.selectedPaths removeAllObjects];
+    if (!areAllSelected) {
+        for (YTMUOfflineSong *song in self.audioFiles) [self.selectedPaths addObject:song.path];
+    }
+    [self reloadTable];
+}
+
+- (NSArray<YTMUOfflineSong *> *)selectedSongs {
+    return [self.audioFiles filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(YTMUOfflineSong *song, NSDictionary *bindings) {
+        return [self.selectedPaths containsObject:song.path];
+    }]];
+}
+
+- (void)moveSelectedSongs {
+    [self moveSongs:[self selectedSongs]];
+}
+
+- (void)moveSongs:(NSArray<YTMUOfflineSong *> *)songs {
+    if (songs.count == 0) return;
+    NSString *title = [NSString stringWithFormat:@"%@ (%@)", LOC(@"MOVE_TO_FOLDER"), [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)songs.count]];
+
+    [YTMUFolderPicker chooseFolderWithTitle:title suggestedName:nil excluding:self.folder completion:^(NSString *folder) {
+        BOOL success = [YTMUOfflineLibrary moveSongs:songs toFolder:folder];
+        [self stopSelecting];
+        [self reloadData];
+        [self showToast:success ? LOC(@"DONE") : LOC(@"SOME_FAILED")];
+    }];
+}
+
+- (void)deleteSelectedSongs {
+    [self confirmDeletingSongs:[self selectedSongs]];
+}
+
+- (void)confirmDeletingSongs:(NSArray<YTMUOfflineSong *> *)songs {
+    if (songs.count == 0) return;
+
+    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+        BOOL success = [YTMUOfflineLibrary removeSongs:songs];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self stopSelecting];
+            [self reloadData];
+            if (!success) [self showToast:LOC(@"SOME_FAILED")];
+        });
+    }
+    actionTitle:LOC(@"DELETE")];
+    alertView.title = @"YTMusicUltimate";
+    NSString *name = songs.count == 1 ? songs.firstObject.name : [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)songs.count];
+    alertView.subtitle = [NSString stringWithFormat:LOC(@"DELETE_MESSAGE"), name];
+    [alertView show];
+}
+
+#pragma mark - Header buttons
 
 - (UIButton *)buttonWithTitle:(NSString *)title icon:(NSString *)icon action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
     [button setPreferredSymbolConfiguration:configuration forImageInState:UIControlStateNormal];
     [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
-    [button setTitle:[@" " stringByAppendingString:title] forState:UIControlStateNormal];
+    if (title) [button setTitle:[@" " stringByAppendingString:title] forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     button.titleLabel.adjustsFontSizeToFitWidth = YES;
     button.tintColor = [UIColor whiteColor];
@@ -212,15 +503,14 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (void)chooseSort:(UIButton *)sender {
-    YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
     NSArray *titles = @[LOC(@"SORT_NEWEST"), LOC(@"SORT_OLDEST"), LOC(@"SORT_TITLE"), LOC(@"SORT_ARTIST")]; // Same order as YTMUOfflineSort
 
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LOC(@"SORT") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     for (NSUInteger i = 0; i < titles.count; i++) {
-        NSString *title = player.sort == (YTMUOfflineSort)i ? [@"✓ " stringByAppendingString:titles[i]] : titles[i];
+        NSString *title = YTMUOfflineLibrary.sort == (YTMUOfflineSort)i ? [@"✓ " stringByAppendingString:titles[i]] : titles[i];
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            player.sort = i;
+            YTMUOfflineLibrary.sort = i;
             [self reloadData];
         }]];
     }
@@ -244,7 +534,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     }
 
     if (section == 1) {
-        return self.audioFiles.count == 0 ? 1 : 3; // Nothing to share or remove
+        return [self actions].count;
     }
 
     return 0;
@@ -259,12 +549,14 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     if (indexPath.section == 0 && indexPath.row < self.audioFiles.count) {
         YTMUOfflineSong *song = self.audioFiles[indexPath.row];
         YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
-        BOOL isCurrent = player.isActive && [player.currentSong.fileName isEqualToString:song.fileName];
+        BOOL isCurrent = player.isActive && [player.currentSong.path isEqualToString:song.path];
 
         cell.textLabel.text = song.title;
         cell.textLabel.numberOfLines = 2;
         cell.textLabel.textColor = [UIColor whiteColor];
-        cell.detailTextLabel.text = song.artist;
+        // Shows the folder where songs of several folders are listed
+        BOOL showsFolder = !self.folder && song.folder.length > 0;
+        cell.detailTextLabel.text = showsFolder ? [NSString stringWithFormat:@"%@ · %@", song.artist, song.folder] : song.artist;
         cell.detailTextLabel.textColor = [UIColor lightGrayColor];
         cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:isCurrent ? 0.5 : 0.25];
 
@@ -272,35 +564,45 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
         playingView.tintColor = [UIColor whiteColor];
         cell.accessoryView = playingView;
 
-        UIImage *cover = [self.covers objectForKey:song.fileName];
+        UIImage *cover = [self.covers objectForKey:song.path];
         if (!cover) {
             cover = [self roundedImage:[song loadCover]];
-            if (cover) [self.covers setObject:cover forKey:song.fileName];
+            if (cover) [self.covers setObject:cover forKey:song.path];
         }
         cell.imageView.image = cover;
     }
 
     else if (indexPath.section == 1) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"cell0"];
-        YTMUPlaylistDownloader *playlist = [YTMUPlaylistDownloader sharedInstance];
-        NSString *playlistTitle = playlist.isRunning ? [NSString stringWithFormat:LOC(@"PLAYLIST_STOP"), (long)playlist.finishedCount, (long)playlist.totalCount] : LOC(@"DOWNLOAD_PLAYLIST");
-        NSArray *settingsData = @[
-            @{@"title": playlistTitle, @"icon": playlist.isRunning ? @"stop.circle" : @"square.and.arrow.down.on.square"},
-            @{@"title": LOC(@"SHARE_ALL"), @"icon": @"square.and.arrow.up.on.square"},
-            @{@"title": LOC(@"REMOVE_ALL"), @"icon": @"trash"},
-        ];
-
-        NSDictionary *data = settingsData[indexPath.row];
+        NSDictionary *data = [self actions][indexPath.row];
 
         cell.textLabel.text = data[@"title"];
         cell.textLabel.textColor = [UIColor whiteColor];
         cell.textLabel.adjustsFontSizeToFitWidth = YES;
         cell.imageView.image = [UIImage systemImageNamed:data[@"icon"]];
-        cell.imageView.tintColor = indexPath.row == 2 ? [UIColor redColor] : [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0];
+        cell.imageView.tintColor = [data[@"isDestructive"] boolValue] ? [UIColor redColor] : [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0];
         cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.25];
     }
 
     return cell;
+}
+
+// The rows below the songs
+- (NSArray<NSDictionary *> *)actions {
+    YTMUPlaylistDownloader *playlist = [YTMUPlaylistDownloader sharedInstance];
+    NSString *playlistTitle = playlist.isRunning ? [NSString stringWithFormat:LOC(@"PLAYLIST_STOP"), (long)playlist.finishedCount, (long)playlist.totalCount] : LOC(@"DOWNLOAD_PLAYLIST");
+
+    NSMutableArray *actions = [NSMutableArray array];
+    [actions addObject:@{@"title": playlistTitle, @"icon": playlist.isRunning ? @"stop.circle" : @"square.and.arrow.down.on.square", @"action": @"downloadPlaylist"}];
+    if (self.folder.length > 0) {
+        [actions addObject:@{@"title": LOC(@"RENAME_FOLDER"), @"icon": @"pencil", @"action": @"renameFolder"}];
+        [actions addObject:@{@"title": LOC(@"DELETE_FOLDER"), @"icon": @"folder.badge.minus", @"action": @"deleteFolder", @"isDestructive": @YES}];
+    }
+    if (self.audioFiles.count > 0) {
+        [actions addObject:@{@"title": LOC(@"SHARE_ALL"), @"icon": @"square.and.arrow.up.on.square", @"action": @"shareAll:"}];
+        [actions addObject:@{@"title": LOC(@"REMOVE_ALL"), @"icon": @"trash", @"action": @"removeAll", @"isDestructive": @YES}];
+    }
+    return actions;
 }
 
 - (UIImage *)roundedImage:(UIImage *)image {
@@ -340,7 +642,15 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
         }];
         deleteAction.image = [UIImage systemImageNamed:@"trash"];
 
-        UISwipeActionsConfiguration *configuration = [UISwipeActionsConfiguration configurationWithActions:@[deleteAction, renameAction, shareAction]];
+        YTMUOfflineSong *song = self.audioFiles[indexPath.row];
+        UIContextualAction *moveAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+            [self moveSongs:@[song]];
+            completionHandler(YES);
+        }];
+        moveAction.image = [UIImage systemImageNamed:@"folder"];
+        moveAction.backgroundColor = [UIColor systemIndigoColor];
+
+        UISwipeActionsConfiguration *configuration = [UISwipeActionsConfiguration configurationWithActions:@[deleteAction, moveAction, renameAction, shareAction]];
         configuration.performsFirstActionWithFullSwipe = YES;
 
         return configuration;
@@ -356,10 +666,7 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (void)renameFileForIndexPath:(NSIndexPath *)indexPath {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
     YTMUOfflineSong *song = self.audioFiles[indexPath.row];
-    NSURL *audioURL = song.audioURL;
-    NSURL *coverURL = song.coverURL;
 
     UITextView *textView = [[UITextView alloc] init];
     textView.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.15];
@@ -367,30 +674,18 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     textView.layer.borderWidth = 1.0;
     textView.layer.borderColor = [[UIColor grayColor] colorWithAlphaComponent:0.5].CGColor;
     textView.textColor = [UIColor whiteColor];
-    textView.text = song.fileName.stringByDeletingPathExtension;
+    textView.text = song.name;
     textView.editable = YES;
     textView.scrollEnabled = YES;
     textView.textAlignment = NSTextAlignmentNatural;
     textView.font = [UIFont systemFontOfSize:14.0];
 
     YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
-        NSString *newName = [textView.text stringByReplacingOccurrencesOfString:@"/" withString:@""];
-        NSString *extension = [audioURL pathExtension];
-
-        NSURL *newAudioURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@.%@", newName, extension]];
-        NSURL *newCoverURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@.png", newName]];
-
-        NSError *error = nil;
-        [[NSFileManager defaultManager] moveItemAtURL:audioURL toURL:newAudioURL error:&error];
-        [[NSFileManager defaultManager] moveItemAtURL:coverURL toURL:newCoverURL error:nil];
-
-        if (!error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[YTMUOfflinePlayer sharedInstance] didRenameFile:audioURL.lastPathComponent to:newAudioURL.lastPathComponent];
-                [self reloadData];
-                [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:LOC(@"DONE")];
-            });
-        }
+        BOOL success = [YTMUOfflineLibrary renameSong:song to:textView.text];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self reloadData];
+            [self showToast:success ? LOC(@"DONE") : LOC(@"SOME_FAILED")];
+        });
     }
     actionTitle:LOC(@"RENAME")];
     alertView.title = @"YTMusicUltimate";
@@ -404,25 +699,21 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (void)deleteFileForIndexPath:(NSIndexPath *)indexPath {
-    YTMUOfflineSong *song = self.audioFiles[indexPath.row];
-    NSURL *audioURL = song.audioURL;
-    NSURL *coverURL = song.coverURL;
+    [self confirmDeletingSongs:@[self.audioFiles[indexPath.row]]];
+}
 
-    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
-        BOOL audioRemoved = [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
-        [[NSFileManager defaultManager] removeItemAtURL:coverURL error:nil]; // Not every song has one
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
+    return indexPath.section == 0;
+}
 
-        if (audioRemoved) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[YTMUOfflinePlayer sharedInstance] didRemoveFile:audioURL.lastPathComponent];
-                [self reloadData]; // The list may have changed since the row was swiped
-            });
-        }
-    }
-    actionTitle:LOC(@"DELETE")];
-    alertView.title = @"YTMusicUltimate";
-    alertView.subtitle = [NSString stringWithFormat:LOC(@"DELETE_MESSAGE"), song.fileName.stringByDeletingPathExtension];
-    [alertView show];
+- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    return self.isSelecting && indexPath.section != 0 ? nil : indexPath;
+}
+
+- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (!self.isSelecting || indexPath.section != 0) return;
+    [self.selectedPaths removeObject:self.audioFiles[indexPath.row].path];
+    [self selectionDidChange];
 }
 
 - (BOOL)tableView:(UITableView *)tableView shouldHighlightRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -430,22 +721,19 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.isSelecting) {
+        [self.selectedPaths addObject:self.audioFiles[indexPath.row].path];
+        [self selectionDidChange];
+        return;
+    }
+
     if (indexPath.section == 0) {
         [self playIndex:indexPath.row];
     }
 
     if (indexPath.section == 1) {
-        if (indexPath.row == 0) {
-            [self downloadPlaylist];
-        }
-
-        if (indexPath.row == 1) {
-            [self shareAll:indexPath];
-        }
-
-        if (indexPath.row == 2) {
-            [self removeAll];
-        }
+        SEL action = NSSelectorFromString([self actions][indexPath.row][@"action"]);
+        [[UIApplication sharedApplication] sendAction:action to:self from:[tableView cellForRowAtIndexPath:indexPath] forEvent:nil];
     }
 
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
@@ -485,42 +773,13 @@ static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
     [alertView show];
 }
 
-- (void)shareAll:(NSIndexPath *)indexPath {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    NSURL *audiosFolder = [documentsURL URLByAppendingPathComponent:@"YTMusicUltimate"];
-
-    NSArray<NSURL *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:audiosFolder
-                                                               includingPropertiesForKeys:@[NSURLNameKey, NSURLIsDirectoryKey]
-                                                                                  options:NSDirectoryEnumerationSkipsHiddenFiles
-                                                                                    error:nil];
-
-    NSPredicate *predicate = [NSPredicate predicateWithFormat:@"pathExtension.lowercaseString == 'm4a' || pathExtension.lowercaseString == 'mp3'"];
-    files = [files filteredArrayUsingPredicate:predicate];
-
-    [self activityControllerWithObjects:files sender:[self.tableView cellForRowAtIndexPath:indexPath]];
+- (void)shareAll:(UIView *)sender {
+    [self activityControllerWithObjects:[self.audioFiles valueForKey:@"audioURL"] sender:sender];
 }
 
+// Only those that are listed
 - (void)removeAll {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    NSURL *audiosFolder = [documentsURL URLByAppendingPathComponent:@"YTMusicUltimate"];
-
-    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
-        BOOL audiosRemoved = [[NSFileManager defaultManager] removeItemAtURL:audiosFolder error:nil];
-
-        if (audiosRemoved) {
-            [self.audioFiles removeAllObjects];
-            self.imageView.tintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.8];
-            self.label.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.8];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[YTMUOfflinePlayer sharedInstance] didRemoveFile:nil];
-                [self.tableView reloadData];
-            });
-        }
-    }
-    actionTitle:LOC(@"DELETE")];
-    alertView.title = @"YTMusicUltimate";
-    alertView.subtitle = [NSString stringWithFormat:LOC(@"DELETE_MESSAGE"), LOC(@"ALL_DOWNLOADS")];
-    [alertView show];
+    [self confirmDeletingSongs:[self.audioFiles copy]];
 }
 
 - (void)activityControllerWithObjects:(NSArray<id> *)items sender:(UIView *)sender {

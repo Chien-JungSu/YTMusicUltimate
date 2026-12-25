@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 #import "FFMpegDownloader.h"
 #import "PlaylistDownloadButton.h"
+#import "YTMUOfflineLibrary.h"
+#import "YTMUFolderPicker.h"
 #import "Headers/YTUIResources.h"
 #import "Headers/YTMActionSheetController.h"
 #import "Headers/YTMActionRowView.h"
@@ -25,6 +27,7 @@ static BOOL YTMU(NSString *key) {
 
 @interface ELMTouchCommandPropertiesHandler : NSObject
 - (void)downloadAudio:(YTPlayerViewController *)playerResponse;
+- (void)downloadAudio:(YTPlayerResponse *)playerResponse videoID:(NSString *)videoID duration:(NSInteger)duration folder:(NSString *)folder;
 - (void)downloadCoverImage:(YTPlayerViewController *)playerResponse;
 @end
 
@@ -94,16 +97,27 @@ static BOOL YTMU(NSString *key) {
 
 %new
 - (void)downloadAudio:(YTPlayerViewController *)playerVC {
+    // Another song may start before the folder is chosen
     YTPlayerResponse *playerResponse = YTMUPlayerResponse(playerVC);
+    NSString *videoID = playerVC.contentVideoID;
+    NSInteger duration = round(playerVC.currentVideoTotalMediaTime);
 
+    [YTMUFolderPicker chooseFolderWithTitle:LOC(@"SAVE_TO_FOLDER") suggestedName:nil excluding:nil completion:^(NSString *folder) {
+        [self downloadAudio:playerResponse videoID:videoID duration:duration folder:folder];
+    }];
+}
+
+%new
+- (void)downloadAudio:(YTPlayerResponse *)playerResponse videoID:(NSString *)videoID duration:(NSInteger)duration folder:(NSString *)folder {
     NSString *title = [playerResponse.playerData.videoDetails.title stringByReplacingOccurrencesOfString:@"/" withString:@""];
     NSString *author = [playerResponse.playerData.videoDetails.author stringByReplacingOccurrencesOfString:@"/" withString:@""];
     NSString *urlStr = playerResponse.playerData.streamingData.hlsManifestURL;
 
     FFMpegDownloader *ffmpeg = [[FFMpegDownloader alloc] init];
-    ffmpeg.tempName = playerVC.contentVideoID;
+    ffmpeg.tempName = videoID;
     ffmpeg.mediaName = [NSString stringWithFormat:@"%@ - %@", author, title];
-    ffmpeg.duration = round(playerVC.currentVideoTotalMediaTime);
+    ffmpeg.duration = duration;
+    ffmpeg.folder = folder;
 
     
     NSString *extractedURL = [FFMpegDownloader audioURLFromManifest:[NSURL URLWithString:urlStr]];
@@ -116,8 +130,7 @@ static BOOL YTMU(NSString *key) {
         NSData *imageData = [NSData dataWithContentsOfURL:[NSURL URLWithString:thumbnail.URL]];
 
         if (imageData) {
-            NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-            NSURL *coverURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@ - %@.png", author, title]];
+            NSURL *coverURL = [[YTMUOfflineLibrary URLOfFolder:folder] URLByAppendingPathComponent:[NSString stringWithFormat:@"%@ - %@.png", author, title]];
             [imageData writeToURL:coverURL atomically:YES];
         }
     } else {

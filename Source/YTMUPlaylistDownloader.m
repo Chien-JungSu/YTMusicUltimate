@@ -2,6 +2,7 @@
 #import "YTMUAutoDownloader.h"
 #import "YTMUPlaylistProgressPage.h"
 #import "YTMUKeepAlive.h"
+#import "YTMUFolderPicker.h"
 #import "YTMUOfflinePlayer.h"
 #import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
@@ -27,6 +28,16 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     }
 }
 
+static NSString *titleOfPage(id json) {
+    NSMutableArray *headers = [NSMutableArray array];
+    collectValues(json, @"musicResponsiveHeaderRenderer", headers);
+    if (![headers.firstObject isKindOfClass:[NSDictionary class]]) return nil;
+
+    NSMutableArray *texts = [NSMutableArray array];
+    collectValues(headers.firstObject[@"title"], @"text", texts);
+    return [texts.firstObject isKindOfClass:[NSString class]] ? texts.firstObject : nil;
+}
+
 @interface YTMUPlaylistDownloader ()
 @property (nonatomic, readwrite) BOOL isRunning;
 @property (nonatomic, readwrite) NSUInteger finishedCount;
@@ -34,6 +45,8 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
 @property (nonatomic) NSUInteger failedCount;
 @property (nonatomic) NSUInteger failuresInARow;
 @property (nonatomic) BOOL isLoading;
+@property (nonatomic, copy) NSString *playlistTitle;
+@property (nonatomic, copy) NSString *folder;
 @property (nonatomic) BOOL isWaitingForForeground;
 @property (nonatomic) BOOL wasInBackground;
 @property (nonatomic) NSUInteger backgroundFailuresInARow;
@@ -107,6 +120,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     [YTMUAutoDownloader sharedInstance];
 
     self.isLoading = YES;
+    self.playlistTitle = nil;
     [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:LOC(@"PLAYLIST_LOADING")];
 
     if (![browseID hasPrefix:@"MPRE"]) {
@@ -120,7 +134,10 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         collectValues(json, @"urlCanonical", links);
         NSString *playlistID = [links.firstObject isKindOfClass:[NSString class]] ? [self playlistIDFromLink:links.firstObject] : nil;
 
+        NSString *title = titleOfPage(json);
+
         dispatch_async(dispatch_get_main_queue(), ^{
+            self.playlistTitle = title;
             if (playlistID) {
                 [self loadPage:@{@"browseId": [@"VL" stringByAppendingString:playlistID]} number:1 videoIDs:[NSMutableOrderedSet orderedSet]];
             } else {
@@ -159,7 +176,10 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         id nextCommand = continuations.firstObject;
         id nextToken = [nextCommand isKindOfClass:[NSDictionary class]] ? nextCommand[@"token"] : nil;
 
+        NSString *title = titleOfPage(json);
+
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.playlistTitle) self.playlistTitle = title;
             for (id song in songs) {
                 id videoID = [song isKindOfClass:[NSDictionary class]] ? song[@"videoId"] : nil;
                 if (isValidID(videoID)) [videoIDs addObject:videoID];
@@ -182,19 +202,6 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         return;
     }
 
-    if ([YTMUAutoDownloader sharedInstance].isBlockedByCellular) {
-        YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
-            [self allowCellular];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self didLoadVideoIDs:videoIDs];
-            });
-        } actionTitle:LOC(@"YES")];
-        alertView.title = LOC(@"CELLULAR_DOWNLOAD");
-        alertView.subtitle = LOC(@"CELLULAR_BLOCKED");
-        [alertView show];
-        return;
-    }
-
     NSMutableArray *pendingIDs = [NSMutableArray array];
     for (NSString *videoID in videoIDs) {
         if (![[YTMUAutoDownloader sharedInstance] isVideoDownloaded:videoID]) [pendingIDs addObject:videoID];
@@ -205,11 +212,31 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         return;
     }
 
+    [YTMUFolderPicker chooseFolderWithTitle:LOC(@"SAVE_TO_FOLDER") suggestedName:self.playlistTitle excluding:nil completion:^(NSString *folder) {
+        self.folder = folder;
+        [self confirmVideoIDs:pendingIDs total:videoIDs.count];
+    }];
+}
+
+- (void)confirmVideoIDs:(NSArray<NSString *> *)pendingIDs total:(NSUInteger)total {
+    if ([YTMUAutoDownloader sharedInstance].isBlockedByCellular) {
+        YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+            [self allowCellular];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self confirmVideoIDs:pendingIDs total:total];
+            });
+        } actionTitle:LOC(@"YES")];
+        alertView.title = LOC(@"CELLULAR_DOWNLOAD");
+        alertView.subtitle = LOC(@"CELLULAR_BLOCKED");
+        [alertView show];
+        return;
+    }
+
     YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
         [self startWithVideoIDs:pendingIDs];
     } actionTitle:LOC(@"PLAYLIST_START")];
     alertView.title = LOC(@"DOWNLOAD_PLAYLIST");
-    alertView.subtitle = [NSString stringWithFormat:LOC(@"PLAYLIST_CONFIRM"), (long)videoIDs.count, (long)pendingIDs.count];
+    alertView.subtitle = [NSString stringWithFormat:LOC(@"PLAYLIST_CONFIRM"), (long)total, (long)pendingIDs.count];
     [alertView show];
 }
 
@@ -280,7 +307,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     self.wasInBackground = isInBackground;
 
     NSMutableArray *run = self.pendingIDs;
-    [[YTMUAutoDownloader sharedInstance] requestVideoID:videoID completion:^(BOOL success) {
+    [[YTMUAutoDownloader sharedInstance] requestVideoID:videoID folder:self.folder completion:^(BOOL success) {
         if (!self.isRunning || self.pendingIDs != run) return;
 
         // May not be the song's fault, so try it again after the others

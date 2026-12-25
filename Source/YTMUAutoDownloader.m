@@ -1,6 +1,7 @@
 #import "YTMUAutoDownloader.h"
 #import <Network/Network.h>
 #import "FFMpegDownloader.h"
+#import "YTMUOfflineLibrary.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/YTIThumbnailDetails_Thumbnail.h"
 
@@ -19,6 +20,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 @interface YTMUDownloadRequest : NSObject
 @property (nonatomic, copy) NSString *videoID;
 @property (nonatomic, copy) NSString *previousVideoID;
+@property (nonatomic, copy) NSString *folder;
 @property (nonatomic) BOOL isMatched;
 @property (nonatomic) BOOL isCollected;
 @property (nonatomic, strong) YTMUAutoDownloadItem *item;
@@ -35,6 +37,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 @property (nonatomic, copy) NSString *author;
 @property (nonatomic) CGFloat duration;
 @property (nonatomic, copy) NSString *mediaName;
+@property (nonatomic, copy) NSString *folder;
 @property (nonatomic, copy) NSString *manifestURL;
 @property (nonatomic, copy) NSString *coverURL;
 @end
@@ -176,11 +179,12 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     return MAX(0, MIN(1, [statistics getTime] / 1000.0 / item.duration));
 }
 
-- (void)requestVideoID:(NSString *)videoID completion:(void (^)(BOOL))completion {
+- (void)requestVideoID:(NSString *)videoID folder:(NSString *)folder completion:(void (^)(BOOL))completion {
     [self cancelRequest];
 
     YTMUDownloadRequest *request = [[YTMUDownloadRequest alloc] init];
     request.videoID = videoID;
+    request.folder = folder;
     request.previousVideoID = self.playingVideoID;
     request.completion = completion;
     self.request = request;
@@ -293,6 +297,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     YTMUAutoDownloadItem *item = [[YTMUAutoDownloadItem alloc] init];
     item.videoID = videoID;
     item.request = self.request == request ? request : nil;
+    item.folder = item.request.folder ?: @"";
     item.title = title;
     item.author = author;
     item.duration = duration;
@@ -310,7 +315,10 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     NSArray *unfinishedItems = self.currentItem ? [self.queue arrayByAddingObject:self.currentItem] : self.queue;
     for (YTMUAutoDownloadItem *unfinished in unfinishedItems) {
         if ([unfinished.videoID isEqualToString:videoID]) {
-            if (item.request) unfinished.request = item.request;
+            if (item.request) {
+                unfinished.request = item.request;
+                unfinished.folder = item.folder;
+            }
             return;
         }
     }
@@ -353,7 +361,6 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
                 return;
             }
 
-            [[NSFileManager defaultManager] createDirectoryAtURL:[self downloadsURL] withIntermediateDirectories:YES attributes:nil error:nil];
             NSArray *arguments = @[@"-y", @"-i", audioURL, @"-c", @"copy", [self temporaryURLForItem:item].path];
             if (item.request) [MobileFFmpegConfig resetStatistics]; // They keep the time of the last song otherwise
             long executionId = [MobileFFmpeg executeWithArgumentsAsync:arguments withCallback:self];
@@ -375,6 +382,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
         BOOL success = returnCode == RETURN_CODE_SUCCESS;
         if (success && ![self isDownloaded:item]) {
+            [[NSFileManager defaultManager] createDirectoryAtURL:[YTMUOfflineLibrary URLOfFolder:item.folder] withIntermediateDirectories:YES attributes:nil error:nil];
             success = [[NSFileManager defaultManager] moveItemAtURL:[self temporaryURLForItem:item] toURL:[self fileURLForItem:item extension:@"m4a"] error:nil];
         }
 
@@ -413,11 +421,13 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     NSURL *url = item.coverURL.length > 0 ? [NSURL URLWithString:item.coverURL] : nil;
     if (!url) return;
 
-    NSURL *destinationURL = [self fileURLForItem:item extension:@"png"];
     [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        if (error || data.length == 0 || ![data writeToURL:destinationURL atomically:YES]) return;
+        if (error || data.length == 0) return;
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            // The song may have been moved to another folder already
+            NSURL *audioURL = [YTMUOfflineLibrary audioURLForName:item.mediaName];
+            if (!audioURL || ![data writeToURL:[audioURL.URLByDeletingPathExtension URLByAppendingPathExtension:@"png"] atomically:YES]) return;
             [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadDataNotification" object:nil];
         });
     }] resume];
@@ -425,13 +435,8 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
 #pragma mark - Files
 
-- (NSURL *)downloadsURL {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    return [documentsURL URLByAppendingPathComponent:@"YTMusicUltimate"];
-}
-
 - (NSURL *)fileURLForItem:(YTMUAutoDownloadItem *)item extension:(NSString *)extension {
-    return [[self downloadsURL] URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.%@", item.mediaName, extension]];
+    return [[YTMUOfflineLibrary URLOfFolder:item.folder] URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.%@", item.mediaName, extension]];
 }
 
 - (NSURL *)temporaryURLForItem:(YTMUAutoDownloadItem *)item {
@@ -454,7 +459,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 }
 
 - (BOOL)isDownloaded:(YTMUAutoDownloadItem *)item {
-    return [[NSFileManager defaultManager] fileExistsAtPath:[self fileURLForItem:item extension:@"m4a"].path];
+    return [YTMUOfflineLibrary audioURLForName:item.mediaName] != nil;
 }
 
 @end

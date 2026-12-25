@@ -45,6 +45,21 @@
 "SORT_OLDEST" = "Oldest first";
 "SORT_TITLE" = "Title";
 "SORT_ARTIST" = "Artist";
+
+"DEFAULT_FOLDER" = "Offline songs";
+"ALL_FOLDERS" = "All";
+"NEW_FOLDER" = "New folder";
+"FOLDER_NAME" = "Folder name";
+"FOLDER_NAME_INVALID" = "This folder name can't be used";
+"RENAME_FOLDER" = "Rename folder";
+"DELETE_FOLDER" = "Delete folder";
+"DELETE_FOLDER_MESSAGE" = "Its songs are not deleted, they move to \"%@\"";
+"SAVE_TO_FOLDER" = "Save to folder";
+"MOVE_TO_FOLDER" = "Move to folder";
+"SELECT" = "Select";
+"SELECT_ALL" = "Select all";
+"SONG_COUNT" = "%ld songs";
+"SOME_FAILED" = "Something could not be changed";
 "PLAYLIST_NOT_FOUND" = "No songs found. The playlist must be public or unlisted, mixes and liked songs are not supported";
 "PLAYLIST_ALREADY_SAVED" = "All songs of this playlist are already saved";
 "PLAYLIST_FINISHED" = "Finished. Saved: %ld, not saved: %ld";

@@ -11,6 +11,7 @@
 @property (nonatomic, strong) MBProgressHUD *hud;
 @property (nonatomic, strong) NSString *tempName;
 @property (nonatomic, strong) NSString *mediaName;
+@property (nonatomic, strong) NSString *folder; // See YTMUOfflineLibrary
 @property (nonatomic) NSInteger duration;
 + (NSString *)audioURLFromManifest:(NSURL *)manifest;
 - (void)downloadAudio:(NSString *)audioURL;

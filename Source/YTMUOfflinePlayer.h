@@ -1,22 +1,5 @@
 #import <UIKit/UIKit.h>
-
-// A saved file named "Artist - Title.m4a"
-@interface YTMUOfflineSong : NSObject
-@property (nonatomic, copy) NSString *fileName;
-@property (nonatomic, copy) NSDate *date;
-@property (nonatomic, readonly) NSString *title;
-@property (nonatomic, readonly) NSString *artist; // Empty if unknown
-@property (nonatomic, readonly) NSURL *audioURL;
-@property (nonatomic, readonly) NSURL *coverURL;
-- (UIImage *)loadCover;
-@end
-
-typedef NS_ENUM(NSInteger, YTMUOfflineSort) {
-    YTMUOfflineSortNewest,
-    YTMUOfflineSortOldest,
-    YTMUOfflineSortTitle,
-    YTMUOfflineSortArtist
-};
+#import "YTMUOfflineLibrary.h"
 
 typedef NS_ENUM(NSInteger, YTMUOfflineRepeat) {
     YTMUOfflineRepeatOff,
@@ -34,9 +17,6 @@ extern NSString *const YTMUOfflinePlayerDidProgress;
 
 // Called by the app's own player, which takes over again
 + (void)appWillPlay;
-
-+ (NSArray<YTMUOfflineSong *> *)savedSongs; // Sorted
-@property (nonatomic) YTMUOfflineSort sort;
 
 @property (nonatomic, readonly) BOOL isActive; // Playing or paused, but not replaced by the app's player
 @property (nonatomic, readonly) BOOL isPlaying;
@@ -58,6 +38,6 @@ extern NSString *const YTMUOfflinePlayerDidProgress;
 - (void)seekToTime:(NSTimeInterval)time;
 - (void)deactivate;
 
-- (void)didRenameFile:(NSString *)fileName to:(NSString *)newFileName;
-- (void)didRemoveFile:(NSString *)fileName; // nil for all
+- (void)didMovePaths:(NSDictionary<NSString *, NSString *> *)paths; // Old to new
+- (void)didRemovePaths:(NSSet<NSString *> *)paths;
 @end
