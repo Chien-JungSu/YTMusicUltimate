@@ -27,7 +27,11 @@
 "PLAYLIST_LOADING" = "Loading playlist...";
 "PLAYLIST_START" = "Start";
 "PLAYLIST_STOP" = "Stop playlist download (%ld/%ld)";
-"PLAYLIST_CONFIRM" = "%ld songs, %ld not saved yet.\nEach song is opened and played while it is being saved. Keep the app open until it is done";
+"PLAYLIST_CONFIRM" = "%ld songs, %ld not saved yet.\nPlayback pauses while they are saved, one after another. Keep the app open until it is done";
+"PLAYLIST_PREPARING" = "Preparing song...";
+"PLAYLIST_WAITING_NETWORK" = "Waiting for the network";
+"PLAYLIST_KEEP_OPEN" = "Nothing is played while downloading. Keep the app open";
+"PLAYLIST_STOP_BUTTON" = "Stop";
 "PLAYLIST_NOT_FOUND" = "No songs found. The playlist must be public or unlisted, mixes and liked songs are not supported";
 "PLAYLIST_ALREADY_SAVED" = "All songs of this playlist are already saved";
 "PLAYLIST_FINISHED" = "Finished. Saved: %ld, not saved: %ld";

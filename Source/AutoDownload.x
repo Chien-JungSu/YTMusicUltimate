@@ -17,3 +17,32 @@
     [[YTMUAutoDownloader sharedInstance] playerDidUpdate:self];
 }
 %end
+
+// Mutes the players themselves, so that nothing can be heard before a song is paused
+@interface MLHAMQueuePlayer : NSObject
+@end
+
+@interface MLAVPlayer : NSObject
+@end
+
+%hook MLHAMQueuePlayer
+- (void)play {
+    [[YTMUAutoDownloader sharedInstance] playerWillPlay:self];
+    %orig;
+}
+
+- (void)setMuted:(BOOL)muted {
+    %orig([[YTMUAutoDownloader sharedInstance] mutedStateForState:muted]);
+}
+%end
+
+%hook MLAVPlayer
+- (void)play {
+    [[YTMUAutoDownloader sharedInstance] playerWillPlay:self];
+    %orig;
+}
+
+- (void)setMuted:(BOOL)muted {
+    %orig([[YTMUAutoDownloader sharedInstance] mutedStateForState:muted]);
+}
+%end

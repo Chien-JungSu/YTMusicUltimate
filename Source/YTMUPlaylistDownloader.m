@@ -1,5 +1,6 @@
 #import "YTMUPlaylistDownloader.h"
 #import "YTMUAutoDownloader.h"
+#import "YTMUPlaylistProgressPage.h"
 #import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/Localization.h"
@@ -31,6 +32,8 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
 @property (nonatomic) NSUInteger failuresInARow;
 @property (nonatomic) BOOL isLoading;
 @property (nonatomic) BOOL isWaitingForForeground;
+@property (nonatomic) BOOL wasInBackground;
+@property (nonatomic) UIBackgroundTaskIdentifier backgroundTask;
 @property (nonatomic, strong) NSMutableArray<NSString *> *pendingIDs;
 @end
 
@@ -41,7 +44,9 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         instance = [[self alloc] init];
+        instance.backgroundTask = UIBackgroundTaskInvalid;
         [[NSNotificationCenter defaultCenter] addObserver:instance selector:@selector(didBecomeActive) name:UIApplicationDidBecomeActiveNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:instance selector:@selector(didEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
     });
     return instance;
 }
@@ -224,6 +229,8 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     self.failedCount = 0;
     self.failuresInARow = 0;
     [UIApplication sharedApplication].idleTimerDisabled = YES;
+    [YTMUAutoDownloader sharedInstance].isSilent = YES;
+    [YTMUPlaylistProgressPage show];
     [self progressDidChange];
     [self downloadNext];
 }
@@ -236,6 +243,8 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     self.pendingIDs = nil;
     [UIApplication sharedApplication].idleTimerDisabled = NO;
     [[YTMUAutoDownloader sharedInstance] cancelRequest];
+    [YTMUAutoDownloader sharedInstance].isSilent = NO;
+    [self endBackgroundTask];
     [self progressDidChange];
 }
 
@@ -247,21 +256,30 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         NSUInteger saved = self.finishedCount - self.failedCount;
         NSUInteger notSaved = self.totalCount - saved;
         [self stop];
-        [self showMessage:[NSString stringWithFormat:LOC(videoID ? @"PLAYLIST_ABORTED" : @"PLAYLIST_FINISHED"), (long)saved, (long)notSaved]];
+        [YTMUPlaylistProgressPage showResult:[NSString stringWithFormat:LOC(videoID ? @"PLAYLIST_ABORTED" : @"PLAYLIST_FINISHED"), (long)saved, (long)notSaved]];
         return;
     }
 
     // Songs can't be opened reliably in the background
     if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) {
         self.isWaitingForForeground = YES;
+        [self endBackgroundTask];
         return;
     }
 
     [self.pendingIDs removeObjectAtIndex:0];
+    self.wasInBackground = NO;
 
     NSMutableArray *run = self.pendingIDs;
     [[YTMUAutoDownloader sharedInstance] requestVideoID:videoID completion:^(BOOL success) {
         if (!self.isRunning || self.pendingIDs != run) return;
+
+        // iOS stops the download when the app stays in the background, so that's not the song's fault
+        if (!success && self.wasInBackground) {
+            [self.pendingIDs insertObject:videoID atIndex:0];
+            [self downloadNext];
+            return;
+        }
 
         self.finishedCount++;
         if (success) {
@@ -290,7 +308,25 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     [application openURL:url options:@{} completionHandler:nil];
 }
 
+// Gives the current song some time to finish
+- (void)didEnterBackground {
+    if (!self.isRunning || self.isWaitingForForeground) return;
+
+    self.wasInBackground = YES;
+    [self endBackgroundTask];
+    self.backgroundTask = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+        [self endBackgroundTask];
+    }];
+}
+
+- (void)endBackgroundTask {
+    if (self.backgroundTask == UIBackgroundTaskInvalid) return;
+    [[UIApplication sharedApplication] endBackgroundTask:self.backgroundTask];
+    self.backgroundTask = UIBackgroundTaskInvalid;
+}
+
 - (void)didBecomeActive {
+    [self endBackgroundTask];
     if (!self.isWaitingForForeground) return;
     self.isWaitingForForeground = NO;
     [self downloadNext];

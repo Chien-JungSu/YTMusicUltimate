@@ -10,10 +10,18 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 
 static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
+@class YTMUAutoDownloadItem;
+
+@protocol YTMUMediaPlayer
+- (void)setMuted:(BOOL)muted;
+@end
+
 @interface YTMUDownloadRequest : NSObject
 @property (nonatomic, copy) NSString *videoID;
 @property (nonatomic, copy) NSString *previousVideoID;
 @property (nonatomic) BOOL isMatched;
+@property (nonatomic) BOOL isCollected;
+@property (nonatomic, strong) YTMUAutoDownloadItem *item;
 @property (nonatomic, copy) void (^completion)(BOOL success);
 @end
 
@@ -24,6 +32,8 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 @property (nonatomic, strong) YTMUDownloadRequest *request;
 @property (nonatomic, copy) NSString *videoID;
 @property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *author;
+@property (nonatomic) CGFloat duration;
 @property (nonatomic, copy) NSString *mediaName;
 @property (nonatomic, copy) NSString *manifestURL;
 @property (nonatomic, copy) NSString *coverURL;
@@ -38,6 +48,9 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 @property (nonatomic) BOOL isOnCellular;
 @property (nonatomic) long executionId;
 @property (nonatomic, copy) NSString *playingVideoID;
+@property (nonatomic, weak) YTPlayerViewController *playerVC;
+@property (atomic) BOOL isMuting;
+@property (nonatomic, strong) NSHashTable *mutedPlayers;
 @property (nonatomic, copy) NSString *lastVideoID;
 @property (nonatomic, strong) YTMUDownloadRequest *request;
 @property (nonatomic, strong) NSMutableArray<YTMUAutoDownloadItem *> *queue;
@@ -52,6 +65,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     dispatch_once(&onceToken, ^{
         instance = [[self alloc] init];
         instance.queue = [NSMutableArray array];
+        instance.mutedPlayers = [NSHashTable weakObjectsHashTable];
         [instance startMonitoringNetwork];
     });
     return instance;
@@ -92,7 +106,71 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     [self startNext];
 }
 
+- (BOOL)isWaitingForNetwork {
+    return ![self canDownload];
+}
+
+#pragma mark - Silence
+
+- (void)setIsSilent:(BOOL)isSilent {
+    if (_isSilent == isSilent) return;
+    _isSilent = isSilent;
+    [self.playerVC pause];
+
+    if (isSilent) {
+        self.isMuting = YES;
+        return;
+    }
+
+    // A song that was just opened may still start to play
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (self.isSilent || !self.isMuting) return;
+        [self.playerVC pause];
+        self.isMuting = NO;
+
+        NSArray *players;
+        @synchronized (self.mutedPlayers) {
+            players = self.mutedPlayers.allObjects;
+            [self.mutedPlayers removeAllObjects];
+        }
+        for (id<YTMUMediaPlayer> player in players) [player setMuted:NO];
+    });
+}
+
+- (void)playerWillPlay:(id)mediaPlayer {
+    if (!self.isMuting) return;
+    @synchronized (self.mutedPlayers) {
+        [self.mutedPlayers addObject:mediaPlayer];
+    }
+    [(id<YTMUMediaPlayer>)mediaPlayer setMuted:YES];
+}
+
+- (BOOL)mutedStateForState:(BOOL)muted {
+    return self.isMuting ? YES : muted;
+}
+
 #pragma mark - Requests
+
+- (NSString *)requestedTitle {
+    return self.request.item.title;
+}
+
+- (NSString *)requestedAuthor {
+    return self.request.item.author;
+}
+
+- (NSString *)requestedCoverURL {
+    return self.request.item.coverURL;
+}
+
+- (float)requestProgress {
+    YTMUAutoDownloadItem *item = self.currentItem;
+    if (!item.request || item.request != self.request || self.executionId == 0 || item.duration <= 0) return 0;
+
+    Statistics *statistics = [MobileFFmpegConfig getLastReceivedStatistics];
+    if ([statistics getExecutionId] != self.executionId) return 0;
+    return MAX(0, MIN(1, [statistics getTime] / 1000.0 / item.duration));
+}
 
 - (void)requestVideoID:(NSString *)videoID completion:(void (^)(BOOL))completion {
     [self cancelRequest];
@@ -103,12 +181,16 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     request.completion = completion;
     self.request = request;
 
+    // Opening the song that is already open doesn't have to change anything in the player
+    if ([self.playerVC.contentVideoID isEqualToString:videoID]) [self playerDidUpdate:self.playerVC];
+
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kOpenTimeout), dispatch_get_main_queue(), ^{
         if (!request.isMatched) [self finishRequest:request success:NO];
     });
 }
 
 - (void)cancelRequest {
+    self.request.item = nil;
     self.request = nil;
     self.currentItem.request = nil;
     for (YTMUAutoDownloadItem *item in self.queue) item.request = nil;
@@ -118,6 +200,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 - (void)finishRequest:(YTMUDownloadRequest *)request success:(BOOL)success {
     if (!request || self.request != request) return;
     self.request = nil;
+    request.item = nil;
     request.completion(success);
 }
 
@@ -128,6 +211,14 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     if (videoID.length == 0) return;
 
     self.playingVideoID = videoID;
+    self.playerVC = playerVC;
+
+    // Only called while playing. A song has to play until its player response is there.
+    if (self.isMuting && (!self.request || self.request.isCollected)) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.isMuting && (!self.request || self.request.isCollected)) [playerVC pause];
+        });
+    }
 
     // The app may open the audio version of a music video, which has another id.
     // So any song counts, except the one that was playing before.
@@ -169,7 +260,11 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
         BOOL isReady = !isStale && details.title.length > 0 && playerData.streamingData.hlsManifestURL.length > 0;
 
         if (isReady) {
-            [self enqueueVideoID:videoID playerData:playerData request:request];
+            if (request && self.request == request) {
+                request.isCollected = YES;
+                if (self.isMuting) [player pause];
+            }
+            [self enqueueVideoID:videoID playerData:playerData duration:player.currentVideoTotalMediaTime request:request];
         } else if (attempt < kMaxAttempts) {
             [self collectVideoID:videoID fromPlayer:player request:request attempt:attempt + 1];
         } else {
@@ -178,7 +273,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     });
 }
 
-- (void)enqueueVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData request:(YTMUDownloadRequest *)request {
+- (void)enqueueVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData duration:(CGFloat)duration request:(YTMUDownloadRequest *)request {
     YTIVideoDetails *details = playerData.videoDetails;
 
     // A live stream never ends, so it would block the queue
@@ -195,9 +290,12 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     item.videoID = videoID;
     item.request = self.request == request ? request : nil;
     item.title = title;
+    item.author = author;
+    item.duration = duration;
     item.mediaName = [NSString stringWithFormat:@"%@ - %@", author, title];
     item.manifestURL = playerData.streamingData.hlsManifestURL;
     item.coverURL = [(YTIThumbnailDetails_Thumbnail *)details.thumbnail.thumbnailsArray.lastObject URL];
+    item.request.item = item;
 
     if ([self isDownloaded:item]) {
         [self rememberItem:item];
@@ -253,6 +351,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
             [[NSFileManager defaultManager] createDirectoryAtURL:[self downloadsURL] withIntermediateDirectories:YES attributes:nil error:nil];
             NSArray *arguments = @[@"-y", @"-i", audioURL, @"-c", @"copy", [self temporaryURLForItem:item].path];
+            if (item.request) [MobileFFmpegConfig resetStatistics]; // They keep the time of the last song otherwise
             long executionId = [MobileFFmpeg executeWithArgumentsAsync:arguments withCallback:self];
             self.executionId = executionId;
 
@@ -295,7 +394,8 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
         [self downloadCoverForItem:item];
     }
 
-    if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
+    // Requested songs are shown on the progress page
+    if (!item.request && [UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
         NSString *status = success ? LOC(@"AUTO_DOWNLOAD_DONE") : LOC(@"AUTO_DOWNLOAD_FAILED");
         [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:[NSString stringWithFormat:@"%@: %@", status, item.title]];
     }

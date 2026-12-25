@@ -17,6 +17,19 @@
 - (void)requestVideoID:(NSString *)videoID completion:(void (^)(BOOL success))completion;
 - (void)cancelRequest;
 
+// About the requested song, nil or 0 until it is known
+@property (nonatomic, readonly) NSString *requestedTitle;
+@property (nonatomic, readonly) NSString *requestedAuthor;
+@property (nonatomic, readonly) NSString *requestedCoverURL;
+@property (nonatomic, readonly) float requestProgress;
+@property (nonatomic, readonly) BOOL isWaitingForNetwork;
+
+// While silent, songs are opened muted and get paused once they can be downloaded.
+@property (nonatomic) BOOL isSilent;
+// For the app's media players, before they start and when they are told to (un)mute
+- (void)playerWillPlay:(id)mediaPlayer;
+- (BOOL)mutedStateForState:(BOOL)muted;
+
 - (BOOL)isVideoDownloaded:(NSString *)videoID;
 - (void)settingsDidChange;
 @end
