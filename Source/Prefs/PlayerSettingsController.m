@@ -1,4 +1,5 @@
 #import "PlayerSettingsController.h"
+#import "../YTMUAutoDownloader.h"
 
 @implementation PlayerSettingsController
 
@@ -31,7 +32,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return 8;
+        return 9;
     } if (section == 2) {
         return 3;
     } if (section == 3) {
@@ -65,6 +66,7 @@
             @{@"title": LOC(@"DOWNLOAD_AUDIO"), @"desc": LOC(@"DOWNLOAD_AUDIO_DESC"), @"key": @"downloadAudio"},
             @{@"title": LOC(@"DOWNLOAD_COVER"), @"desc": LOC(@"DOWNLOAD_COVER_DESC"), @"key": @"downloadCoverImage"},
             @{@"title": LOC(@"AUTO_DOWNLOAD"), @"desc": LOC(@"AUTO_DOWNLOAD_DESC"), @"key": @"autoDownload"},
+            @{@"title": LOC(@"CELLULAR_DOWNLOAD"), @"desc": LOC(@"CELLULAR_DOWNLOAD_DESC"), @"key": @"cellularDownload"},
             @{@"title": LOC(@"PLAYBACK_RATE_BUTTON"), @"desc": LOC(@"PLAYBACK_RATE_BUTTON_DESC"), @"key": @"playbackRateButton"},
             @{@"title": LOC(@"SELECTABLE_LYRICS"), @"desc": LOC(@"SELECTABLE_LYRICS_DESC"), @"key": @"selectableLyrics"},
             @{@"title": LOC(@"VOLBAR"), @"desc": LOC(@"VOLBAR_DESC"), @"key": @"volBar"},
@@ -209,6 +211,7 @@
         @{@"key": @"downloadAudio"},
         @{@"key": @"downloadCoverImage"},
         @{@"key": @"autoDownload"},
+        @{@"key": @"cellularDownload"},
         @{@"key": @"playbackRateButton"},
         @{@"key": @"selectableLyrics"},
         @{@"key": @"volBar"},
@@ -222,6 +225,7 @@
 
     [YTMUltimateDict setObject:@([sender isOn]) forKey:data[@"key"]];
     [defaults setObject:YTMUltimateDict forKey:@"YTMUltimate"];
+    [[YTMUAutoDownloader sharedInstance] settingsDidChange];
 }
 
 - (void)toggleSBSwitch:(UISwitch *)sender {

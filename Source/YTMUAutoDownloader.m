@@ -1,12 +1,27 @@
 #import "YTMUAutoDownloader.h"
+#import <Network/Network.h>
 #import "FFMpegDownloader.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/YTIThumbnailDetails_Thumbnail.h"
 
 static const NSInteger kMaxAttempts = 15;
+static const int64_t kOpenTimeout = 20 * NSEC_PER_SEC;
 static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 
+static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
+
+@interface YTMUDownloadRequest : NSObject
+@property (nonatomic, copy) NSString *videoID;
+@property (nonatomic, copy) NSString *previousVideoID;
+@property (nonatomic) BOOL isMatched;
+@property (nonatomic, copy) void (^completion)(BOOL success);
+@end
+
+@implementation YTMUDownloadRequest
+@end
+
 @interface YTMUAutoDownloadItem : NSObject
+@property (nonatomic, strong) YTMUDownloadRequest *request;
 @property (nonatomic, copy) NSString *videoID;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *mediaName;
@@ -18,7 +33,13 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 @end
 
 @interface YTMUAutoDownloader () <ExecuteDelegate>
+@property (nonatomic, strong) nw_path_monitor_t pathMonitor;
+@property (nonatomic) BOOL isOnline;
+@property (nonatomic) BOOL isOnCellular;
+@property (nonatomic) long executionId;
+@property (nonatomic, copy) NSString *playingVideoID;
 @property (nonatomic, copy) NSString *lastVideoID;
+@property (nonatomic, strong) YTMUDownloadRequest *request;
 @property (nonatomic, strong) NSMutableArray<YTMUAutoDownloadItem *> *queue;
 @property (nonatomic, strong) YTMUAutoDownloadItem *currentItem;
 @end
@@ -31,6 +52,7 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
     dispatch_once(&onceToken, ^{
         instance = [[self alloc] init];
         instance.queue = [NSMutableArray array];
+        [instance startMonitoringNetwork];
     });
     return instance;
 }
@@ -40,25 +62,104 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
     return [settings[@"YTMUltimateIsEnabled"] boolValue] && [settings[@"autoDownload"] boolValue];
 }
 
+#pragma mark - Network
+
+- (void)startMonitoringNetwork {
+    self.pathMonitor = nw_path_monitor_create();
+    nw_path_monitor_set_queue(self.pathMonitor, dispatch_get_main_queue());
+    nw_path_monitor_set_update_handler(self.pathMonitor, ^(nw_path_t path) {
+        nw_path_status_t status = nw_path_get_status(path);
+        self.isOnline = status == nw_path_status_satisfied || status == nw_path_status_satisfiable;
+        self.isOnCellular = nw_path_uses_interface_type(path, nw_interface_type_cellular);
+        [self settingsDidChange];
+    });
+    nw_path_monitor_start(self.pathMonitor);
+}
+
+- (BOOL)isBlockedByCellular {
+    NSDictionary *settings = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
+    return self.isOnCellular && ![settings[@"cellularDownload"] boolValue];
+}
+
+- (BOOL)canDownload {
+    return self.isOnline && !self.isBlockedByCellular;
+}
+
+- (void)settingsDidChange {
+    if (self.currentItem && self.executionId != 0 && ![self canDownload]) {
+        [MobileFFmpeg cancel:self.executionId]; // Goes back to the queue, see finishItem
+    }
+    [self startNext];
+}
+
+#pragma mark - Requests
+
+- (void)requestVideoID:(NSString *)videoID completion:(void (^)(BOOL))completion {
+    [self cancelRequest];
+
+    YTMUDownloadRequest *request = [[YTMUDownloadRequest alloc] init];
+    request.videoID = videoID;
+    request.previousVideoID = self.playingVideoID;
+    request.completion = completion;
+    self.request = request;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kOpenTimeout), dispatch_get_main_queue(), ^{
+        if (!request.isMatched) [self finishRequest:request success:NO];
+    });
+}
+
+- (void)cancelRequest {
+    self.request = nil;
+    self.currentItem.request = nil;
+    for (YTMUAutoDownloadItem *item in self.queue) item.request = nil;
+    [self startNext];
+}
+
+- (void)finishRequest:(YTMUDownloadRequest *)request success:(BOOL)success {
+    if (!request || self.request != request) return;
+    self.request = nil;
+    request.completion(success);
+}
+
 #pragma mark - Collecting songs
 
 - (void)playerDidUpdate:(YTPlayerViewController *)playerVC {
-    if (![self isEnabled]) return;
-
     NSString *videoID = playerVC.contentVideoID;
-    if (videoID.length == 0 || [videoID isEqualToString:self.lastVideoID]) return;
+    if (videoID.length == 0) return;
+
+    self.playingVideoID = videoID;
+
+    // The app may open the audio version of a music video, which has another id.
+    // So any song counts, except the one that was playing before.
+    YTMUDownloadRequest *request = self.request;
+    if (request.isMatched || (![videoID isEqualToString:request.videoID] && [videoID isEqualToString:request.previousVideoID])) request = nil;
+
+    if (request) {
+        request.isMatched = YES;
+    } else if ([videoID isEqualToString:self.lastVideoID] || ![self isEnabled]) {
+        return;
+    }
 
     self.lastVideoID = videoID;
-    [self collectVideoID:videoID fromPlayer:playerVC attempt:1];
+    [self collectVideoID:videoID fromPlayer:playerVC request:request attempt:1];
 }
 
 // The player response can arrive later than the song change, so keep checking for a while.
-- (void)collectVideoID:(NSString *)videoID fromPlayer:(YTPlayerViewController *)playerVC attempt:(NSInteger)attempt {
+- (void)collectVideoID:(NSString *)videoID fromPlayer:(YTPlayerViewController *)playerVC request:(YTMUDownloadRequest *)request attempt:(NSInteger)attempt {
     __weak YTPlayerViewController *weakPlayerVC = playerVC;
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         YTPlayerViewController *player = weakPlayerVC;
-        if (!player || ![player.contentVideoID isEqualToString:videoID]) return;
+        NSString *currentVideoID = player.contentVideoID;
+        if (![currentVideoID isEqualToString:videoID]) {
+            // A requested song can still switch from the video to the audio version after it was opened
+            if (request && self.request == request && currentVideoID.length > 0 && attempt < kMaxAttempts) {
+                [self collectVideoID:currentVideoID fromPlayer:player request:request attempt:attempt + 1];
+            } else {
+                [self finishRequest:request success:NO];
+            }
+            return;
+        }
 
         YTIPlayerResponse *playerData = YTMUPlayerResponse(player).playerData;
         YTIVideoDetails *details = playerData.videoDetails;
@@ -68,18 +169,23 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
         BOOL isReady = !isStale && details.title.length > 0 && playerData.streamingData.hlsManifestURL.length > 0;
 
         if (isReady) {
-            [self enqueueVideoID:videoID playerData:playerData];
+            [self enqueueVideoID:videoID playerData:playerData request:request];
         } else if (attempt < kMaxAttempts) {
-            [self collectVideoID:videoID fromPlayer:player attempt:attempt + 1];
+            [self collectVideoID:videoID fromPlayer:player request:request attempt:attempt + 1];
+        } else {
+            [self finishRequest:request success:NO];
         }
     });
 }
 
-- (void)enqueueVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData {
+- (void)enqueueVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData request:(YTMUDownloadRequest *)request {
     YTIVideoDetails *details = playerData.videoDetails;
 
     // A live stream never ends, so it would block the queue
-    if ([details respondsToSelector:@selector(isLive)] && details.isLive) return;
+    if ([details respondsToSelector:@selector(isLive)] && details.isLive) {
+        [self finishRequest:request success:NO];
+        return;
+    }
 
     // Same naming as manual downloads, so a song saved either way is recognized
     NSString *title = [details.title stringByReplacingOccurrencesOfString:@"/" withString:@""];
@@ -87,14 +193,24 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 
     YTMUAutoDownloadItem *item = [[YTMUAutoDownloadItem alloc] init];
     item.videoID = videoID;
+    item.request = self.request == request ? request : nil;
     item.title = title;
     item.mediaName = [NSString stringWithFormat:@"%@ - %@", author, title];
     item.manifestURL = playerData.streamingData.hlsManifestURL;
     item.coverURL = [(YTIThumbnailDetails_Thumbnail *)details.thumbnail.thumbnailsArray.lastObject URL];
 
-    if ([self isDownloaded:item] || [self.currentItem.videoID isEqualToString:videoID]) return;
-    for (YTMUAutoDownloadItem *queued in self.queue) {
-        if ([queued.videoID isEqualToString:videoID]) return;
+    if ([self isDownloaded:item]) {
+        [self rememberItem:item];
+        [self finishRequest:request success:YES];
+        return;
+    }
+
+    NSArray *unfinishedItems = self.currentItem ? [self.queue arrayByAddingObject:self.currentItem] : self.queue;
+    for (YTMUAutoDownloadItem *unfinished in unfinishedItems) {
+        if ([unfinished.videoID isEqualToString:videoID]) {
+            if (item.request) unfinished.request = item.request;
+            return;
+        }
     }
 
     [self.queue addObject:item];
@@ -107,15 +223,19 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
     if (self.currentItem) return;
 
     if (![self isEnabled]) {
-        [self.queue removeAllObjects];
-        return;
+        [self.queue filterUsingPredicate:[NSPredicate predicateWithFormat:@"request != nil"]];
     }
+
+    // Continues from settingsDidChange once the network allows it
+    if (![self canDownload]) return;
 
     YTMUAutoDownloadItem *item = self.queue.firstObject;
     if (!item) return;
 
     [self.queue removeObjectAtIndex:0];
     if ([self isDownloaded:item]) {
+        [self rememberItem:item];
+        [self finishRequest:item.request success:YES];
         [self startNext];
         return;
     }
@@ -134,6 +254,7 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
             [[NSFileManager defaultManager] createDirectoryAtURL:[self downloadsURL] withIntermediateDirectories:YES attributes:nil error:nil];
             NSArray *arguments = @[@"-y", @"-i", audioURL, @"-c", @"copy", [self temporaryURLForItem:item].path];
             long executionId = [MobileFFmpeg executeWithArgumentsAsync:arguments withCallback:self];
+            self.executionId = executionId;
 
             // Never let one stuck download hold up the rest
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kDownloadTimeout), dispatch_get_main_queue(), ^{
@@ -146,6 +267,7 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 - (void)executeCallback:(long)executionId :(int)returnCode {
     dispatch_async(dispatch_get_main_queue(), ^{
         YTMUAutoDownloadItem *item = self.currentItem;
+        self.executionId = 0;
         if (!item) return;
 
         BOOL success = returnCode == RETURN_CODE_SUCCESS;
@@ -160,7 +282,15 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 - (void)finishItem:(YTMUAutoDownloadItem *)item success:(BOOL)success {
     [[NSFileManager defaultManager] removeItemAtURL:[self temporaryURLForItem:item] error:nil];
 
+    // Not the song's fault, try again when the network is back
+    if (!success && ![self canDownload]) {
+        self.currentItem = nil;
+        [self.queue insertObject:item atIndex:0];
+        return;
+    }
+
     if (success) {
+        [self rememberItem:item];
         [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadDataNotification" object:nil];
         [self downloadCoverForItem:item];
     }
@@ -171,6 +301,7 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
     }
 
     self.currentItem = nil;
+    [self finishRequest:item.request success:success];
     [self startNext];
 }
 
@@ -201,6 +332,21 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 
 - (NSURL *)temporaryURLForItem:(YTMUAutoDownloadItem *)item {
     return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"ytmu_auto_%@.m4a", item.videoID]]];
+}
+
+// Lets a playlist skip songs that were saved before without opening them
+- (void)rememberItem:(YTMUAutoDownloadItem *)item {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *names = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:kSavedNamesKey]];
+    names[item.videoID] = item.mediaName;
+    if (item.request) names[item.request.videoID] = item.mediaName;
+    [defaults setObject:names forKey:kSavedNamesKey];
+}
+
+- (BOOL)isVideoDownloaded:(NSString *)videoID {
+    YTMUAutoDownloadItem *item = [[YTMUAutoDownloadItem alloc] init];
+    item.mediaName = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSavedNamesKey][videoID];
+    return item.mediaName && [self isDownloaded:item];
 }
 
 - (BOOL)isDownloaded:(YTMUAutoDownloadItem *)item {

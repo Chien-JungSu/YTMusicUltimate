@@ -1,4 +1,5 @@
 #import "YTMDownloads.h"
+#import "../YTMUPlaylistDownloader.h"
 
 @implementation YTMDownloads
 
@@ -114,7 +115,7 @@
     }
 
     if (section == 1) {
-        return 2;
+        return 3;
     }
 
     return 0;
@@ -150,7 +151,10 @@
 
     else if (indexPath.section == 1) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"cell0"];
+        YTMUPlaylistDownloader *playlist = [YTMUPlaylistDownloader sharedInstance];
+        NSString *playlistTitle = playlist.isRunning ? [NSString stringWithFormat:LOC(@"PLAYLIST_STOP"), (long)playlist.finishedCount, (long)playlist.totalCount] : LOC(@"DOWNLOAD_PLAYLIST");
         NSArray *settingsData = @[
+            @{@"title": playlistTitle, @"icon": playlist.isRunning ? @"stop.circle" : @"square.and.arrow.down.on.square"},
             @{@"title": LOC(@"SHARE_ALL"), @"icon": @"square.and.arrow.up.on.square"},
             @{@"title": LOC(@"REMOVE_ALL"), @"icon": @"trash"},
         ];
@@ -161,7 +165,7 @@
         cell.textLabel.textColor = [UIColor whiteColor];
         cell.textLabel.adjustsFontSizeToFitWidth = YES;
         cell.imageView.image = [UIImage systemImageNamed:data[@"icon"]];
-        cell.imageView.tintColor = indexPath.row == 1 ? [UIColor redColor] : [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0];
+        cell.imageView.tintColor = indexPath.row == 2 ? [UIColor redColor] : [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0];
         cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.25];
     }
 
@@ -336,15 +340,51 @@
 
     if (indexPath.section == 1) {
         if (indexPath.row == 0) {
-            [self shareAll:indexPath];
+            [self downloadPlaylist];
         }
 
         if (indexPath.row == 1) {
+            [self shareAll:indexPath];
+        }
+
+        if (indexPath.row == 2) {
             [self removeAll];
         }
     }
 
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+}
+
+- (void)downloadPlaylist {
+    if ([YTMUPlaylistDownloader sharedInstance].isRunning) {
+        [[YTMUPlaylistDownloader sharedInstance] stop];
+        return;
+    }
+
+    UITextField *textField = [[UITextField alloc] init];
+    textField.placeholder = @"https://music.youtube.com/playlist?list=...";
+    textField.borderStyle = UITextBorderStyleRoundedRect;
+    textField.keyboardType = UIKeyboardTypeURL;
+    textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    textField.autocorrectionType = UITextAutocorrectionTypeNo;
+    textField.clearButtonMode = UITextFieldViewModeAlways;
+    textField.font = [UIFont systemFontOfSize:14.0];
+
+    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+        NSString *link = textField.text;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[YTMUPlaylistDownloader sharedInstance] startWithLink:link];
+        });
+    }
+    actionTitle:LOC(@"PLAYLIST_LOAD")];
+    alertView.title = LOC(@"PLAYLIST_PASTE_LINK");
+
+    UIView *customView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, alertView.frameForDialog.size.width - 50, 40)];
+    textField.frame = customView.bounds;
+    [customView addSubview:textField];
+
+    alertView.customContentView = customView;
+    [alertView show];
 }
 
 - (void)shareAll:(NSIndexPath *)indexPath {
