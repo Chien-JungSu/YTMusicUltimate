@@ -1,4 +1,5 @@
 #import "YTMUAutoDownloader.h"
+#import "YTMUOfflinePlayer.h"
 
 %hook YTPlayerViewController
 - (void)playbackController:(id)arg1 didActivateVideo:(id)arg2 withPlaybackData:(id)arg3 {
@@ -27,6 +28,7 @@
 
 %hook MLHAMQueuePlayer
 - (void)play {
+    [YTMUOfflinePlayer appWillPlay];
     [[YTMUAutoDownloader sharedInstance] playerWillPlay:self];
     %orig;
 }
@@ -38,6 +40,7 @@
 
 %hook MLAVPlayer
 - (void)play {
+    [YTMUOfflinePlayer appWillPlay];
     [[YTMUAutoDownloader sharedInstance] playerWillPlay:self];
     %orig;
 }

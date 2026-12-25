@@ -145,6 +145,10 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     [(id<YTMUMediaPlayer>)mediaPlayer setMuted:YES];
 }
 
+- (void)pauseApp {
+    [self.playerVC pause];
+}
+
 - (BOOL)mutedStateForState:(BOOL)muted {
     return self.isMuting ? YES : muted;
 }

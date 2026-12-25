@@ -2,6 +2,7 @@
 #import "YTMUAutoDownloader.h"
 #import "YTMUPlaylistProgressPage.h"
 #import "YTMUKeepAlive.h"
+#import "YTMUOfflinePlayer.h"
 #import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/Localization.h"
@@ -232,6 +233,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     self.failedCount = 0;
     self.failuresInARow = 0;
     self.backgroundFailuresInARow = 0;
+    [[YTMUOfflinePlayer sharedInstance] deactivate];
     [YTMUKeepAlive start];
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     [YTMUAutoDownloader sharedInstance].isSilent = YES;

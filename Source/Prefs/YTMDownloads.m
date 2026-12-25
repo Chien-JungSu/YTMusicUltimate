@@ -1,5 +1,15 @@
 #import "YTMDownloads.h"
 #import "../YTMUPlaylistDownloader.h"
+#import "../YTMUOfflinePlayerPage.h"
+
+static const CGFloat kMiniPlayerHeight = 64;
+static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
+
+@interface YTMDownloads ()
+@property (nonatomic, strong) YTMUOfflineMiniPlayer *miniPlayer;
+@property (nonatomic, strong) NSLayoutConstraint *miniPlayerBottom;
+@property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
+@end
 
 @implementation YTMDownloads
 
@@ -20,9 +30,23 @@
         [self.tableView.heightAnchor constraintEqualToAnchor:self.view.heightAnchor]
     ]];
 
+    self.covers = [[NSCache alloc] init];
     [self maybeShowEmptyState];
     [self refreshAudioFiles];
 
+    self.miniPlayer = [[YTMUOfflineMiniPlayer alloc] init];
+    self.miniPlayer.viewController = self;
+    self.miniPlayer.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.miniPlayer];
+    self.miniPlayerBottom = [self.miniPlayer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.miniPlayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.miniPlayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.miniPlayer.heightAnchor constraintEqualToConstant:kMiniPlayerHeight],
+        self.miniPlayerBottom
+    ]];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadData) name:@"ReloadDataNotification" object:nil];
 }
 
@@ -58,6 +82,51 @@
     }
 }
 
+#pragma mark - Mini player
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self updateMiniPlayerPosition];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self updateMiniPlayerPosition];
+}
+
+- (void)playerDidChange {
+    [self updateMiniPlayerPosition];
+    [self.tableView reloadData]; // Marks the current song
+}
+
+// The app's own bars cover the bottom of this page
+- (CGFloat)topOfBarsInView:(UIView *)view {
+    CGFloat top = CGRectGetMaxY(self.view.bounds);
+    if (view == self.view || view.hidden || view.alpha < 0.01) return top;
+
+    if ([view isKindOfClass:NSClassFromString(@"YTPivotBarView")] || [view isKindOfClass:NSClassFromString(@"YTMMiniPlayerView")]) {
+        CGRect frame = [view convertRect:view.bounds toView:self.view];
+        BOOL isAtBottom = CGRectGetMinY(frame) > CGRectGetMidY(self.view.bounds) && CGRectGetMinY(frame) < top;
+        return isAtBottom && CGRectGetHeight(frame) > 0 ? CGRectGetMinY(frame) : top;
+    }
+    for (UIView *subview in view.subviews) top = MIN(top, [self topOfBarsInView:subview]);
+    return top;
+}
+
+- (void)updateMiniPlayerPosition {
+    if (!self.view.window) return;
+
+    CGFloat bottom = [self topOfBarsInView:self.view.window] - CGRectGetMaxY(self.view.bounds);
+    if (fabs(self.miniPlayerBottom.constant - bottom) > 0.5) self.miniPlayerBottom.constant = bottom;
+
+    UIEdgeInsets insets = self.tableView.contentInset;
+    CGFloat inset = self.miniPlayer.hidden ? 0 : kMiniPlayerHeight;
+    if (insets.bottom != inset) {
+        insets.bottom = inset;
+        self.tableView.contentInset = insets;
+    }
+}
+
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
@@ -68,22 +137,7 @@
 }
 
 - (void)refreshAudioFiles {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    NSURL *downloadsURL = [documentsURL URLByAppendingPathComponent:@"YTMusicUltimate"];
-
-    NSError *error;
-    NSArray *allFiles = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:downloadsURL.path error:&error];
-
-    if (error) {
-        NSLog(@"Error reading contents of directory: %@", error.localizedDescription);
-        return;
-    }
-
-    NSPredicate *m4aPredicate = [NSPredicate predicateWithFormat:@"SELF ENDSWITH[c] '.m4a'"];
-    NSPredicate *mp3Predicate = [NSPredicate predicateWithFormat:@"SELF ENDSWITH[c] '.mp3'"];
-    NSPredicate *predicate = [NSCompoundPredicate orPredicateWithSubpredicates:@[m4aPredicate, mp3Predicate]];
-
-    self.audioFiles = [NSMutableArray arrayWithArray:[allFiles filteredArrayUsingPredicate:predicate]];
+    self.audioFiles = [[YTMUOfflinePlayer savedSongs] mutableCopy];
 
     self.imageView.tintColor = self.audioFiles.count == 0 ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
     self.label.textColor = self.audioFiles.count == 0 ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : [UIColor clearColor];
@@ -96,6 +150,84 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return section == 1 ? @"\n\n\n" : nil; //Temporary, see YTMTab.x
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return section == 0 && self.audioFiles.count > 0 ? kNavigationBarSpace + 56 : UITableViewAutomaticDimension;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    if (section != 0 || self.audioFiles.count == 0) return nil;
+
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self buttonWithTitle:LOC(@"PLAY") icon:@"play.fill" action:@selector(playAll)],
+        [self buttonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" action:@selector(shuffleAll)],
+        [self buttonWithTitle:LOC(@"SORT") icon:@"arrow.up.arrow.down" action:@selector(chooseSort:)]
+    ]];
+    buttons.distribution = UIStackViewDistributionFillEqually;
+    buttons.spacing = 8;
+    buttons.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIView *header = [[UIView alloc] init];
+    [header addSubview:buttons];
+    [NSLayoutConstraint activateConstraints:@[
+        [buttons.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [buttons.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [buttons.topAnchor constraintEqualToAnchor:header.topAnchor constant:kNavigationBarSpace],
+        [buttons.heightAnchor constraintEqualToConstant:40]
+    ]];
+    return header;
+}
+
+- (UIButton *)buttonWithTitle:(NSString *)title icon:(NSString *)icon action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
+    [button setPreferredSymbolConfiguration:configuration forImageInState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
+    [button setTitle:[@" " stringByAppendingString:title] forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.tintColor = [UIColor whiteColor];
+    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    button.layer.cornerRadius = 20;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)playAll {
+    [YTMUOfflinePlayer sharedInstance].isShuffled = NO;
+    [self playIndex:0];
+}
+
+- (void)shuffleAll {
+    if (self.audioFiles.count == 0) return;
+    [YTMUOfflinePlayer sharedInstance].isShuffled = YES;
+    [self playIndex:arc4random_uniform((uint32_t)self.audioFiles.count)];
+}
+
+- (void)playIndex:(NSUInteger)index {
+    if (index >= self.audioFiles.count) return;
+    [[YTMUOfflinePlayer sharedInstance] playSongs:[self.audioFiles copy] startingAt:index];
+    [YTMUOfflinePlayerPage presentFrom:self];
+}
+
+- (void)chooseSort:(UIButton *)sender {
+    YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
+    NSArray *titles = @[LOC(@"SORT_NEWEST"), LOC(@"SORT_OLDEST"), LOC(@"SORT_TITLE"), LOC(@"SORT_ARTIST")]; // Same order as YTMUOfflineSort
+
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:LOC(@"SORT") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        NSString *title = player.sort == (YTMUOfflineSort)i ? [@"✓ " stringByAppendingString:titles[i]] : titles[i];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            player.sort = i;
+            [self reloadData];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = sender;
+    sheet.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -125,16 +257,27 @@
     }
 
     if (indexPath.section == 0 && indexPath.row < self.audioFiles.count) {
-        cell.textLabel.text = [self.audioFiles[indexPath.row] stringByDeletingPathExtension];
-        cell.textLabel.numberOfLines = 0;
+        YTMUOfflineSong *song = self.audioFiles[indexPath.row];
+        YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
+        BOOL isCurrent = player.isActive && [player.currentSong.fileName isEqualToString:song.fileName];
+
+        cell.textLabel.text = song.title;
+        cell.textLabel.numberOfLines = 2;
         cell.textLabel.textColor = [UIColor whiteColor];
-        cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.25];
+        cell.detailTextLabel.text = song.artist;
+        cell.detailTextLabel.textColor = [UIColor lightGrayColor];
+        cell.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:isCurrent ? 0.5 : 0.25];
 
-        NSString *imageName = [NSString stringWithFormat:@"%@.png", [self.audioFiles[indexPath.row] stringByDeletingPathExtension]];
-        NSString *documentsDirectory = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+        UIImageView *playingView = isCurrent ? [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:player.isPlaying ? @"speaker.2.fill" : @"speaker.fill"]] : nil;
+        playingView.tintColor = [UIColor whiteColor];
+        cell.accessoryView = playingView;
 
-        UIImage *image = [UIImage imageWithContentsOfFile:[[documentsDirectory stringByAppendingPathComponent:@"YTMusicUltimate"] stringByAppendingPathComponent:imageName]];
-        cell.imageView.image = [self roundedImage:image];
+        UIImage *cover = [self.covers objectForKey:song.fileName];
+        if (!cover) {
+            cover = [self roundedImage:[song loadCover]];
+            if (cover) [self.covers setObject:cover forKey:song.fileName];
+        }
+        cell.imageView.image = cover;
     }
 
     else if (indexPath.section == 1) {
@@ -207,16 +350,16 @@
 }
 
 - (void)showActivityViewControllerForIndexPath:(NSIndexPath *)indexPath {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    NSURL *audioURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@", self.audioFiles[indexPath.row]]];
+    NSURL *audioURL = self.audioFiles[indexPath.row].audioURL;
 
     [self activityControllerWithObjects:@[audioURL] sender:[self.tableView cellForRowAtIndexPath:indexPath]];
 }
 
 - (void)renameFileForIndexPath:(NSIndexPath *)indexPath {
     NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    NSURL *audioURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@", self.audioFiles[indexPath.row]]];
-    NSURL *coverURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@.png", [self.audioFiles[indexPath.row] stringByDeletingPathExtension]]];
+    YTMUOfflineSong *song = self.audioFiles[indexPath.row];
+    NSURL *audioURL = song.audioURL;
+    NSURL *coverURL = song.coverURL;
 
     UITextView *textView = [[UITextView alloc] init];
     textView.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.15];
@@ -224,7 +367,7 @@
     textView.layer.borderWidth = 1.0;
     textView.layer.borderColor = [[UIColor grayColor] colorWithAlphaComponent:0.5].CGColor;
     textView.textColor = [UIColor whiteColor];
-    textView.text = [self.audioFiles[indexPath.row] stringByDeletingPathExtension];
+    textView.text = song.fileName.stringByDeletingPathExtension;
     textView.editable = YES;
     textView.scrollEnabled = YES;
     textView.textAlignment = NSTextAlignmentNatural;
@@ -243,6 +386,7 @@
 
         if (!error) {
             dispatch_async(dispatch_get_main_queue(), ^{
+                [[YTMUOfflinePlayer sharedInstance] didRenameFile:audioURL.lastPathComponent to:newAudioURL.lastPathComponent];
                 [self reloadData];
                 [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:LOC(@"DONE")];
             });
@@ -260,9 +404,9 @@
 }
 
 - (void)deleteFileForIndexPath:(NSIndexPath *)indexPath {
-    NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-    NSURL *audioURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@", self.audioFiles[indexPath.row]]];
-    NSURL *coverURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@.png", [self.audioFiles[indexPath.row] stringByDeletingPathExtension]]];
+    YTMUOfflineSong *song = self.audioFiles[indexPath.row];
+    NSURL *audioURL = song.audioURL;
+    NSURL *coverURL = song.coverURL;
 
     YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
         BOOL audioRemoved = [[NSFileManager defaultManager] removeItemAtURL:audioURL error:nil];
@@ -270,19 +414,14 @@
 
         if (audioRemoved) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self.audioFiles removeObjectAtIndex:indexPath.row];
-                if (self.audioFiles.count > 0) {
-                    [self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
-                } else {
-                    [self.tableView reloadData]; // The buttons below change as well
-                }
-                [self maybeShowEmptyState];
+                [[YTMUOfflinePlayer sharedInstance] didRemoveFile:audioURL.lastPathComponent];
+                [self reloadData]; // The list may have changed since the row was swiped
             });
         }
     }
     actionTitle:LOC(@"DELETE")];
     alertView.title = @"YTMusicUltimate";
-    alertView.subtitle = [NSString stringWithFormat:LOC(@"DELETE_MESSAGE"), [self.audioFiles[indexPath.row] stringByDeletingPathExtension]];
+    alertView.subtitle = [NSString stringWithFormat:LOC(@"DELETE_MESSAGE"), song.fileName.stringByDeletingPathExtension];
     [alertView show];
 }
 
@@ -291,58 +430,8 @@
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    // Playing song can conflict with YTMusicPlayer
     if (indexPath.section == 0) {
-        NSURL *documentsURL = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] lastObject];
-        NSURL *audioURL = [documentsURL URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMusicUltimate/%@", self.audioFiles[indexPath.row]]];
-        NSString *imageName = [NSString stringWithFormat:@"%@.png", [self.audioFiles[indexPath.row] stringByDeletingPathExtension]];
-        NSString *documentsDirectory = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
-
-        NSString *authorTitleString = [self.audioFiles[indexPath.row] stringByDeletingPathExtension];
-        // NSArray *components = [authorTitleString componentsSeparatedByString:@" - "];
-
-        AVAudioSession *audioSession = [AVAudioSession sharedInstance];
-
-        NSError *setCategoryError = nil;
-        BOOL success = [audioSession setCategory:AVAudioSessionCategoryPlayback error:&setCategoryError];
-
-        if (!success) {
-            NSLog(@"Error setting AVAudioSession category: %@", setCategoryError.localizedDescription);
-        }
-
-        NSError *activationError = nil;
-        success = [audioSession setActive:YES error:&activationError];
-
-        if (!success) {
-            NSLog(@"Error activating AVAudioSession: %@", activationError.localizedDescription);
-        }
-
-        AVPlayerItem *playerItem = [AVPlayerItem playerItemWithURL:audioURL];
-        AVMutableMetadataItem *titleMetadataItem = [AVMutableMetadataItem metadataItem];
-        titleMetadataItem.key = AVMetadataCommonKeyTitle;
-        titleMetadataItem.keySpace = AVMetadataKeySpaceCommon;
-        titleMetadataItem.value = authorTitleString;
-
-        // AVMutableMetadataItem *authorMetadataItem = [AVMutableMetadataItem metadataItem];
-        // authorMetadataItem.key = AVMetadataCommonKeyAlbumName; // It doesn't works
-        // authorMetadataItem.keySpace = AVMetadataKeySpaceCommon;
-        // authorMetadataItem.value = components[0];
-
-        AVMutableMetadataItem *artworkMetadataItem = [AVMutableMetadataItem metadataItem];
-        artworkMetadataItem.key = AVMetadataCommonKeyArtwork;
-        artworkMetadataItem.keySpace = AVMetadataKeySpaceCommon;
-        UIImage *artworkImage = [UIImage imageWithContentsOfFile:[[documentsDirectory stringByAppendingPathComponent:@"YTMusicUltimate"] stringByAppendingPathComponent:imageName]];
-        artworkMetadataItem.value = UIImagePNGRepresentation(artworkImage);
-
-        playerItem.externalMetadata = @[titleMetadataItem, artworkMetadataItem];
-
-        AVPlayerViewController *playerViewController = [[AVPlayerViewController alloc] init];
-        AVPlayer *player = [AVPlayer playerWithPlayerItem:playerItem];
-        playerViewController.player = player;
-
-        [self presentViewController:playerViewController animated:YES completion:^{
-            [player play];
-        }];
+        [self playIndex:indexPath.row];
     }
 
     if (indexPath.section == 1) {
@@ -423,6 +512,7 @@
             self.imageView.tintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.8];
             self.label.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.8];
             dispatch_async(dispatch_get_main_queue(), ^{
+                [[YTMUOfflinePlayer sharedInstance] didRemoveFile:nil];
                 [self.tableView reloadData];
             });
         }

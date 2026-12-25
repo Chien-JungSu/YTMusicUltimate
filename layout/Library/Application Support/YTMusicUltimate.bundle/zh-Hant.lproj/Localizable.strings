@@ -32,6 +32,19 @@
 "PLAYLIST_WAITING_NETWORK" = "等待網路連線";
 "PLAYLIST_KEEP_OPEN" = "下載時不會播放歌曲。可以切換到其他 App，但請不要關閉這個 App";
 "PLAYLIST_STOP_BUTTON" = "停止";
+
+"PLAY" = "播放";
+"PAUSE" = "暫停";
+"NEXT" = "下一首";
+"PREVIOUS" = "上一首";
+"SHUFFLE" = "隨機播放";
+"REPEAT" = "重複播放";
+"UP_NEXT" = "接下來播放";
+"SORT" = "排序";
+"SORT_NEWEST" = "最新下載";
+"SORT_OLDEST" = "最早下載";
+"SORT_TITLE" = "歌名";
+"SORT_ARTIST" = "歌手";
 "PLAYLIST_NOT_FOUND" = "找不到歌曲。播放清單必須是公開或不公開（知道連結即可觀看），不支援合輯電台和「喜歡的音樂」";
 "PLAYLIST_ALREADY_SAVED" = "這個播放清單的歌曲都已經下載了";
 "PLAYLIST_FINISHED" = "下載完成。成功 %ld 首，未下載 %ld 首";

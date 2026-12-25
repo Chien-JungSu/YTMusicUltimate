@@ -29,6 +29,7 @@
 // For the app's media players, before they start and when they are told to (un)mute
 - (void)playerWillPlay:(id)mediaPlayer;
 - (BOOL)mutedStateForState:(BOOL)muted;
+- (void)pauseApp;
 
 - (BOOL)isVideoDownloaded:(NSString *)videoID;
 - (void)settingsDidChange;

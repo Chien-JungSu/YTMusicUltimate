@@ -32,6 +32,19 @@
 "PLAYLIST_WAITING_NETWORK" = "Waiting for the network";
 "PLAYLIST_KEEP_OPEN" = "Nothing is played while downloading. You can use other apps meanwhile, but don't close this one";
 "PLAYLIST_STOP_BUTTON" = "Stop";
+
+"PLAY" = "Play";
+"PAUSE" = "Pause";
+"NEXT" = "Next";
+"PREVIOUS" = "Previous";
+"SHUFFLE" = "Shuffle";
+"REPEAT" = "Repeat";
+"UP_NEXT" = "Up next";
+"SORT" = "Sort";
+"SORT_NEWEST" = "Newest first";
+"SORT_OLDEST" = "Oldest first";
+"SORT_TITLE" = "Title";
+"SORT_ARTIST" = "Artist";
 "PLAYLIST_NOT_FOUND" = "No songs found. The playlist must be public or unlisted, mixes and liked songs are not supported";
 "PLAYLIST_ALREADY_SAVED" = "All songs of this playlist are already saved";
 "PLAYLIST_FINISHED" = "Finished. Saved: %ld, not saved: %ld";
