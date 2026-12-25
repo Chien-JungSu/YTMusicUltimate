@@ -98,7 +98,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     [YTMUAutoDownloader sharedInstance];
 
     self.isLoading = YES;
-    [[NSClassFromString(@"YTMToastController") alloc] showMessage:LOC(@"PLAYLIST_LOADING")];
+    [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:LOC(@"PLAYLIST_LOADING")];
 
     if (![browseID hasPrefix:@"MPRE"]) {
         [self loadPage:@{@"browseId": browseID} number:1 videoIDs:[NSMutableOrderedSet orderedSet]];

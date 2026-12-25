@@ -238,7 +238,7 @@
         if (!error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self reloadData];
-                [[NSClassFromString(@"YTMToastController") alloc] showMessage:LOC(@"DONE")];
+                [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:LOC(@"DONE")];
             });
         }
     }

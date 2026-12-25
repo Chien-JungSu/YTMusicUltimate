@@ -297,7 +297,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
     if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
         NSString *status = success ? LOC(@"AUTO_DOWNLOAD_DONE") : LOC(@"AUTO_DOWNLOAD_FAILED");
-        [[NSClassFromString(@"YTMToastController") alloc] showMessage:[NSString stringWithFormat:@"%@: %@", status, item.title]];
+        [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:[NSString stringWithFormat:@"%@: %@", status, item.title]];
     }
 
     self.currentItem = nil;

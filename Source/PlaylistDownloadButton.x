@@ -23,6 +23,15 @@ static NSString *playlistBrowseID(UIViewController *browseVC) {
     return nil;
 }
 
+static NSString *browseIDForResponder(UIResponder *responder) {
+    for (; responder; responder = responder.nextResponder) {
+        if (![responder isKindOfClass:%c(YTMBrowseViewController)]) continue;
+        NSString *browseID = playlistBrowseID((UIViewController *)responder);
+        if (browseID) return browseID;
+    }
+    return nil;
+}
+
 static BOOL mentionsDownload(NSString *text) {
     if (![text isKindOfClass:[NSString class]]) return NO;
     for (NSString *word in @[@"download", @"offline", @"下載", @"下载"]) {
@@ -43,10 +52,7 @@ static BOOL isDownloadView(UIView *view, NSInteger depth) {
 BOOL YTMUHandlePlaylistDownloadTap(UIView *view, NSString *nodeKey) {
     if (!view || !YTMU(@"YTMUltimateIsEnabled")) return NO;
 
-    NSString *browseID = nil;
-    for (UIResponder *responder = view; responder && !browseID; responder = responder.nextResponder) {
-        if ([responder isKindOfClass:%c(YTMBrowseViewController)]) browseID = playlistBrowseID((UIViewController *)responder);
-    }
+    NSString *browseID = browseIDForResponder(view);
     if (!browseID) return NO;
 
     // Anything larger is a container that merely has the button in it
@@ -57,13 +63,33 @@ BOOL YTMUHandlePlaylistDownloadTap(UIView *view, NSString *nodeKey) {
     return YES;
 }
 
-// The button is a regular control in some versions of the page
-%hook UIApplication
-- (BOOL)sendAction:(SEL)action to:(id)target from:(id)sender forEvent:(UIEvent *)event {
-    if ([sender isKindOfClass:[UIControl class]] && event.allTouches.anyObject.phase == UITouchPhaseEnded && YTMUHandlePlaylistDownloadTap(sender, nil)) {
-        return YES;
-    }
-    return %orig;
+// Every "download this playlist or album" button and menu item ends up here
+%hook YTMOfflinePlaylistActionControllerImpl
+- (void)performAction:(long long)action withPlaylistID:(NSString *)playlistID offlineabilityRenderer:(id)renderer hideViewButton:(BOOL)hideViewButton firstResponder:(id)firstResponder entry:(id)entry {
+    BOOL isAdd = action == 0; // Others remove, resync or refresh a playlist
+    if (!isAdd || playlistID.length == 0 || !YTMU(@"YTMUltimateIsEnabled")) return %orig;
+
+    NSString *browseID = [playlistID hasPrefix:@"VL"] ? playlistID : [@"VL" stringByAppendingString:playlistID];
+    [[YTMUPlaylistDownloader sharedInstance] toggleWithBrowseID:browseID];
+}
+%end
+
+// Accounts without Premium can get this instead. It downloads a song if there is one, and does nothing for a playlist.
+static BOOL didSendSongCommand = NO;
+
+%hook YTMYPCGetOfflineUpsellEndpointCommandHandlerImpl
+- (void)executeWithCommand:(id)command entry:(id)entry fromView:(id)fromView sender:(id)sender {
+    didSendSongCommand = NO;
+    %orig;
+    if (didSendSongCommand || !YTMU(@"YTMUltimateIsEnabled")) return;
+
+    NSString *browseID = [fromView isKindOfClass:[UIResponder class]] ? browseIDForResponder(fromView) : nil;
+    if (browseID) [[YTMUPlaylistDownloader sharedInstance] toggleWithBrowseID:browseID];
+}
+
+- (void)sendOfflineVideoCommandForEntry:(id)entry videoID:(id)videoID sender:(id)sender {
+    didSendSongCommand = YES;
+    %orig;
 }
 %end
 
