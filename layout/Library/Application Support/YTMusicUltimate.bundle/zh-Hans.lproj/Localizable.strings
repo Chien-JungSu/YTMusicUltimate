@@ -68,6 +68,13 @@
 "LYRICS_DOWNLOAD" = "下载缺少的歌词（%ld）";
 "LYRICS_STOP" = "停止下载歌词";
 "LYRICS_DONE" = "已找到 %ld 首歌曲的歌词";
+"FURIGANA" = "振假名";
+"ROMAJI" = "罗马音";
+"EDIT_READING" = "修改读音";
+"READING_THIS_SONG" = "只应用到这首歌";
+"READING_ALL_SONGS" = "应用到所有歌曲";
+"READING_INVALID" = "请用假名或罗马音输入读音";
+"READING_HINT" = "读音不对时，长按该行即可修改";
 "SEARCH_SONGS" = "搜索歌曲或歌手";
 "NO_RESULTS" = "没有符合的歌曲";
 "CHANGE_COVER" = "更换封面";

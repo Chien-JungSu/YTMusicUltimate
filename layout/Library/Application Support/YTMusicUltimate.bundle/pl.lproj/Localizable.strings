@@ -68,6 +68,13 @@
 "LYRICS_DOWNLOAD" = "Download missing lyrics (%ld)";
 "LYRICS_STOP" = "Stop downloading lyrics";
 "LYRICS_DONE" = "Lyrics found for %ld songs";
+"FURIGANA" = "Furigana";
+"ROMAJI" = "Romaji";
+"EDIT_READING" = "Change reading";
+"READING_THIS_SONG" = "Only in this song";
+"READING_ALL_SONGS" = "In all songs";
+"READING_INVALID" = "Write the reading in kana or romaji";
+"READING_HINT" = "Hold a line to correct a reading";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";

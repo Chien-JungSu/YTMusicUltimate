@@ -18,6 +18,11 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @interface YTMULyrics : NSObject
 @property (nonatomic, copy, readonly) NSArray<YTMULyricsLine *> *lines;
 @property (nonatomic, readonly) BOOL isSynced; // Otherwise the times mean nothing
+@property (nonatomic, readonly) BOOL isJapanese;
+// Chosen by the user, for this song or for all. See YTMUJapanese.
+@property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *readings;
++ (BOOL)setReading:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song; // nil removes it, also for all songs
++ (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song;
 - (NSInteger)lineIndexAtTime:(NSTimeInterval)time; // -1 before the first line
 
 + (BOOL)isSavedForSong:(YTMUOfflineSong *)song;

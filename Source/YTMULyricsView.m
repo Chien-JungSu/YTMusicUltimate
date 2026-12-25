@@ -1,11 +1,39 @@
 #import "YTMULyricsView.h"
 #import "YTMULyrics.h"
+#import "YTMULyricsLineView.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUFolderPicker.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/Localization.h"
 
 static const NSUInteger kMaxResults = 12;
+static const CGFloat kOptionsHeight = 32;
+static const CGFloat kLineMargin = 11;
+static NSString *const kFuriganaKey = @"YTMUltimateLyricsFurigana";
+static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
+
+@interface YTMUJapaneseLyricsCell : UITableViewCell
+@property (nonatomic, strong) YTMULyricsLineView *lineView;
+@end
+
+@implementation YTMUJapaneseLyricsCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (!self) return nil;
+    self.backgroundColor = [UIColor clearColor];
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    self.lineView = [[YTMULyricsLineView alloc] init];
+    [self.contentView addSubview:self.lineView];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.lineView.frame = CGRectInset(self.contentView.bounds, 16, kLineMargin);
+}
+
+@end
 
 @interface YTMULyricsView () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *tableView;
@@ -14,6 +42,13 @@ static const NSUInteger kMaxResults = 12;
 @property (nonatomic, strong) UIButton *changeButton;
 @property (nonatomic, strong) YTMULyrics *lyrics;
 @property (nonatomic) NSInteger currentLine;
+@property (nonatomic, strong) UIStackView *options;
+@property (nonatomic, strong) UIButton *furiganaButton;
+@property (nonatomic, strong) UIButton *romajiButton;
+@property (nonatomic, strong) NSLayoutConstraint *tableTop;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSArray<YTMUJapaneseWord *> *> *words; // By line
+@property (nonatomic, strong) YTMULyricsLineView *measuringView;
+@property (nonatomic) CGFloat measuredWidth;
 @property (nonatomic, strong) NSDate *scrollDate; // When the user last scrolled
 @end
 
@@ -40,16 +75,29 @@ static const NSUInteger kMaxResults = 12;
     self.statusLabel.numberOfLines = 0;
     self.searchButton = [self buttonWithFrame:CGRectZero];
 
+    self.words = [NSMutableDictionary dictionary];
+    self.measuringView = [[YTMULyricsLineView alloc] init];
+    self.furiganaButton = [self optionWithTitle:LOC(@"FURIGANA") key:kFuriganaKey];
+    self.romajiButton = [self optionWithTitle:LOC(@"ROMAJI") key:kRomajiKey];
+    self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton]];
+    self.options.spacing = 8;
+    self.options.hidden = YES;
+    [self.tableView addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(didHoldLine:)]];
+
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.statusLabel, self.searchButton]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 12;
 
-    for (UIView *view in @[self.tableView, stack]) {
+    for (UIView *view in @[self.tableView, stack, self.options]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:view];
     }
+    self.tableTop = [self.tableView.topAnchor constraintEqualToAnchor:self.topAnchor];
     [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.topAnchor constraintEqualToAnchor:self.topAnchor],
+        self.tableTop,
+        [self.options.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [self.options.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        [self.options.heightAnchor constraintEqualToConstant:kOptionsHeight],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
@@ -71,6 +119,128 @@ static const NSUInteger kMaxResults = 12;
     [button setTitle:LOC(@"CHOOSE_LYRICS") forState:UIControlStateNormal];
     [button addTarget:self action:@selector(chooseLyrics) forControlEvents:UIControlEventTouchUpInside];
     return button;
+}
+
+#pragma mark - Japanese
+
+- (UIButton *)optionWithTitle:(NSString *)title key:(NSString *)key {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    button.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+    button.layer.cornerRadius = kOptionsHeight / 2;
+    [button addTarget:self action:@selector(toggleOption:) forControlEvents:UIControlEventTouchUpInside];
+    [self updateOption:button isOn:[[NSUserDefaults standardUserDefaults] boolForKey:key]];
+    return button;
+}
+
+- (void)updateOption:(UIButton *)button isOn:(BOOL)isOn {
+    [button setTitleColor:isOn ? [UIColor blackColor] : [UIColor whiteColor] forState:UIControlStateNormal];
+    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:isOn ? 1.0 : 0.15];
+    button.accessibilityTraits = UIAccessibilityTraitButton | (isOn ? UIAccessibilityTraitSelected : 0);
+}
+
+- (void)toggleOption:(UIButton *)button {
+    NSString *key = button == self.furiganaButton ? kFuriganaKey : kRomajiKey;
+    BOOL isOn = ![[NSUserDefaults standardUserDefaults] boolForKey:key];
+    [[NSUserDefaults standardUserDefaults] setBool:isOn forKey:key];
+    [self updateOption:button isOn:isOn];
+    [self reloadLines];
+    if (isOn) [self showToast:LOC(@"READING_HINT")];
+}
+
+- (BOOL)showsFurigana {
+    return self.lyrics.isJapanese && [[NSUserDefaults standardUserDefaults] boolForKey:kFuriganaKey];
+}
+
+- (BOOL)showsRomaji {
+    return self.lyrics.isJapanese && [[NSUserDefaults standardUserDefaults] boolForKey:kRomajiKey];
+}
+
+- (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line {
+    NSArray *words = self.words[@(line)];
+    if (!words) {
+        words = [YTMUJapanese wordsOfLine:self.lyrics.lines[line].text readings:self.lyrics.readings];
+        self.words[@(line)] = words;
+    }
+    return words;
+}
+
+- (void)setUpLineView:(YTMULyricsLineView *)view line:(NSInteger)line {
+    view.words = [self wordsOfLine:line];
+    view.showsFurigana = [self showsFurigana];
+    view.romaji = [self showsRomaji] ? [YTMUJapanese romajiOfWords:view.words] : nil;
+}
+
+// Stays at the same line
+- (void)reloadLines {
+    NSInteger line = self.currentLine;
+    if (!self.lyrics.isSynced) {
+        CGPoint middle = CGPointMake(0, self.tableView.contentOffset.y + CGRectGetHeight(self.tableView.bounds) / 2);
+        NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:middle];
+        line = indexPath ? indexPath.row : -1;
+    }
+    [self.tableView reloadData];
+    [self.tableView layoutIfNeeded];
+    if (line < 0 || line >= (NSInteger)self.lyrics.lines.count) return;
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+}
+
+// The heights depend on it
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = CGRectGetWidth(self.bounds);
+    if (width == self.measuredWidth) return;
+    self.measuredWidth = width;
+    if ([self showsFurigana] || [self showsRomaji]) [self.tableView reloadData];
+}
+
+- (void)didHoldLine:(UILongPressGestureRecognizer *)recognizer {
+    if (recognizer.state != UIGestureRecognizerStateBegan || !self.lyrics.isJapanese) return;
+    NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:[recognizer locationInView:self.tableView]];
+    if (!indexPath) return;
+
+    NSMutableArray<YTMUJapaneseWord *> *words = [NSMutableArray array];
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (YTMUJapaneseWord *word in [self wordsOfLine:indexPath.row]) {
+        if (!word.hasKanji) continue;
+        [words addObject:word];
+        [titles addObject:[NSString stringWithFormat:@"%@（%@）", word.text, word.reading ?: @"?"]];
+    }
+    if (words.count == 0) return;
+
+    [YTMUFolderPicker chooseFrom:titles title:LOC(@"EDIT_READING") completion:^(NSUInteger index) {
+        [self editReadingOfWord:words[index]];
+    }];
+}
+
+- (void)editReadingOfWord:(YTMUJapaneseWord *)word {
+    YTMUOfflineSong *song = self.song;
+    NSString *title = [NSString stringWithFormat:@"%@: %@", LOC(@"EDIT_READING"), word.text];
+    [YTMUFolderPicker askNameWithTitle:title text:word.reading completion:^(NSString *text) {
+        if ([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) {
+            [self didSetReading:[YTMULyrics setReading:nil forWord:word.text ofSong:song] ofSong:song];
+            return;
+        }
+
+        NSString *reading = [YTMUJapanese hiraganaFrom:text];
+        if (!reading) {
+            [self showToast:LOC(@"READING_INVALID")];
+            return;
+        }
+        [YTMUFolderPicker chooseFrom:@[LOC(@"READING_THIS_SONG"), LOC(@"READING_ALL_SONGS")] title:[NSString stringWithFormat:@"%@（%@）", word.text, reading] completion:^(NSUInteger index) {
+            BOOL success = index == 0 ? [YTMULyrics setReading:reading forWord:word.text ofSong:song] : [YTMULyrics setReadingInAllSongs:reading forWord:word.text ofSong:song];
+            [self didSetReading:success ofSong:song];
+        }];
+    }];
+}
+
+- (void)didSetReading:(BOOL)success ofSong:(YTMUOfflineSong *)song {
+    if (!success) [self showToast:LOC(@"SOME_FAILED")];
+    if (song != self.song) return;
+    self.lyrics = [YTMULyrics savedForSong:song];
+    [self.words removeAllObjects];
+    [self reloadLines];
 }
 
 #pragma mark - Lyrics
@@ -97,6 +267,7 @@ static const NSUInteger kMaxResults = 12;
     self.statusLabel.text = status;
     self.statusLabel.superview.hidden = NO;
     self.tableView.hidden = YES;
+    self.options.hidden = YES;
 }
 
 - (void)showLyrics:(YTMULyrics *)lyrics {
@@ -106,6 +277,9 @@ static const NSUInteger kMaxResults = 12;
     self.statusLabel.superview.hidden = YES;
     self.tableView.hidden = NO;
     self.changeButton.hidden = !lyrics;
+    [self.words removeAllObjects];
+    self.options.hidden = !lyrics.isJapanese;
+    self.tableTop.constant = lyrics.isJapanese ? kOptionsHeight + 8 : 0;
     [self.tableView reloadData];
     [self.tableView setContentOffset:CGPointZero animated:NO];
     [self refreshTime];
@@ -121,14 +295,22 @@ static const NSUInteger kMaxResults = 12;
 
     for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
         UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
-        [UIView transitionWithView:cell.textLabel duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
-            cell.textLabel.textColor = [self colorOfLine:indexPath.row];
+        [UIView transitionWithView:cell.contentView duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+            [self setColorOfCell:cell line:indexPath.row];
         } completion:nil];
     }
 
     BOOL isUserScrolling = self.tableView.isTracking || (self.scrollDate && -self.scrollDate.timeIntervalSinceNow < 3);
     if (line >= 0 && !isUserScrolling) {
         [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    }
+}
+
+- (void)setColorOfCell:(UITableViewCell *)cell line:(NSInteger)line {
+    if ([cell isKindOfClass:[YTMUJapaneseLyricsCell class]]) {
+        ((YTMUJapaneseLyricsCell *)cell).lineView.color = [self colorOfLine:line];
+    } else {
+        cell.textLabel.textColor = [self colorOfLine:line];
     }
 }
 
@@ -172,7 +354,27 @@ static const NSUInteger kMaxResults = 12;
     return self.lyrics.lines.count;
 }
 
+- (BOOL)showsReadingsOfLine:(NSInteger)line {
+    return ([self showsFurigana] || [self showsRomaji]) && self.lyrics.lines[line].text.length > 0;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    CGFloat width = CGRectGetWidth(tableView.bounds) - 32;
+    if (![self showsReadingsOfLine:indexPath.row] || width <= 0) return UITableViewAutomaticDimension;
+    [self setUpLineView:self.measuringView line:indexPath.row];
+    return ceil([self.measuringView heightForWidth:width]) + 2 * kLineMargin;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ([self showsReadingsOfLine:indexPath.row]) {
+        YTMUJapaneseLyricsCell *cell = [tableView dequeueReusableCellWithIdentifier:@"japanese"] ?: [[YTMUJapaneseLyricsCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"japanese"];
+        [self setUpLineView:cell.lineView line:indexPath.row];
+        cell.lineView.color = [self colorOfLine:indexPath.row];
+        cell.isAccessibilityElement = YES;
+        cell.accessibilityLabel = self.lyrics.lines[indexPath.row].text;
+        return cell;
+    }
+
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"line"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"line"];
@@ -189,7 +391,7 @@ static const NSUInteger kMaxResults = 12;
 
 // Cells are prepared before they are visible, the line may have changed since
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    cell.textLabel.textColor = [self colorOfLine:indexPath.row];
+    [self setColorOfCell:cell line:indexPath.row];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

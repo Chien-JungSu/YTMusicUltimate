@@ -1,4 +1,5 @@
 #import "YTMULyrics.h"
+#import "YTMUJapanese.h"
 #import <AVFoundation/AVFoundation.h>
 
 NSString *const YTMULyricsDidSave = @"YTMULyricsDidSave";
@@ -8,6 +9,10 @@ NSString *const YTMULyricsDidSave = @"YTMULyricsDidSave";
 
 // Lyrics of a version with another length would be shown at the wrong time
 static const NSTimeInterval kMaxDifference = 3;
+
+// Readings are lines like [ytmu-reading:運命=さだめ] in the lyrics, or in the settings for all songs
+static NSString *const kReadingTag = @"[ytmu-reading:";
+static NSString *const kReadingsKey = @"YTMUltimateLyricsReadings";
 
 static NSMutableArray<YTMUOfflineSong *> *pendingSongs;
 static NSUInteger foundCount;
@@ -194,8 +199,16 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
     NSRegularExpression *timeTag = [NSRegularExpression regularExpressionWithPattern:@"\\G\\s*\\[(\\d+):(\\d+(?:\\.\\d+)?)\\]" options:0 error:nil];
     NSMutableArray<YTMULyricsLine *> *syncedLines = [NSMutableArray array];
     NSMutableArray<YTMULyricsLine *> *plainLines = [NSMutableArray array];
+    NSMutableDictionary *readings = [NSMutableDictionary dictionaryWithDictionary:[[NSUserDefaults standardUserDefaults] dictionaryForKey:kReadingsKey]];
 
     for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        if ([line hasPrefix:kReadingTag]) {
+            NSString *pair = [line substringFromIndex:kReadingTag.length];
+            NSArray<NSString *> *parts = [[pair stringByReplacingOccurrencesOfString:@"]" withString:@""] componentsSeparatedByString:@"="];
+            if (parts.count == 2 && parts[0].length > 0 && parts[1].length > 0) readings[parts[0]] = parts[1];
+            continue;
+        }
+
         NSArray<NSTextCheckingResult *> *tags = [timeTag matchesInString:line options:0 range:NSMakeRange(0, line.length)];
         NSString *lineText = [line substringFromIndex:tags.count > 0 ? NSMaxRange(tags.lastObject.range) : 0];
         lineText = [lineText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
@@ -218,6 +231,8 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
         return a.time < b.time ? NSOrderedAscending : a.time > b.time ? NSOrderedDescending : NSOrderedSame;
     }];
     _lines = [_isSynced ? syncedLines : plainLines copy];
+    _isJapanese = [YTMUJapanese isJapanese:[[_lines valueForKey:@"text"] componentsJoinedByString:@"\n"]];
+    _readings = [readings copy];
     return self;
 }
 
@@ -237,6 +252,37 @@ static NSDictionary *bestResult(NSString *artist, NSString *title, NSTimeInterva
 + (instancetype)savedForSong:(YTMUOfflineSong *)song {
     NSString *text = [NSString stringWithContentsOfURL:song.lyricsURL encoding:NSUTF8StringEncoding error:nil];
     return text.length > 0 ? [[self alloc] initWithText:text] : nil;
+}
+
++ (BOOL)setReading:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song {
+    NSString *text = [NSString stringWithContentsOfURL:song.lyricsURL encoding:NSUTF8StringEncoding error:nil];
+    if (!text) return NO;
+
+    NSString *tag = [NSString stringWithFormat:@"%@%@=", kReadingTag, word];
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if (![line hasPrefix:tag]) [lines addObject:line];
+    }
+    if (reading) {
+        [lines addObject:[NSString stringWithFormat:@"%@%@]", tag, reading]];
+    } else {
+        [self saveReadingInAllSongs:nil forWord:word];
+    }
+    return [[lines componentsJoinedByString:@"\n"] writeToURL:song.lyricsURL atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
++ (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song {
+    // One of the song would be preferred
+    if (![self setReading:nil forWord:word ofSong:song]) return NO;
+    [self saveReadingInAllSongs:reading forWord:word];
+    return YES;
+}
+
++ (void)saveReadingInAllSongs:(NSString *)reading forWord:(NSString *)word {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *readings = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:kReadingsKey]];
+    readings[word] = reading;
+    [defaults setObject:readings forKey:kReadingsKey];
 }
 
 + (BOOL)saveText:(NSString *)text forSong:(YTMUOfflineSong *)song {

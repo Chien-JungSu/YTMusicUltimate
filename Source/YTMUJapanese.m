@@ -1,0 +1,475 @@
+#import "YTMUJapanese.h"
+
+#define KANJI @"\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff々〆ヶ〇"
+#define KANA @"ぁ-ゖァ-ヺー"
+
+static BOOL isKanji(unichar c) {
+    return (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0xf900 && c <= 0xfaff) || c == 0x3005 || c == 0x3006 || c == 0x3007 || c == 0x30f6;
+}
+
+static BOOL isHiragana(unichar c) {
+    return (c >= 0x3041 && c <= 0x3096) || c == 0x30fc;
+}
+
+static BOOL isKatakana(unichar c) {
+    return c >= 0x30a1 && c <= 0x30fa;
+}
+
+static BOOL containsKanji(NSString *text) {
+    for (NSUInteger i = 0; i < text.length; i++) {
+        if (isKanji([text characterAtIndex:i])) return YES;
+    }
+    return NO;
+}
+
+static BOOL isAllHiragana(NSString *text) {
+    for (NSUInteger i = 0; i < text.length; i++) {
+        if (!isHiragana([text characterAtIndex:i])) return NO;
+    }
+    return text.length > 0;
+}
+
+static NSString *hiraganaFromKatakana(NSString *text) {
+    NSMutableString *result = [NSMutableString string];
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if (c >= 0x30a1 && c <= 0x30f6) c -= 0x60;
+        [result appendString:[NSString stringWithCharacters:&c length:1]];
+    }
+    return result;
+}
+
+// "a:b c:d" as a dictionary
+static NSDictionary<NSString *, NSString *> *pairs(NSString *text) {
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    for (NSString *pair in [text componentsSeparatedByString:@" "]) {
+        NSArray<NSString *> *parts = [pair componentsSeparatedByString:@":"];
+        if (parts.count == 2) result[parts[0]] = parts[1];
+    }
+    return result;
+}
+
+static NSDictionary<NSString *, NSString *> *romajiOfKana(void) {
+    static NSDictionary *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = pairs(@"あ:a い:i う:u え:e お:o か:ka き:ki く:ku け:ke こ:ko さ:sa し:shi す:su せ:se そ:so た:ta ち:chi つ:tsu て:te と:to "
+                       @"な:na に:ni ぬ:nu ね:ne の:no は:ha ひ:hi ふ:fu へ:he ほ:ho ま:ma み:mi む:mu め:me も:mo や:ya ゆ:yu よ:yo ら:ra り:ri る:ru れ:re ろ:ro わ:wa ゐ:i ゑ:e を:o ん:n "
+                       @"が:ga ぎ:gi ぐ:gu げ:ge ご:go ざ:za じ:ji ず:zu ぜ:ze ぞ:zo だ:da ぢ:ji づ:zu で:de ど:do ば:ba び:bi ぶ:bu べ:be ぼ:bo ぱ:pa ぴ:pi ぷ:pu ぺ:pe ぽ:po ゔ:vu "
+                       @"ぁ:a ぃ:i ぅ:u ぇ:e ぉ:o ゃ:ya ゅ:yu ょ:yo ゎ:wa ゕ:ka ゖ:ka "
+                       @"きゃ:kya きゅ:kyu きょ:kyo しゃ:sha しゅ:shu しょ:sho ちゃ:cha ちゅ:chu ちょ:cho にゃ:nya にゅ:nyu にょ:nyo ひゃ:hya ひゅ:hyu ひょ:hyo みゃ:mya みゅ:myu みょ:myo りゃ:rya りゅ:ryu りょ:ryo "
+                       @"ぎゃ:gya ぎゅ:gyu ぎょ:gyo じゃ:ja じゅ:ju じょ:jo ぢゃ:ja ぢゅ:ju ぢょ:jo びゃ:bya びゅ:byu びょ:byo ぴゃ:pya ぴゅ:pyu ぴょ:pyo "
+                       @"しぇ:she ちぇ:che じぇ:je てぃ:ti でぃ:di とぅ:tu どぅ:du でゅ:dyu てゅ:tyu ふぁ:fa ふぃ:fi ふぇ:fe ふぉ:fo ふゅ:fyu うぃ:wi うぇ:we うぉ:wo ゔぁ:va ゔぃ:vi ゔぇ:ve ゔぉ:vo つぁ:tsa つぃ:tsi つぇ:tse つぉ:tso いぇ:ye くぁ:kwa くぉ:kwo");
+    });
+    return table;
+}
+
+static NSDictionary<NSString *, NSString *> *kanaOfRomaji(void) {
+    static NSDictionary *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableDictionary *reversed = [NSMutableDictionary dictionary];
+        NSDictionary *romaji = romajiOfKana();
+        for (NSString *kana in romaji) {
+            // Small and old kana are written like others
+            if ([@"ぁぃぅぇぉゃゅょゎゕゖゐゑをぢづぢゃぢゅぢょ" rangeOfString:kana].location == NSNotFound) reversed[romaji[kana]] = kana;
+        }
+        [reversed addEntriesFromDictionary:pairs(@"wo:を si:し ti:ち tu:つ hu:ふ zi:じ du:づ dzu:づ di:ぢ dji:ぢ sya:しゃ syu:しゅ syo:しょ tya:ちゃ tyu:ちゅ tyo:ちょ cya:ちゃ cyu:ちゅ cyo:ちょ zya:じゃ zyu:じゅ zyo:じょ jya:じゃ jyu:じゅ jyo:じょ dya:ぢゃ dyu:ぢゅ dyo:ぢょ")];
+        table = [reversed copy];
+    });
+    return table;
+}
+
+// The system doesn't tell づ and ず, or ぢ and じ, apart
+static NSString *correctedReading(NSString *reading, NSString *word) {
+    static NSDictionary *corrections;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        corrections = pairs(@"続:つず>つづ 綴:つず>つづ 鼓:つずみ>つづみ 縮:ちじ>ちぢ 近付:ちかず>ちかづ 近づ:ちかず>ちかづ 気付:きず>きづ 気づ:きず>きづ 名付:なず>なづ 片付:かたず>かたづ 基付:もとず>もとづ 息衝:いきず>いきづ 色付:いろず>いろづ 鼻血:はなじ>はなぢ 身近:みじか>みぢか 間近:まじか>まぢか 小遣:こずか>こづか 三日月:みかずき>みかづき");
+    });
+    for (NSString *key in corrections) {
+        if ([word rangeOfString:key].location == NSNotFound) continue;
+        NSArray<NSString *> *parts = [corrections[key] componentsSeparatedByString:@">"];
+        reading = [reading stringByReplacingOccurrencesOfString:parts[0] withString:parts[1]];
+    }
+    return reading;
+}
+
+// Words that are usually read like this in songs, but may be read in a more formal way otherwise
+static NSDictionary<NSString *, NSString *> *commonReadings(void) {
+    static NSDictionary *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = pairs(@"私:わたし 私達:わたしたち 私たち:わたしたち 僕等:ぼくら 僕達:ぼくたち 俺達:おれたち 貴方:あなた 貴女:あなた 貴男:あなた 彼女:かのじょ "
+                      @"今日:きょう 明日:あした 昨日:きのう 明後日:あさって 一昨日:おととい 今朝:けさ 昨夜:ゆうべ 今夜:こんや 大人:おとな 一人:ひとり 二人:ふたり 独り:ひとり 1人:ひとり 2人:ふたり １人:ひとり ２人:ふたり 一人ぼっち:ひとりぼっち 独りぼっち:ひとりぼっち 一つ:ひとつ 二つ:ふたつ "
+                      @"何処:どこ 此処:ここ 其処:そこ 何故:なぜ 何時か:いつか 何時も:いつも 何時までも:いつまでも 何が:なにが 何も:なにも 何を:なにを 何か:なにか 何で:なんで 何だ:なんだ 何て:なんて 何でも:なんでも 何と:なんと 何の:なんの 何な:なんな 何にも:なんにも 何度:なんど 何度も:なんども "
+                      @"行く:いく 行こう:いこう 行け:いけ 行き:いき 行かない:いかない 行きたい:いきたい 逝く:いく 身体:からだ 家:いえ 他:ほか 側:そば 傍:そば 頬:ほほ 日々:ひび 人々:ひとびと 時々:ときどき 真っ直ぐ:まっすぐ 真っ赤:まっか 真っ白:まっしろ 真っ青:まっさお 笑顔:えがお 瞳:ひとみ 掌:てのひら 永遠:えいえん 紅葉:もみじ 向日葵:ひまわり 桜:さくら 上手く:うまく 上手:じょうず 下手:へた 相応しい:ふさわしい 儚い:はかない 儚く:はかなく 微笑み:ほほえみ 微笑む:ほほえむ 眩しい:まぶしい 眩しく:まぶしく 煌めき:きらめき 煌めく:きらめく 夜空:よぞら 星空:ほしぞら 青空:あおぞら 夕焼け:ゆうやけ 木漏れ日:こもれび 陽だまり:ひだまり 黄昏:たそがれ 陽炎:かげろう 蜃気楼:しんきろう 吐息:といき 欠片:かけら 温もり:ぬくもり");
+    });
+    return table;
+}
+
+// づ and particles may be written differently in the reading. Keeps the length.
+static NSString *foldedKana(NSString *text) {
+    NSString *folded = hiraganaFromKatakana(text);
+    NSDictionary *same = @{@"づ": @"ず", @"ぢ": @"じ", @"を": @"お", @"は": @"わ", @"へ": @"え"};
+    for (NSString *kana in same) folded = [folded stringByReplacingOccurrencesOfString:kana withString:same[kana]];
+    return folded;
+}
+
+// Finds the parts of the reading that belong to the kanji between the kana, 振り返る ふりかえる
+static NSArray<YTMURuby *> *alignedPieces(NSString *text, NSString *reading) {
+    NSMutableArray<NSString *> *runs = [NSMutableArray array];
+    NSMutableString *pattern = [NSMutableString stringWithString:@"^"];
+    NSUInteger start = 0;
+    for (NSUInteger i = 1; i <= text.length; i++) {
+        BOOL wasKana = isHiragana([text characterAtIndex:start]) || isKatakana([text characterAtIndex:start]);
+        if (i < text.length) {
+            unichar c = [text characterAtIndex:i];
+            BOOL isKana = !isKanji(c) && (isHiragana(c) || isKatakana(c));
+            if (isKanji([text characterAtIndex:start])) wasKana = NO;
+            if (isKana == wasKana) continue;
+        } else if (isKanji([text characterAtIndex:start])) {
+            wasKana = NO;
+        }
+        NSString *run = [text substringWithRange:NSMakeRange(start, i - start)];
+        [runs addObject:run];
+        if (wasKana) {
+            [pattern appendFormat:@"(%@)", foldedKana(run)];
+        } else {
+            [pattern appendString:@"(.+?)"];
+        }
+        start = i;
+    }
+    [pattern appendString:@"$"];
+
+    NSRegularExpression *expression = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+    NSTextCheckingResult *match = [expression firstMatchInString:foldedKana(reading) options:0 range:NSMakeRange(0, reading.length)];
+    if (!match) return nil;
+
+    NSMutableArray<YTMURuby *> *pieces = [NSMutableArray array];
+    for (NSUInteger i = 0; i < runs.count; i++) {
+        YTMURuby *piece = [[YTMURuby alloc] init];
+        piece.text = runs[i];
+        unichar c = [runs[i] characterAtIndex:0];
+        if (isKanji(c) || !(isHiragana(c) || isKatakana(c))) piece.ruby = [reading substringWithRange:[match rangeAtIndex:i + 1]];
+        [pieces addObject:piece];
+    }
+    return pieces;
+}
+
+static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
+    NSArray<YTMURuby *> *pieces = reading && containsKanji(text) ? alignedPieces(text, reading) : nil;
+    if (pieces) return pieces;
+
+    YTMURuby *piece = [[YTMURuby alloc] init];
+    piece.text = text;
+    if (reading && containsKanji(text)) piece.ruby = reading;
+    return @[piece];
+}
+
+@implementation YTMURuby
+@end
+
+@implementation YTMUJapaneseWord
+- (BOOL)hasKanji {
+    return containsKanji(self.text);
+}
+@end
+
+@implementation YTMUJapanese
+
++ (BOOL)isJapanese:(NSString *)text {
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < text.length && count < 5; i++) {
+        unichar c = [text characterAtIndex:i];
+        if ((c >= 0x3041 && c <= 0x3096) || isKatakana(c)) count++;
+    }
+    return count >= 5;
+}
+
++ (NSString *)hiraganaFrom:(NSString *)text {
+    text = hiraganaFromKatakana([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]).lowercaseString;
+    NSDictionary *longVowels = @{@"ā": @"aa", @"ī": @"ii", @"ū": @"uu", @"ē": @"ei", @"ō": @"ou", @"â": @"aa", @"î": @"ii", @"û": @"uu", @"ê": @"ei", @"ô": @"ou", @"’": @"'", @" ": @"", @"-": @""};
+    for (NSString *vowel in longVowels) text = [text stringByReplacingOccurrencesOfString:vowel withString:longVowels[vowel]];
+
+    NSMutableString *result = [NSMutableString string];
+    NSUInteger i = 0;
+    while (i < text.length) {
+        unichar c = [text characterAtIndex:i];
+        unichar next = i + 1 < text.length ? [text characterAtIndex:i + 1] : 0;
+        if (isHiragana(c)) {
+            [result appendString:[text substringWithRange:NSMakeRange(i, 1)]];
+            i++;
+            continue;
+        }
+
+        NSString *kana;
+        NSUInteger length = MIN(text.length - i, 4);
+        for (; length > 0 && !kana; length--) kana = kanaOfRomaji()[[text substringWithRange:NSMakeRange(i, length)]];
+        length++;
+
+        // "n" is also in the table, but only if no vowel follows
+        if (kana && !(c == 'n' && length == 1)) {
+            [result appendString:kana];
+            i += length;
+        } else if (c == 'n' || (c == 'm' && next && strchr("bmp", next))) {
+            [result appendString:@"ん"];
+            i += next == '\'' ? 2 : 1;
+        } else if ((c == next && c < 128 && strchr("bcdfgjkpqrstz", c)) || (c == 't' && next == 'c')) {
+            [result appendString:@"っ"];
+            i++;
+        } else {
+            return nil;
+        }
+    }
+    return result.length > 0 ? result : nil;
+}
+
+#pragma mark - Words
+
+// Pairs of a word and its reading, which is empty if unknown. Has every character of the text.
++ (NSArray<NSArray<NSString *> *> *)systemWordsOfText:(NSString *)text {
+    NSMutableArray *words = [NSMutableArray array];
+    CFLocaleRef locale = CFLocaleCreate(NULL, CFSTR("ja_JP"));
+    CFStringTokenizerRef tokenizer = CFStringTokenizerCreate(NULL, (__bridge CFStringRef)text, CFRangeMake(0, text.length), kCFStringTokenizerUnitWordBoundary, locale);
+
+    NSUInteger end = 0;
+    while (tokenizer && CFStringTokenizerAdvanceToNextToken(tokenizer) != kCFStringTokenizerTokenNone) {
+        CFRange range = CFStringTokenizerGetCurrentTokenRange(tokenizer);
+        if (range.length <= 0 || (NSUInteger)range.location < end) continue;
+        if ((NSUInteger)range.location > end) [words addObject:@[[text substringWithRange:NSMakeRange(end, range.location - end)], @""]];
+
+        NSString *latin = CFBridgingRelease(CFStringTokenizerCopyCurrentTokenAttribute(tokenizer, kCFStringTokenizerAttributeLatinTranscription));
+        NSString *reading = [latin isKindOfClass:[NSString class]] ? [self hiraganaFrom:latin] : nil;
+        [words addObject:@[[text substringWithRange:NSMakeRange(range.location, range.length)], reading ?: @""]];
+        end = range.location + range.length;
+    }
+    if (end < text.length) [words addObject:@[[text substringFromIndex:end], @""]];
+
+    if (tokenizer) CFRelease(tokenizer);
+    if (locale) CFRelease(locale);
+    return words;
+}
+
++ (YTMUJapaneseWord *)wordWithText:(NSString *)text reading:(NSString *)reading {
+    YTMUJapaneseWord *word = [[YTMUJapaneseWord alloc] init];
+    word.text = text;
+
+    NSString *hiragana = hiraganaFromKatakana(text);
+    if (isAllHiragana(hiragana)) {
+        word.reading = hiragana;
+    } else if (containsKanji(text) && isAllHiragana(reading)) {
+        word.reading = correctedReading(reading, text);
+    }
+    word.pieces = piecesOfWord(text, word.reading);
+
+    // The kana in the word are right, the reading may have others
+    if (word.reading && word.pieces.count > 1) {
+        NSMutableString *joined = [NSMutableString string];
+        for (YTMURuby *piece in word.pieces) [joined appendString:piece.ruby ?: hiraganaFromKatakana(piece.text)];
+        word.reading = joined;
+    }
+    return word;
+}
+
+// "あ" and the like after a word is sung by someone else and not its reading
++ (BOOL)isInterjection:(NSString *)reading {
+    NSMutableSet *characters = [NSMutableSet set];
+    for (NSUInteger i = 0; i < reading.length; i++) [characters addObject:[reading substringWithRange:NSMakeRange(i, 1)]];
+    [characters removeObject:@"ー"];
+    [characters removeObject:@"っ"];
+    return characters.count == 0 || (characters.count == 1 && reading.length > 1);
+}
+
+// Removes the readings from the line and returns them as [location, length, reading]
++ (NSArray<NSArray *> *)takeReadingsFromLine:(NSMutableString *)line {
+    NSMutableArray *found = [NSMutableArray array];
+    NSRegularExpression *expression = [NSRegularExpression regularExpressionWithPattern:@"([" KANJI @"][" KANJI KANA @"]*)[ 　]?[(（《〈]([" KANA @"]{1,12})[)）》〉]" options:0 error:nil];
+
+    NSUInteger start = 0;
+    while (start < line.length) {
+        NSTextCheckingResult *match = [expression firstMatchInString:line options:0 range:NSMakeRange(start, line.length - start)];
+        if (!match) break;
+        start = NSMaxRange(match.range);
+
+        NSRange textRange = [match rangeAtIndex:1];
+        NSString *reading = hiraganaFromKatakana([line substringWithRange:[match rangeAtIndex:2]]);
+        if ([self isInterjection:reading]) continue;
+
+        // The shortest end of the text that begins with kanji and can be read like this
+        for (NSUInteger i = NSMaxRange(textRange); i-- > textRange.location;) {
+            BOOL isStart = isKanji([line characterAtIndex:i]) && (i == textRange.location || !isKanji([line characterAtIndex:i - 1]));
+            if (!isStart) continue;
+            NSString *text = [line substringWithRange:NSMakeRange(i, NSMaxRange(textRange) - i)];
+            if (!alignedPieces(text, reading)) continue;
+            [found addObject:@[@(i), @(text.length), reading]];
+            [line deleteCharactersInRange:NSMakeRange(NSMaxRange(textRange), NSMaxRange(match.range) - NSMaxRange(textRange))];
+            start = NSMaxRange(textRange);
+            break;
+        }
+    }
+    return found;
+}
+
+// The longest word at the index, or nil
++ (NSString *)keyOfReadings:(NSDictionary *)readings atIndex:(NSUInteger)index ofLine:(NSString *)line {
+    NSString *longest;
+    for (NSString *key in readings) {
+        if (key.length <= longest.length || key.length > line.length - index) continue;
+        if ([line compare:key options:NSLiteralSearch range:NSMakeRange(index, key.length)] == NSOrderedSame) longest = key;
+    }
+    return longest;
+}
+
++ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)originalLine readings:(NSDictionary<NSString *, NSString *> *)readings {
+    NSMutableString *line = [originalLine mutableCopy];
+    NSMutableArray<NSArray *> *fixed = [[self takeReadingsFromLine:line] mutableCopy];
+
+    NSUInteger index = 0;
+    NSUInteger given = 0; // Next one of those that were in the line
+    NSMutableArray<NSArray *> *ranges = [NSMutableArray array];
+    while (index < line.length) {
+        NSUInteger givenStart = given < fixed.count ? [fixed[given][0] unsignedIntegerValue] : line.length;
+        if (index == givenStart) {
+            [ranges addObject:fixed[given]];
+            index += [fixed[given][1] unsignedIntegerValue];
+            given++;
+            continue;
+        }
+
+        NSString *key = [self keyOfReadings:readings atIndex:index ofLine:line];
+        NSString *reading = readings[key ?: @""];
+        if (!key) {
+            // A kanji beside it makes it another word, 私立 or 作家
+            key = [self keyOfReadings:commonReadings() atIndex:index ofLine:line];
+            reading = commonReadings()[key ?: @""];
+            NSUInteger end = index + key.length;
+            BOOL joinsPrevious = key && index > 0 && isKanji([line characterAtIndex:index - 1]);
+            BOOL joinsNext = key && end < line.length && isKanji([line characterAtIndex:end]) && isKanji([line characterAtIndex:end - 1]);
+            if (joinsPrevious || joinsNext) key = nil;
+        }
+        if (key && index + key.length <= givenStart) {
+            [ranges addObject:@[@(index), @(key.length), reading]];
+            index += key.length;
+        } else {
+            index++;
+        }
+    }
+
+    NSMutableArray<YTMUJapaneseWord *> *words = [NSMutableArray array];
+    NSArray<NSArray<NSString *> *> *systemWords = line.length > 0 ? [self systemWordsOfText:line] : @[];
+    NSUInteger wordStart = 0;
+    NSUInteger position = 0; // Everything before is in words
+    NSUInteger rangeIndex = 0;
+    for (NSArray<NSString *> *systemWord in systemWords) {
+        NSUInteger wordEnd = wordStart + systemWord[0].length;
+        while (position < wordEnd) {
+            NSArray *range = rangeIndex < ranges.count ? ranges[rangeIndex] : nil;
+            NSUInteger rangeStart = range ? [range[0] unsignedIntegerValue] : NSNotFound;
+            if (rangeStart == position) {
+                NSUInteger length = [range[1] unsignedIntegerValue];
+                [words addObject:[self wordWithText:[line substringWithRange:NSMakeRange(position, length)] reading:range[2]]];
+                position += length;
+                rangeIndex++;
+                continue;
+            }
+
+            NSUInteger end = MIN(wordEnd, rangeStart);
+            if (position == wordStart && end == wordEnd) {
+                [words addObject:[self wordWithText:systemWord[0] reading:systemWord[1]]];
+            } else {
+                // The rest of a word that is partly read differently
+                for (NSArray<NSString *> *part in [self systemWordsOfText:[line substringWithRange:NSMakeRange(position, end - position)]]) {
+                    [words addObject:[self wordWithText:part[0] reading:part[1]]];
+                }
+            }
+            position = end;
+        }
+        wordStart = wordEnd;
+    }
+    return words;
+}
+
+#pragma mark - Romaji
+
+static NSString *replacePattern(NSString *pattern, NSString *text, NSString *replacement) {
+    NSRegularExpression *expression = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+    return [expression stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:replacement];
+}
+
+static NSString *romajiOfReading(NSString *reading) {
+    NSMutableString *result = [NSMutableString string];
+    BOOL isDoubled = NO;
+    NSUInteger i = 0;
+    while (i < reading.length) {
+        NSString *kana = [reading substringWithRange:NSMakeRange(i, 1)];
+        if ([kana isEqualToString:@"っ"]) {
+            isDoubled = YES;
+            i++;
+            continue;
+        }
+        if ([kana isEqualToString:@"ー"]) {
+            if (result.length > 0) [result appendString:[result substringFromIndex:result.length - 1]];
+            i++;
+            continue;
+        }
+
+        NSString *romaji = i + 1 < reading.length ? romajiOfKana()[[reading substringWithRange:NSMakeRange(i, 2)]] : nil;
+        i += romaji ? 2 : 1;
+        if (!romaji) romaji = romajiOfKana()[kana] ?: kana;
+
+        if (isDoubled && !strchr("aiueon", [romaji characterAtIndex:0])) {
+            [result appendString:[romaji hasPrefix:@"ch"] ? @"t" : [romaji substringToIndex:1]];
+        }
+        // こんや is not こにゃ
+        if ([result hasSuffix:@"n"] && i >= 2 && strchr("aiueoy", [romaji characterAtIndex:0])) [result appendString:@"'"];
+        [result appendString:romaji];
+        isDoubled = NO;
+    }
+    return result;
+}
+
++ (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words {
+    static NSSet *particles, *endings;
+    static NSDictionary *spoken, *marks;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        // は and へ are only read わ and え as a particle
+        spoken = pairs(@"は:わ へ:え には:にわ では:でわ とは:とわ からは:からわ のは:のわ こんにちは:こんにちわ こんばんは:こんばんわ それでは:それでわ じゃは:じゃわ へは:えわ への:えの へと:えと");
+        particles = [NSSet setWithArray:[@"は が を に へ と も の で から まで より や か ね よ な" componentsSeparatedByString:@" "]];
+        // Belong to the verb before them
+        endings = [NSSet setWithArray:[@"た て たら たり ます まし ませ ました ません ん ない なかっ なく なきゃ たい たかっ たく ば う れる られ られる れ せる せ させ てる てい てた ちゃ ちゃう ちゃっ ず ぬ" componentsSeparatedByString:@" "]];
+        marks = pairs(@"、:, 。:. ！:! ？:? 「:\" 」:\" 『:\" 』:\" （:( ）:) 〜:~ ～:~ …:... “:\" ”:\"");
+    });
+
+    // Joins words that are written as one
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    YTMUJapaneseWord *previous;
+    NSMutableString *reading = [NSMutableString string];
+    for (YTMUJapaneseWord *word in words) {
+        if (word.reading) {
+            BOOL isEnding = previous.reading && ![particles containsObject:previous.text] && [endings containsObject:word.text];
+            BOOL followsN = previous.hasKanji && [previous.text hasSuffix:@"ん"] && [@[@"で", @"だ", @"だら"] containsObject:word.text];
+            if (reading.length > 0 && !isEnding && !followsN && ![reading hasSuffix:@"っ"]) {
+                [parts addObject:romajiOfReading(reading)];
+                [reading setString:@""];
+            }
+            [reading appendString:spoken[word.text] ?: word.reading];
+        } else {
+            if (reading.length > 0) [parts addObject:romajiOfReading(reading)];
+            [reading setString:@""];
+            [parts addObject:marks[word.text] ?: word.text];
+        }
+        previous = word;
+    }
+    if (reading.length > 0) [parts addObject:romajiOfReading(reading)];
+
+    NSString *result = [parts componentsJoinedByString:@" "];
+    result = replacePattern(@"[ 　]+", result, @" ");
+    result = replacePattern(@" ([,.!?)~])", result, @"$1");
+    result = replacePattern(@"\\( ", result, @"(");
+    result = replacePattern(@"\" ([^\"]*?) \"", result, @"\"$1\"");
+    return [result stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+}
+
+@end
