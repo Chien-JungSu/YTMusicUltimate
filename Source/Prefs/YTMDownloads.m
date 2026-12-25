@@ -99,9 +99,6 @@
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 1 && self.audioFiles.count == 0) {
-        return 0;
-    }
     return UITableViewAutomaticDimension;
 }
 
@@ -115,7 +112,7 @@
     }
 
     if (section == 1) {
-        return 3;
+        return self.audioFiles.count == 0 ? 1 : 3; // Nothing to share or remove
     }
 
     return 0;
@@ -268,7 +265,11 @@
         if (audioRemoved && coverRemoved) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self.audioFiles removeObjectAtIndex:indexPath.row];
-                [self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+                if (self.audioFiles.count > 0) {
+                    [self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+                } else {
+                    [self.tableView reloadData]; // The buttons below change as well
+                }
                 [self maybeShowEmptyState];
             });
         }
@@ -363,6 +364,8 @@
 
     UITextField *textField = [[UITextField alloc] init];
     textField.placeholder = @"https://music.youtube.com/playlist?list=...";
+    NSString *lastBrowseID = [YTMUPlaylistDownloader sharedInstance].lastBrowseID;
+    if (lastBrowseID) textField.text = [@"https://music.youtube.com/playlist?list=" stringByAppendingString:[lastBrowseID substringFromIndex:2]];
     textField.borderStyle = UITextBorderStyleRoundedRect;
     textField.keyboardType = UIKeyboardTypeURL;
     textField.autocapitalizationType = UITextAutocapitalizationTypeNone;

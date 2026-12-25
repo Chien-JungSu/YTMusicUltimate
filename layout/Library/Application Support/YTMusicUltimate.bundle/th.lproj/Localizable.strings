@@ -20,7 +20,7 @@
 "AUTO_DOWNLOAD_DESC" = "Saves every song you play";
 "CELLULAR_DOWNLOAD" = "Download over mobile data";
 "CELLULAR_DOWNLOAD_DESC" = "Applies to auto-download and playlist download. When off, they wait for Wi-Fi. Playback still uses mobile data";
-"CELLULAR_BLOCKED" = "You are on mobile data. Connect to Wi-Fi, or allow downloads over mobile data in the player settings";
+"CELLULAR_BLOCKED" = "You are on mobile data. Allow downloads over mobile data? You can turn this off in the player settings";
 "DOWNLOAD_PLAYLIST" = "Download playlist";
 "PLAYLIST_PASTE_LINK" = "Paste a playlist link";
 "PLAYLIST_LOAD" = "Load";

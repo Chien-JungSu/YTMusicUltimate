@@ -74,15 +74,55 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
         return;
     }
 
+    [self startWithBrowseID:[@"VL" stringByAppendingString:playlistID]];
+}
+
+- (void)toggleWithBrowseID:(NSString *)browseID {
+    if (!self.isRunning) {
+        [self startWithBrowseID:browseID];
+        return;
+    }
+
+    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+        [self stop];
+    } actionTitle:LOC(@"YES")];
+    alertView.title = LOC(@"DOWNLOAD_PLAYLIST");
+    alertView.subtitle = [NSString stringWithFormat:LOC(@"PLAYLIST_STOP"), (long)self.finishedCount, (long)self.totalCount];
+    [alertView show];
+}
+
+- (void)startWithBrowseID:(NSString *)browseID {
+    if (self.isRunning || self.isLoading) return;
+
     // Starts watching the network, so the connection type is known once the playlist is loaded
     [YTMUAutoDownloader sharedInstance];
 
     self.isLoading = YES;
     [[NSClassFromString(@"YTMToastController") alloc] showMessage:LOC(@"PLAYLIST_LOADING")];
-    [self loadPage:@{@"browseId": [@"VL" stringByAppendingString:playlistID]} number:1 videoIDs:[NSMutableOrderedSet orderedSet]];
+
+    if (![browseID hasPrefix:@"MPRE"]) {
+        [self loadPage:@{@"browseId": browseID} number:1 videoIDs:[NSMutableOrderedSet orderedSet]];
+        return;
+    }
+
+    // The canonical link of an album page is a playlist with its songs
+    [self browse:@{@"browseId": browseID} completion:^(id json) {
+        NSMutableArray *links = [NSMutableArray array];
+        collectValues(json, @"urlCanonical", links);
+        NSString *playlistID = [links.firstObject isKindOfClass:[NSString class]] ? [self playlistIDFromLink:links.firstObject] : nil;
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (playlistID) {
+                [self loadPage:@{@"browseId": [@"VL" stringByAppendingString:playlistID]} number:1 videoIDs:[NSMutableOrderedSet orderedSet]];
+            } else {
+                [self didLoadVideoIDs:@[]];
+            }
+        });
+    }];
 }
 
-- (void)loadPage:(NSDictionary *)parameters number:(NSUInteger)number videoIDs:(NSMutableOrderedSet<NSString *> *)videoIDs {
+// Calls back on a background queue, with nil if it failed
+- (void)browse:(NSDictionary *)parameters completion:(void (^)(id json))completion {
     NSMutableDictionary *body = [parameters mutableCopy];
     body[@"context"] = @{@"client": @{@"clientName": @"WEB_REMIX", @"clientVersion": @"1.20261215.01.00", @"hl": @"en"}};
 
@@ -92,8 +132,12 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
 
     [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        completion(data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil);
+    }] resume];
+}
 
+- (void)loadPage:(NSDictionary *)parameters number:(NSUInteger)number videoIDs:(NSMutableOrderedSet<NSString *> *)videoIDs {
+    [self browse:parameters completion:^(id json) {
         // Only look at the playlist itself, the page also contains suggestions
         NSMutableArray *songLists = [NSMutableArray array];
         collectValues(json, number == 1 ? @"musicPlaylistShelfRenderer" : @"onResponseReceivedActions", songLists);
@@ -118,7 +162,7 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
                 [self didLoadVideoIDs:videoIDs.array];
             }
         });
-    }] resume];
+    }];
 }
 
 - (void)didLoadVideoIDs:(NSArray<NSString *> *)videoIDs {
@@ -130,7 +174,15 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     }
 
     if ([YTMUAutoDownloader sharedInstance].isBlockedByCellular) {
-        [self showMessage:LOC(@"CELLULAR_BLOCKED")];
+        YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+            [self allowCellular];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self didLoadVideoIDs:videoIDs];
+            });
+        } actionTitle:LOC(@"YES")];
+        alertView.title = LOC(@"CELLULAR_DOWNLOAD");
+        alertView.subtitle = LOC(@"CELLULAR_BLOCKED");
+        [alertView show];
         return;
     }
 
@@ -150,6 +202,14 @@ static void collectValues(id object, NSString *key, NSMutableArray *values) {
     alertView.title = LOC(@"DOWNLOAD_PLAYLIST");
     alertView.subtitle = [NSString stringWithFormat:LOC(@"PLAYLIST_CONFIRM"), (long)videoIDs.count, (long)pendingIDs.count];
     [alertView show];
+}
+
+- (void)allowCellular {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:@"YTMUltimate"]];
+    settings[@"cellularDownload"] = @YES;
+    [defaults setObject:settings forKey:@"YTMUltimate"];
+    [[YTMUAutoDownloader sharedInstance] settingsDidChange];
 }
 
 #pragma mark - Downloading

@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "FFMpegDownloader.h"
+#import "PlaylistDownloadButton.h"
 #import "Headers/YTUIResources.h"
 #import "Headers/YTMActionSheetController.h"
 #import "Headers/YTMActionRowView.h"
@@ -41,6 +42,10 @@ static BOOL YTMU(NSString *key) {
 
     ELMNodeController *node = [self valueForKey:@"_controller"];
     UIGestureRecognizer *tapRecognizer = [self valueForKey:@"_tapRecognizer"];
+
+    if (YTMUHandlePlaylistDownloadTap(tapRecognizer.view, node.key)) {
+        return;
+    }
 
     if (![node.key isEqualToString:@"music_download_badge_1"]) {
         return %orig;
