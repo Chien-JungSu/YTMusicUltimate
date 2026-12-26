@@ -2,6 +2,7 @@
 #import <Network/Network.h>
 #import "FFMpegDownloader.h"
 #import "YTMUOfflineLibrary.h"
+#import "YTMUOfflineMode.h"
 #import "YTMULyrics.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/YTIThumbnailDetails_Thumbnail.h"
@@ -100,7 +101,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 }
 
 - (BOOL)canDownload {
-    return self.isOnline && !self.isBlockedByCellular;
+    return self.isOnline && !YTMUOfflineMode.isOn && !self.isBlockedByCellular;
 }
 
 - (void)settingsDidChange {

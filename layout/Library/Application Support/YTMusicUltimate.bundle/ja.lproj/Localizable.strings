@@ -21,6 +21,9 @@
 "CELLULAR_DOWNLOAD" = "Download over mobile data";
 "CELLULAR_DOWNLOAD_DESC" = "Applies to auto-download and playlist download. When off, they wait for Wi-Fi. Playback still uses mobile data";
 "CELLULAR_BLOCKED" = "You are on mobile data. Allow downloads over mobile data? You can turn this off in the player settings";
+"OFFLINE_MODE" = "オフラインモード";
+"OFFLINE_MODE_DESC" = "通信量を使わず、他のタブを無効にします";
+"NO_CONNECTION" = "インターネットに接続されていません";
 "DOWNLOAD_PLAYLIST" = "Download playlist";
 "PLAYLIST_PASTE_LINK" = "Paste a playlist link";
 "PLAYLIST_LOAD" = "Load";

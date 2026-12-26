@@ -1,4 +1,5 @@
 #import "YTMUTabBar.h"
+#import "YTMUOfflineMode.h"
 #import "Headers/YTPivotBarItemView.h"
 #import "Headers/YTIPivotBarItemRenderer.h"
 
@@ -108,6 +109,9 @@ static YTMUTabBar *tabBarOf(UIView *pivotBar) {
 
         [self setImage:[button imageForState:UIControlStateNormal] ofItem:item isSelected:NO];
         [self setImage:[button imageForState:UIControlStateSelected] ofItem:item isSelected:YES];
+
+        BOOL isEnabled = ![YTMUOfflineMode isTabDisabled:itemView.renderer.pivotIdentifier];
+        if (item.enabled != isEnabled) item.enabled = isEnabled;
 
         // The dot of a tab with something new
         UIView *dot = [itemView respondsToSelector:@selector(indicatorDot)] ? itemView.indicatorDot : nil;

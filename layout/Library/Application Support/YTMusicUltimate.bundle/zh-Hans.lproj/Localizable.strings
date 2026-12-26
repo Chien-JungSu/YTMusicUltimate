@@ -21,6 +21,9 @@
 "CELLULAR_DOWNLOAD" = "使用移动数据下载";
 "CELLULAR_DOWNLOAD_DESC" = "适用于自动下载和播放列表下载。关闭时会等到连上 Wi-Fi 才下载，播放歌曲仍会使用移动数据";
 "CELLULAR_BLOCKED" = "当前使用移动数据，要允许用移动数据下载吗？之后可以在播放器设置中关闭";
+"OFFLINE_MODE" = "离线模式";
+"OFFLINE_MODE_DESC" = "不使用网络流量，并停用其他标签页";
+"NO_CONNECTION" = "当前没有网络连接";
 "DOWNLOAD_PLAYLIST" = "下载播放列表";
 "PLAYLIST_PASTE_LINK" = "粘贴播放列表链接";
 "PLAYLIST_LOAD" = "读取";

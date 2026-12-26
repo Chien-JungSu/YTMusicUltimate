@@ -7,13 +7,14 @@ static BOOL YTMU(NSString *key) {
 }
 
 @interface YTMNavigationBarView : UIView
+- (id)appHeaderRenderer;
+- (NSUInteger)leftButtonsCount;
+- (void)setMusicLogoVisible:(BOOL)isVisible;
+- (void)ytmu_showLogo;
 @end
 
 @interface QTMButton : UIButton
 @property (nonatomic, copy, readwrite) NSString *accessibilityIdentifier;
-@end
-
-@interface YTMSortFilterButton : UIButton
 @end
 
 %hook QTMButton
@@ -32,24 +33,36 @@ static BOOL YTMU(NSString *key) {
 }
 %end
 
+static BOOL hidesFilterButton() {
+    return YTMU(@"YTMUltimateIsEnabled") && YTMU(@"hideFilterButton");
+}
+
+// The Library/Downloads button. It must not be added at all, the app adds and lays it out again otherwise.
 %hook YTMNavigationBarView
-- (void)layoutSubviews {
+- (NSArray *)addSortFilterLeftButtonForRenderer:(id)renderer asHeader:(BOOL)isHeader {
+    return hidesFilterButton() ? @[] : %orig;
+}
+
+- (void)setLeftButtonsFromAppHeaderRenderer {
     %orig;
+    [self ytmu_showLogo];
+}
 
-    NSArray *subviews = [self subviews];
+- (void)setLibraryAccountSwitcherLeftButton {
+    %orig;
+    [self ytmu_showLogo];
+}
 
-    UIView *sortFilterButton = nil;
-    for (UIView *subview in subviews) {
-        if ([subview isKindOfClass:NSClassFromString(@"YTMSortFilterButton")]) {
-            sortFilterButton = subview;
-            break;
-        }
-    }
+// The app hides it for the button
+%new
+- (void)ytmu_showLogo {
+    if (hidesFilterButton() && self.appHeaderRenderer && self.leftButtonsCount == 0) [self setMusicLogoVisible:YES];
+}
+%end
 
-    if (YTMU(@"YTMUltimateIsEnabled") && YTMU(@"hideFilterButton")) {
-        if (sortFilterButton != nil) {
-            [sortFilterButton removeFromSuperview];
-        }
-    }
+// Newer versions of the library also have it as chips above the songs. Without them it is the button again.
+%hook YTColdConfigMusicClientConfigImpl
+- (BOOL)enableLibraryContentSourceChipsClientChanges {
+    return hidesFilterButton() ? NO : %orig;
 }
 %end

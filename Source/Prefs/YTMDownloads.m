@@ -7,6 +7,7 @@
 #import "../YTMUTabBar.h"
 #import "../YTMUFolderBar.h"
 #import "../YTMUPlayingIndicator.h"
+#import "../YTMUOfflineMode.h"
 
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kGlassMiniPlayerHeight = 58; // With Liquid Glass it floats above the bars
@@ -15,6 +16,7 @@ static const CGFloat kGlassSpacing = 8;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 static const CGFloat kHeaderSpacing = 12;
 static const CGFloat kTotalHeight = 18;
+static const CGFloat kOfflineModeHeight = 40;
 static const CGFloat kFolderCoverSize = 96;
 static const CGFloat kCoverSize = 44;
 
@@ -22,6 +24,8 @@ static const CGFloat kCoverSize = 44;
 @property (nonatomic, copy) NSArray<YTMUOfflineSong *> *folderSongs; // audioFiles are those that match the search
 @property (nonatomic, copy) NSArray<YTMUOfflineSong *> *songsWithoutLyrics;
 @property (nonatomic, strong) UISearchTextField *searchField;
+@property (nonatomic, strong) UISwitch *offlineSwitch;
+@property (nonatomic, strong) UILabel *offlineLabel;
 @property (nonatomic, strong) UIStackView *folderInfo;
 @property (nonatomic, strong) UILabel *totalLabel; // Instead of it for the songs of all folders
 @property (nonatomic, strong) UIButton *folderCover;
@@ -95,6 +99,7 @@ static const CGFloat kCoverSize = 44;
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadData) name:@"ReloadDataNotification" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateOfflineMode) name:YTMUOfflineModeDidChange object:nil];
 }
 
 - (void)maybeShowEmptyState {
@@ -380,7 +385,7 @@ static const CGFloat kCoverSize = 44;
     self.totalLabel.font = [UIFont systemFontOfSize:14];
 
     [self setUpFolderInfo];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.searchField, scrollView, self.folderInfo, self.totalLabel, self.headerButtons]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.searchField, [self offlineModeRow], scrollView, self.folderInfo, self.totalLabel, self.headerButtons]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = kHeaderSpacing;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -416,12 +421,57 @@ static const CGFloat kCoverSize = 44;
     ]];
 }
 
+- (UIView *)offlineModeRow {
+    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"wifi.slash" withConfiguration:configuration]];
+    icon.tintColor = [UIColor whiteColor];
+    icon.contentMode = UIViewContentModeCenter;
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = LOC(@"OFFLINE_MODE");
+    title.textColor = [UIColor whiteColor];
+    title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.offlineLabel = [[UILabel alloc] init];
+    self.offlineLabel.textColor = [UIColor lightGrayColor];
+    self.offlineLabel.font = [UIFont systemFontOfSize:12];
+    self.offlineLabel.adjustsFontSizeToFitWidth = YES;
+    self.offlineLabel.minimumScaleFactor = 0.8;
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[title, self.offlineLabel]];
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.spacing = 1;
+
+    self.offlineSwitch = [[UISwitch alloc] init];
+    self.offlineSwitch.accessibilityLabel = LOC(@"OFFLINE_MODE");
+    [self.offlineSwitch addTarget:self action:@selector(didSwitchOfflineMode) forControlEvents:UIControlEventValueChanged];
+    [self.offlineSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self.offlineSwitch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[icon, labels, self.offlineSwitch]];
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 12;
+    row.layoutMarginsRelativeArrangement = YES;
+    row.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 4, 0, 4);
+    [row.heightAnchor constraintEqualToConstant:kOfflineModeHeight].active = YES;
+    [icon.widthAnchor constraintEqualToConstant:26].active = YES;
+    [self updateOfflineMode];
+    return row;
+}
+
+- (void)updateOfflineMode {
+    if (self.offlineSwitch.isOn != YTMUOfflineMode.isOn) [self.offlineSwitch setOn:YTMUOfflineMode.isOn animated:YES];
+    self.offlineLabel.text = YTMUOfflineMode.isOn || YTMUOfflineMode.isConnected ? LOC(@"OFFLINE_MODE_DESC") : LOC(@"NO_CONNECTION");
+}
+
+- (void)didSwitchOfflineMode {
+    YTMUOfflineMode.isOn = self.offlineSwitch.isOn;
+}
+
 - (void)updateHeaderHeight {
     self.folderInfo.hidden = !self.folder;
     self.totalLabel.hidden = self.folder || self.folderSongs.count == 0;
     self.headerButtons.hidden = self.folderSongs.count == 0;
 
-    CGFloat height = kNavigationBarSpace + 36 + kHeaderSpacing + 36 + kHeaderSpacing;
+    CGFloat height = kNavigationBarSpace + 36 + kHeaderSpacing + kOfflineModeHeight + kHeaderSpacing + 36 + kHeaderSpacing;
     if (!self.folderInfo.hidden) height += kFolderCoverSize + kHeaderSpacing;
     if (!self.totalLabel.hidden) height += kTotalHeight + kHeaderSpacing;
     if (!self.headerButtons.hidden) height += 40 + kHeaderSpacing;

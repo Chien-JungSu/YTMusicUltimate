@@ -2,6 +2,7 @@
 #import "YTMUOfflinePlayer.h"
 #import "YTMULyricsView.h"
 #import "YTMUGlass.h"
+#import "YTMUPlayerIcons.h"
 #import "Headers/Localization.h"
 
 static UIButton *iconButton(NSString *icon, CGFloat size, NSString *label, id target, SEL action) {
@@ -549,12 +550,13 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.lyricsButton.alpha = showsLyrics ? 1.0 : 0.4;
     self.lyricsButton.accessibilityTraits = UIAccessibilityTraitButton | (showsLyrics ? UIAccessibilityTraitSelected : 0);
 
-    self.shuffleButton.alpha = player.isShuffled ? 1.0 : 0.4;
-    self.shuffleButton.selected = NO;
+    [self.shuffleButton setImage:[YTMUPlayerIcons shuffleIconActive:player.isShuffled] forState:UIControlStateNormal];
+    self.shuffleButton.tintColor = player.isShuffled ? YTMUPlayerIcons.activeColor : [UIColor whiteColor];
     self.shuffleButton.accessibilityTraits = UIAccessibilityTraitButton | (player.isShuffled ? UIAccessibilityTraitSelected : 0);
-    self.repeatButton.alpha = player.repeatMode == YTMUOfflineRepeatOff ? 0.4 : 1.0;
-    self.repeatButton.accessibilityTraits = UIAccessibilityTraitButton | (player.repeatMode == YTMUOfflineRepeatOff ? 0 : UIAccessibilityTraitSelected);
-    [self.repeatButton setImage:[UIImage systemImageNamed:player.repeatMode == YTMUOfflineRepeatOne ? @"repeat.1" : @"repeat"] forState:UIControlStateNormal];
+    BOOL repeats = player.repeatMode != YTMUOfflineRepeatOff;
+    [self.repeatButton setImage:[YTMUPlayerIcons repeatIconActive:repeats isOne:player.repeatMode == YTMUOfflineRepeatOne] forState:UIControlStateNormal];
+    self.repeatButton.tintColor = repeats ? YTMUPlayerIcons.activeColor : [UIColor whiteColor];
+    self.repeatButton.accessibilityTraits = UIAccessibilityTraitButton | (repeats ? UIAccessibilityTraitSelected : 0);
 
     [self refreshTime];
 }
