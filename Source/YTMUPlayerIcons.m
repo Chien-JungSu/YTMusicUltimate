@@ -5,14 +5,14 @@ static const CGFloat kLineWidth = 2;
 @implementation YTMUPlayerIcons
 
 + (UIColor *)activeColor {
-    return [UIColor colorWithRed:1.0 green:0.0 blue:0.2 alpha:1.0]; // YouTube's red
+    return [UIColor colorWithRed:1.0 green:0.35 blue:0.48 alpha:1.0]; // YouTube's red, but softer
 }
 
-// The icon is 20 high. There is space for the dot on both sides, so that it stays in the middle.
+// The icon is 20 high, or 28 with the dot. Both are in the middle of the same space.
 + (UIImage *)iconWithWidth:(CGFloat)width isActive:(BOOL)isActive drawing:(void (^)(void))drawing {
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(width + 2, 38)];
     UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        CGContextTranslateCTM(context.CGContext, 1, 9);
+        CGContextTranslateCTM(context.CGContext, 1, isActive ? 5 : 9);
         [[UIColor blackColor] set];
         drawing();
         if (isActive) [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(width / 2 - 2, 24, 4, 4)] fill];
