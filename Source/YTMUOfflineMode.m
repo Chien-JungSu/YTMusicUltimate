@@ -59,22 +59,31 @@ static BOOL isRemote(const struct sockaddr *address) {
     return NO;
 }
 
-static BOOL blocks(const struct sockaddr *address) {
-    if (!atomic_load(&isBlocking) || !isRemote(address)) return NO;
-    errno = ENETUNREACH;
-    return YES;
+static BOOL isConnectedToRemote(int socket) {
+    struct sockaddr_storage address = {0};
+    socklen_t length = sizeof(address);
+    return getpeername(socket, (struct sockaddr *)&address, &length) == 0 && isRemote((struct sockaddr *)&address);
+}
+
+// The same error as without a network
+static BOOL blocks(int socket, const struct sockaddr *address) {
+    if (!atomic_load(&isBlocking)) return NO;
+    int previousError = errno;
+    BOOL isBlocked = address ? isRemote(address) : isConnectedToRemote(socket);
+    errno = isBlocked ? ENETUNREACH : previousError;
+    return isBlocked;
 }
 
 static int replacedConnect(int socket, const struct sockaddr *address, socklen_t length) {
-    return blocks(address) ? -1 : originalConnect(socket, address, length);
+    return blocks(socket, address) ? -1 : originalConnect(socket, address, length);
 }
 
 static ssize_t replacedSendto(int socket, const void *data, size_t size, int flags, const struct sockaddr *address, socklen_t length) {
-    return blocks(address) ? -1 : originalSendto(socket, data, size, flags, address, length);
+    return blocks(socket, address) ? -1 : originalSendto(socket, data, size, flags, address, length);
 }
 
 static ssize_t replacedSendmsg(int socket, const struct msghdr *message, int flags) {
-    return message && blocks(message->msg_name) ? -1 : originalSendmsg(socket, message, flags);
+    return message && blocks(socket, message->msg_name) ? -1 : originalSendmsg(socket, message, flags);
 }
 
 static int replacedGetaddrinfo(const char *host, const char *service, const struct addrinfo *hints, struct addrinfo **result) {
@@ -134,9 +143,11 @@ static void replaceImports(const struct mach_header_64 *header, intptr_t slide) 
 static void closeConnections(void) {
     int count = MIN(getdtablesize(), 4096);
     for (int descriptor = 0; descriptor < count; descriptor++) {
-        struct sockaddr_storage address = {0};
-        socklen_t length = sizeof(address);
-        if (getpeername(descriptor, (struct sockaddr *)&address, &length) != 0 || !isRemote((struct sockaddr *)&address)) continue;
+        // Not those for datagrams: reading returns nothing without an address then, which the app's QUIC
+        // library doesn't expect and aborts. They end because nothing can be sent anymore.
+        int type = 0;
+        socklen_t length = sizeof(type);
+        if (getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &type, &length) != 0 || type != SOCK_STREAM || !isConnectedToRemote(descriptor)) continue;
         int yes = 1;
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
         shutdown(descriptor, SHUT_RDWR); // Its owner still has to close it
