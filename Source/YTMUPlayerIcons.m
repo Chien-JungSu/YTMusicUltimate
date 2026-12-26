@@ -5,7 +5,7 @@ static const CGFloat kLineWidth = 2;
 @implementation YTMUPlayerIcons
 
 + (UIColor *)activeColor {
-    return [UIColor colorWithRed:1.0 green:0.35 blue:0.48 alpha:1.0]; // YouTube's red, but softer
+    return [UIColor colorWithRed:1.0 green:0.48 blue:0.58 alpha:1.0]; // A soft pink
 }
 
 // The icon is 20 high, or 28 with the dot. Both are in the middle of the same space.
