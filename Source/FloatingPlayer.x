@@ -153,6 +153,7 @@ static void updateGlass(YTMWatchView *watchView) {
     %orig;
     if (!YTMUGlass.isEnabled || layout != kMinimizedLayout) return;
     CGRect frame = self.miniPlayerView.frame;
+    frame.origin.y = 0; // The app aligns the middle of its usual height with the one of the cover
     frame.size.height = kGlassMiniPlayerHeight;
     self.miniPlayerView.frame = frame;
 }
