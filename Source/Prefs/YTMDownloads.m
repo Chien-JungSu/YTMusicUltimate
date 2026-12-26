@@ -35,6 +35,7 @@ static const CGFloat kCoverSize = 44;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
 @property (nonatomic, copy) NSString *folder; // nil shows the songs of all folders
 @property (nonatomic, strong) UIView *header;
+@property (nonatomic, copy) NSString *markedPath; // Of the song that is marked as current
 @property (nonatomic, strong) UIStackView *chips;
 @property (nonatomic, strong) UISegmentedControl *folderControl; // Instead of most chips with Liquid Glass
 @property (nonatomic, strong) UIStackView *headerButtons;
@@ -143,7 +144,21 @@ static const CGFloat kCoverSize = 44;
 
 - (void)playerDidChange {
     [self updateMiniPlayerPosition];
-    [self reloadTable]; // Marks the current song
+
+    // Only a new song needs new rows, the bars of the current one move on from where they are
+    YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
+    NSString *path = player.isActive ? player.currentSong.path : nil;
+    if (path == self.markedPath || [path isEqualToString:self.markedPath]) {
+        for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+            if (!path || indexPath.section != 0 || indexPath.row >= (NSInteger)self.audioFiles.count) continue;
+            if (![self.audioFiles[indexPath.row].path isEqualToString:path]) continue;
+            UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
+            [YTMUPlayingIndicator showOnView:cell.imageView isVisible:YES isPlaying:player.isPlaying];
+        }
+        return;
+    }
+    self.markedPath = path;
+    [self reloadTable];
 }
 
 // The app's own bars cover the bottom of this page
