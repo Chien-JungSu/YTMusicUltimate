@@ -616,16 +616,10 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[[YTMUOfflineQueuePage alloc] initWithStyle:UITableViewStylePlain]];
     navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
-    // A third of the screen, dragging it or its list up makes it large
+    // Half of the screen, dragging it or its list up makes it large
     if (@available(iOS 15.0, *)) {
         UISheetPresentationController *sheet = navigation.sheetPresentationController;
-        UISheetPresentationControllerDetent *small = [UISheetPresentationControllerDetent mediumDetent];
-        if (@available(iOS 16.0, *)) {
-            small = [UISheetPresentationControllerDetent customDetentWithIdentifier:@"third" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
-                return MAX(260, context.maximumDetentValue / 3);
-            }];
-        }
-        sheet.detents = @[small, [UISheetPresentationControllerDetent largeDetent]];
+        sheet.detents = @[[UISheetPresentationControllerDetent mediumDetent], [UISheetPresentationControllerDetent largeDetent]];
         sheet.prefersGrabberVisible = YES;
     }
     [self presentViewController:navigation animated:YES completion:nil];
