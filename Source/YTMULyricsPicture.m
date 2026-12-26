@@ -9,7 +9,7 @@
 #import <OSLog/OSLog.h>
 #import <dlfcn.h>
 
-static const CGSize kPictureSize = {960, 360};
+static const CGSize kPictureSize = {960, 240};
 static const NSTimeInterval kOpenInterval = 0.05;
 static const NSUInteger kOpenAttempts = 120;
 static NSString *const kKindKey = @"YTMUltimateLyricsPictureKind";
@@ -43,6 +43,7 @@ API_AVAILABLE(ios(15.0))
 @property (nonatomic) NSUInteger startCount;
 @property (nonatomic, strong) NSError *startError;
 @property (nonatomic) BOOL wasOpenedByHand;
+@property (nonatomic) BOOL isRestoring; // Tapped to get back to the app, not closed
 @end
 
 @implementation YTMULyricsPictureController
@@ -228,8 +229,9 @@ API_AVAILABLE(ios(15.0))
     return YTMUNowLyrics.isAvailable ? YTMUNowLyrics.line : [YTMUOfflinePlayer sharedInstance].currentSong.title ?: @"";
 }
 
+// Only for songs without lyrics, to keep it small
 - (NSString *)secondText {
-    return YTMUNowLyrics.isAvailable ? YTMUNowLyrics.nextLine : [YTMUOfflinePlayer sharedInstance].currentSong.artist ?: @"";
+    return YTMUNowLyrics.isAvailable ? @"" : [YTMUOfflinePlayer sharedInstance].currentSong.artist ?: @"";
 }
 
 - (NSString *)shownState {
@@ -266,7 +268,7 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
     if (!layer) return;
 
     if (!self.lineView) {
-        self.lineView = [[YTMULyricsLineView alloc] initWithFrame:CGRectMake(0, 0, kPictureSize.width - 80, 215)];
+        self.lineView = [[YTMULyricsLineView alloc] initWithFrame:CGRectMake(0, 0, kPictureSize.width - 80, 204)];
         self.lineView.fontSize = 72;
         self.lineView.minimumFontSize = 32;
         self.lineView.isCentered = YES;
@@ -289,11 +291,15 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
         UIRectFill(CGRectMake(0, 0, kPictureSize.width, kPictureSize.height));
         if (YTMUNowLyrics.isAvailable && (YTMUNowLyrics.showsFurigana || YTMUNowLyrics.showsRomaji)) {
             CGContextSaveGState(context);
-            CGContextTranslateCTM(context, 40, 20);
+            CGContextTranslateCTM(context, 40, 18);
             [self.lineView drawRect:self.lineView.bounds];
             CGContextRestoreGState(context);
-        } else drawText([self firstText], CGRectMake(40, 30, kPictureSize.width - 80, 200), 76, 44, UIFontWeightBold, [UIColor whiteColor]);
-        drawText([self secondText], CGRectMake(40, 240, kPictureSize.width - 80, 90), 42, 30, UIFontWeightMedium, [UIColor colorWithWhite:0.62 alpha:1.0]);
+        } else if (YTMUNowLyrics.isAvailable) {
+            drawText([self firstText], CGRectMake(40, 18, kPictureSize.width - 80, 204), 76, 44, UIFontWeightBold, [UIColor whiteColor]);
+        } else {
+            drawText([self firstText], CGRectMake(40, 18, kPictureSize.width - 80, 130), 68, 40, UIFontWeightBold, [UIColor whiteColor]);
+            drawText([self secondText], CGRectMake(40, 152, kPictureSize.width - 80, 70), 42, 30, UIFontWeightMedium, [UIColor colorWithWhite:0.62 alpha:1.0]);
+        }
         UIGraphicsPopContext();
         if (self.callImageView) {
             CGImageRef image = CGBitmapContextCreateImage(context);
@@ -353,6 +359,7 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
     self.isStarting = YES;
+    self.isRestoring = NO;
 }
 
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
@@ -368,6 +375,14 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
     if (self.pauseDate && -self.pauseDate.timeIntervalSinceNow < 1) [[YTMUOfflinePlayer sharedInstance] play];
     self.pauseDate = nil;
+
+    // A tap goes back to the app and closes it, but it was opened there to stay
+    BOOL opensAgain = self.isRestoring && self.wasOpenedByHand;
+    self.isRestoring = NO;
+    if (!opensAgain) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([YTMUNowLyrics isOn:YTMULyricsInPictureInPicture] && [YTMUOfflinePlayer sharedInstance].isActive) [self open];
+    });
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {
@@ -377,6 +392,7 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler {
+    self.isRestoring = YES;
     completionHandler(YES);
 }
 
