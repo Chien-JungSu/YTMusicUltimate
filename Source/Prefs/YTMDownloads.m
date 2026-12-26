@@ -36,6 +36,7 @@ static const CGFloat kCoverSize = 44;
 @property (nonatomic, copy) NSString *folder; // nil shows the songs of all folders
 @property (nonatomic, strong) UIView *header;
 @property (nonatomic, strong) UIStackView *chips;
+@property (nonatomic, strong) UISegmentedControl *folderControl; // Instead of most chips with Liquid Glass
 @property (nonatomic, strong) UIStackView *headerButtons;
 @property (nonatomic, copy) NSArray<NSString *> *folders;
 @property (nonatomic, strong) UIView *selectionBar;
@@ -503,12 +504,16 @@ static const CGFloat kCoverSize = 44;
 
 // The first two are all songs and the default folder
 - (void)updateChips {
-    for (UIView *chip in self.chips.arrangedSubviews) [chip removeFromSuperview];
-
     NSMutableArray<NSString *> *titles = [NSMutableArray arrayWithObjects:LOC(@"ALL_FOLDERS"), [YTMUOfflineLibrary displayNameOfFolder:@""], nil];
     [titles addObjectsFromArray:self.folders];
     NSUInteger selectedIndex = !self.folder ? 0 : self.folder.length == 0 ? 1 : [self.folders indexOfObject:self.folder] + 2;
 
+    if (YTMUGlass.isEnabled) {
+        [self updateFolderControlWithTitles:titles selectedIndex:selectedIndex];
+        return;
+    }
+
+    for (UIView *chip in self.chips.arrangedSubviews) [chip removeFromSuperview];
     [titles enumerateObjectsUsingBlock:^(NSString *title, NSUInteger index, BOOL *stop) {
         UIButton *chip = [self chipWithTitle:title isSelected:index == selectedIndex action:@selector(didTapChip:)];
         chip.tag = index;
@@ -518,6 +523,35 @@ static const CGFloat kCoverSize = 44;
     UIButton *addChip = [self chipWithTitle:@"+" isSelected:NO action:@selector(createFolder)];
     addChip.accessibilityLabel = LOC(@"NEW_FOLDER");
     [self.chips addArrangedSubview:addChip];
+}
+
+// The system's glass flows from segment to segment, also while dragging. So it has to stay the same
+// control when another folder is chosen.
+- (void)updateFolderControlWithTitles:(NSArray<NSString *> *)titles selectedIndex:(NSUInteger)selectedIndex {
+    NSMutableArray<NSString *> *oldTitles = [NSMutableArray array];
+    for (NSUInteger index = 0; index < self.folderControl.numberOfSegments; index++) {
+        [oldTitles addObject:[self.folderControl titleForSegmentAtIndex:index] ?: @""];
+    }
+
+    if (!self.folderControl || ![oldTitles isEqualToArray:titles]) {
+        for (UIView *chip in self.chips.arrangedSubviews) [chip removeFromSuperview];
+
+        self.folderControl = [[UISegmentedControl alloc] initWithItems:titles];
+        self.folderControl.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        self.folderControl.apportionsSegmentWidthsByContent = YES;
+        [self.folderControl setTitleTextAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]} forState:UIControlStateNormal];
+        [self.folderControl addTarget:self action:@selector(didChooseFolder:) forControlEvents:UIControlEventValueChanged];
+        [self.chips addArrangedSubview:self.folderControl];
+
+        UIButton *addButton = [self chipWithTitle:@"+" isSelected:NO action:@selector(createFolder)];
+        addButton.accessibilityLabel = LOC(@"NEW_FOLDER");
+        [self.chips addArrangedSubview:addButton];
+    }
+    if (self.folderControl.selectedSegmentIndex != (NSInteger)selectedIndex) self.folderControl.selectedSegmentIndex = selectedIndex;
+}
+
+- (void)didChooseFolder:(UISegmentedControl *)control {
+    [self showFolderAtIndex:control.selectedSegmentIndex];
 }
 
 - (UIButton *)chipWithTitle:(NSString *)title isSelected:(BOOL)isSelected action:(SEL)action {
@@ -541,10 +575,14 @@ static const CGFloat kCoverSize = 44;
 }
 
 - (void)didTapChip:(UIButton *)chip {
-    if (chip.tag == 0) {
+    [self showFolderAtIndex:chip.tag];
+}
+
+- (void)showFolderAtIndex:(NSInteger)index {
+    if (index <= 0) {
         [self showFolder:nil];
     } else {
-        [self showFolder:chip.tag == 1 ? @"" : self.folders[chip.tag - 2]];
+        [self showFolder:index == 1 ? @"" : self.folders[index - 2]];
     }
 }
 

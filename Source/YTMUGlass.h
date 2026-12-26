@@ -12,6 +12,7 @@
 + (UIVisualEffect *)effect;
 // A radius of 0 is a capsule
 + (UIVisualEffectView *)viewWithRadius:(CGFloat)radius;
++ (void)setRadius:(CGFloat)radius ofView:(UIView *)view;
 // Pins the content to the edges of a new capsule
 + (UIVisualEffectView *)viewAround:(UIView *)content insets:(UIEdgeInsets)insets;
 

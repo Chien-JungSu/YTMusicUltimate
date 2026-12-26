@@ -120,7 +120,7 @@
 "OLED_DARK_KEYBOARD_DESC" = "启用OLED深色键盘";
 "LOW_CONTRAST" = "低对比度";
 "LOW_CONTRAST_DESC" = "降低文字和按钮的对比度";
-"LIQUID_GLASS_DESC" = "离线歌曲和离线播放画面使用 Liquid Glass 设计。重新启动 App 后生效";
+"LIQUID_GLASS_DESC" = "迷你播放器和离线歌曲画面使用 Liquid Glass 设计。重新启动 App 后生效";
 "FLOATING_TAB_BAR" = "悬浮标签栏";
 "FLOATING_TAB_BAR_DESC" = "启用 App 内置的悬浮标签栏。重新启动 App 后生效";
 

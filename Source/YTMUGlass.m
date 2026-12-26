@@ -80,13 +80,16 @@ static BOOL isOn(NSString *key) {
     UIVisualEffectView *view = [[UIVisualEffectView alloc] initWithEffect:[self effect]];
     view.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     view.translatesAutoresizingMaskIntoConstraints = NO;
+    [self setRadius:radius ofView:view];
+    return view;
+}
 
++ (void)setRadius:(CGFloat)radius ofView:(UIView *)view {
     Class<YTMUCornerConfiguration> configurationClass = NSClassFromString(@"UICornerConfiguration");
     Class<YTMUCornerRadius> radiusClass = NSClassFromString(@"UICornerRadius");
     if (configurationClass && radiusClass && [view respondsToSelector:@selector(setCornerConfiguration:)]) {
         view.cornerConfiguration = radius > 0 ? [configurationClass configurationWithRadius:[radiusClass fixedRadius:radius]] : [configurationClass capsuleConfiguration];
     }
-    return view;
 }
 
 + (UIVisualEffectView *)viewAround:(UIView *)content insets:(UIEdgeInsets)insets {
