@@ -10,4 +10,5 @@
 @property (nonatomic, strong) NSMutableArray<YTMUOfflineSong *> *audioFiles;
 @property (nonatomic, strong) UIImageView *imageView;
 @property (nonatomic, strong) UILabel *label;
+- (void)scrollToTop;
 @end

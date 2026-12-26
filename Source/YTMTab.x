@@ -106,4 +106,23 @@ static void addDownloadsTab(YTIPivotBarRenderer *renderer) {
         }
     }
 }
+
+// The app calls one of these when the tab that is already open is tapped, but only knows its own pages
+- (void)scrollToTop {
+    if (![self ytmu_scrollDownloadsToTop]) %orig;
+}
+
+- (void)scrollToTopAndPullToRefresh {
+    if (![self ytmu_scrollDownloadsToTop]) %orig;
+}
+
+%new
+- (BOOL)ytmu_scrollDownloadsToTop {
+    for (UIViewController *controller in self.childViewControllers) {
+        if (![controller isKindOfClass:[YTMDownloads class]]) continue;
+        [(YTMDownloads *)controller scrollToTop];
+        return YES;
+    }
+    return NO;
+}
 %end
