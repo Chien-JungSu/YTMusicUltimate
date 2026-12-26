@@ -109,9 +109,10 @@ static const CGFloat kQueueCoverSize = 48;
     button.frame = CGRectMake(0, 0, 34, 34);
     button.backgroundColor = [UIColor whiteColor];
     button.layer.cornerRadius = 17;
-    button.tintColor = [UIColor blackColor];
     UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightBold];
-    [button setImage:[UIImage systemImageNamed:isPlaying ? @"pause.fill" : @"play.fill" withConfiguration:configuration] forState:UIControlStateNormal];
+    UIImage *icon = [UIImage systemImageNamed:isPlaying ? @"pause.fill" : @"play.fill" withConfiguration:configuration];
+    // The cell changes the tint color of the button
+    [button setImage:[icon imageWithTintColor:[UIColor blackColor] renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
     button.accessibilityLabel = isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
     [button addTarget:[YTMUOfflinePlayer sharedInstance] action:@selector(togglePlaying) forControlEvents:UIControlEventTouchUpInside];
     return button;
