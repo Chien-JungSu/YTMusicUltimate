@@ -36,6 +36,8 @@ extern NSString *const YTMUOfflinePlayerDidProgress;
 - (void)playNext;
 - (void)playPrevious; // Or the start of the song, like the button of other players
 - (void)playPreviousSong; // For swipes, which look like they change the song
+- (YTMUOfflineSong *)nextSong; // What playNext plays
+- (YTMUOfflineSong *)previousSong; // nil for the first one
 - (void)seekToTime:(NSTimeInterval)time;
 - (void)deactivate;
 

@@ -687,15 +687,66 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
 #pragma mark - Mini player
 
+// The cover and names of a song
+@interface YTMUOfflineMiniSongView : UIStackView
+@property (nonatomic, strong) YTMUOfflineSong *song;
+@end
+
+@implementation YTMUOfflineMiniSongView {
+    UIImageView *_coverView;
+    UILabel *_titleLabel;
+    UILabel *_artistLabel;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    BOOL isGlass = YTMUGlass.isEnabled;
+
+    _coverView = [[UIImageView alloc] init];
+    _coverView.contentMode = UIViewContentModeScaleAspectFill;
+    _coverView.tintColor = [UIColor lightGrayColor];
+    _coverView.layer.cornerRadius = isGlass ? 12 : 4;
+    _coverView.clipsToBounds = YES;
+    CGFloat coverSize = isGlass ? 40 : 44;
+    [_coverView.widthAnchor constraintEqualToConstant:coverSize].active = YES;
+    [_coverView.heightAnchor constraintEqualToConstant:coverSize].active = YES;
+
+    _titleLabel = [[UILabel alloc] init];
+    _titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    _titleLabel.textColor = [UIColor whiteColor];
+    _artistLabel = [[UILabel alloc] init];
+    _artistLabel.font = [UIFont systemFontOfSize:13];
+    _artistLabel.textColor = [UIColor lightGrayColor];
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _artistLabel]];
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.spacing = 2;
+
+    [self addArrangedSubview:_coverView];
+    [self addArrangedSubview:labels];
+    self.alignment = UIStackViewAlignmentCenter;
+    self.spacing = 12;
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+    return self;
+}
+
+- (void)setSong:(YTMUOfflineSong *)song {
+    if (song != _song) _coverView.image = song ? [song loadCover] ?: [UIImage systemImageNamed:@"music.note"] : nil;
+    _song = song;
+    _titleLabel.text = song.title;
+    _artistLabel.text = song.artist;
+}
+
+@end
+
 @interface YTMUOfflineMiniPlayer () <UIGestureRecognizerDelegate>
-@property (nonatomic, strong) UIView *songView; // Moves with the finger
-@property (nonatomic, strong) UIImageView *coverView;
-@property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UILabel *artistLabel;
+@property (nonatomic, strong) UIView *songArea;
+@property (nonatomic, strong) YTMUOfflineMiniSongView *songView; // Moves with the finger
+@property (nonatomic, strong) YTMUOfflineMiniSongView *otherSongView; // Next to it, the one that a swipe leads to
 @property (nonatomic, strong) UIButton *playButton;
 @property (nonatomic, strong) UIProgressView *progressView;
 @property (nonatomic) BOOL isSwipingUp;
-@property (nonatomic, strong) YTMUOfflineSong *shownSong;
+@property (nonatomic) BOOL isChangingSong;
 @end
 
 @implementation YTMUOfflineMiniPlayer
@@ -718,34 +769,25 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     }
     self.hidden = YES;
 
-    self.coverView = [[UIImageView alloc] init];
-    self.coverView.contentMode = UIViewContentModeScaleAspectFill;
-    self.coverView.tintColor = [UIColor lightGrayColor];
-    self.coverView.layer.cornerRadius = isGlass ? 12 : 4;
-    self.coverView.clipsToBounds = YES;
-
-    self.titleLabel = [[UILabel alloc] init];
-    self.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    self.titleLabel.textColor = [UIColor whiteColor];
-    self.artistLabel = [[UILabel alloc] init];
-    self.artistLabel.font = [UIFont systemFontOfSize:13];
-    self.artistLabel.textColor = [UIColor lightGrayColor];
-    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
-    labels.axis = UILayoutConstraintAxisVertical;
-    labels.spacing = 2;
-
     self.playButton = iconButton(@"play.fill", 22, LOC(@"PLAY"), self, @selector(togglePlaying));
     UIButton *nextButton = iconButton(@"forward.end.fill", 20, LOC(@"NEXT"), self, @selector(playNext));
 
-    UIStackView *songStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.coverView, labels]];
-    songStack.alignment = UIStackViewAlignmentCenter;
-    songStack.spacing = 12;
-    songStack.translatesAutoresizingMaskIntoConstraints = NO;
-    self.songView = songStack;
+    // Up to the rounded edge, where the songs disappear
     UIView *songArea = [[UIView alloc] init];
     songArea.clipsToBounds = YES;
-    [songArea addSubview:songStack];
     [songArea setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
+    self.songArea = songArea;
+    self.songView = [[YTMUOfflineMiniSongView alloc] init];
+    self.otherSongView = [[YTMUOfflineMiniSongView alloc] init];
+    self.otherSongView.hidden = YES;
+    for (UIView *view in @[self.songView, self.otherSongView]) {
+        [songArea addSubview:view];
+        [NSLayoutConstraint activateConstraints:@[
+            [view.leadingAnchor constraintEqualToAnchor:songArea.leadingAnchor constant:isGlass ? 9 : 12],
+            [view.trailingAnchor constraintEqualToAnchor:songArea.trailingAnchor],
+            [view.centerYAnchor constraintEqualToAnchor:songArea.centerYAnchor]
+        ]];
+    }
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[songArea, self.playButton, nextButton]];
     stack.alignment = UIStackViewAlignmentCenter;
@@ -759,17 +801,11 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.progressView.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.progressView];
 
-    CGFloat coverSize = isGlass ? 40 : 44;
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:isGlass ? 9 : 12],
+        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
         [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [songStack.topAnchor constraintEqualToAnchor:songArea.topAnchor],
-        [songStack.bottomAnchor constraintEqualToAnchor:songArea.bottomAnchor],
-        [songStack.leadingAnchor constraintEqualToAnchor:songArea.leadingAnchor],
-        [songStack.trailingAnchor constraintEqualToAnchor:songArea.trailingAnchor],
-        [self.coverView.widthAnchor constraintEqualToConstant:coverSize],
-        [self.coverView.heightAnchor constraintEqualToConstant:coverSize],
+        [songArea.heightAnchor constraintEqualToAnchor:self.heightAnchor],
         [self.playButton.widthAnchor constraintEqualToConstant:44],
         [self.playButton.heightAnchor constraintEqualToConstant:44],
         [nextButton.widthAnchor constraintEqualToConstant:44],
@@ -789,18 +825,21 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     return self;
 }
 
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (!YTMUGlass.isEnabled) return;
+    BOOL isRTL = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    self.songArea.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2;
+    self.songArea.layer.maskedCorners = isRTL ? kCALayerMaxXMinYCorner | kCALayerMaxXMaxYCorner : kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner;
+}
+
 - (void)refresh {
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
     YTMUOfflineSong *song = player.currentSong;
     self.hidden = !player.isActive || !song;
     if (self.hidden) return;
 
-    if (song != self.shownSong) {
-        self.coverView.image = [song loadCover] ?: [UIImage systemImageNamed:@"music.note"];
-        self.shownSong = song;
-    }
-    self.titleLabel.text = song.title;
-    self.artistLabel.text = song.artist;
+    self.songView.song = song;
     [self.playButton setImage:[UIImage systemImageNamed:player.isPlaying ? @"pause.fill" : @"play.fill"] forState:UIControlStateNormal];
     self.playButton.accessibilityLabel = player.isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
     [self refreshTime];
@@ -824,6 +863,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
     if (![recognizer isKindOfClass:[UIPanGestureRecognizer class]]) return [super gestureRecognizerShouldBegin:recognizer];
+    if (self.isChangingSong) return NO;
     CGPoint velocity = [(UIPanGestureRecognizer *)recognizer velocityInView:self];
     return fabs(velocity.x) > fabs(velocity.y) || velocity.y < 0;
 }
@@ -838,42 +878,65 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     } else if (self.isSwipingUp) {
         if (pan.state == UIGestureRecognizerStateEnded && (distance.y < -30 || velocity.y < -500)) [self openPage];
     } else if (pan.state == UIGestureRecognizerStateChanged) {
-        self.songView.transform = CGAffineTransformMakeTranslation(distance.x, 0);
-        self.songView.alpha = 1 - 0.6 * MIN(fabs(distance.x) / 200, 1);
+        [self showOtherSongForDistance:distance.x];
     } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
         // A swipe back in the other direction cancels it
         BOOL isFarEnough = fabs(distance.x) > 70 || fabs(velocity.x) > 500;
         BOOL changesSong = pan.state == UIGestureRecognizerStateEnded && isFarEnough && distance.x * velocity.x >= 0;
-        if (changesSong) {
-            [self changeSongToNext:distance.x < 0];
+        [self showOtherSongForDistance:distance.x];
+        if (changesSong && !self.otherSongView.hidden) {
+            [self changeSongToNext:distance.x < 0 velocity:velocity.x];
         } else {
-            [self returnSongView];
+            [self returnSongViewWithDistance:distance.x];
         }
     }
 }
 
-- (void)returnSongView {
-    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-        self.songView.transform = CGAffineTransformIdentity;
-        self.songView.alpha = 1;
-    } completion:nil];
+// One comes in as far as the other goes out
+- (void)moveSongsBy:(CGFloat)distance otherIsNext:(BOOL)isNext {
+    CGFloat width = CGRectGetWidth(self.songArea.bounds);
+    self.songView.transform = CGAffineTransformMakeTranslation(distance, 0);
+    self.otherSongView.transform = CGAffineTransformMakeTranslation(distance + (isNext ? width : -width), 0);
 }
 
-- (void)changeSongToNext:(BOOL)isNext {
-    CGFloat width = CGRectGetWidth(self.songView.bounds) * (isNext ? -1 : 1);
-    [UIView animateWithDuration:0.15 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
-        self.songView.transform = CGAffineTransformMakeTranslation(width, 0);
-        self.songView.alpha = 0;
+- (void)showOtherSongForDistance:(CGFloat)distance {
+    YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
+    YTMUOfflineSong *song = distance == 0 ? nil : distance < 0 ? [player nextSong] : [player previousSong];
+    if (song) self.otherSongView.song = song;
+    self.otherSongView.hidden = !song;
+
+    CGFloat width = CGRectGetWidth(self.songArea.bounds);
+    if (!song) distance *= 0.25; // There is nothing before the first song
+    [self moveSongsBy:MIN(MAX(distance, -width), width) otherIsNext:distance < 0];
+}
+
+- (void)returnSongViewWithDistance:(CGFloat)distance {
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:1 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [self moveSongsBy:0 otherIsNext:distance < 0];
     } completion:^(BOOL finished) {
+        if (finished) self.otherSongView.hidden = YES;
+    }];
+}
+
+- (void)changeSongToNext:(BOOL)isNext velocity:(CGFloat)velocity {
+    self.isChangingSong = YES;
+    CGFloat target = CGRectGetWidth(self.songArea.bounds) * (isNext ? -1 : 1);
+    CGFloat remaining = target - self.songView.transform.tx;
+    CGFloat springVelocity = fabs(remaining) > 1 ? MIN(MAX(velocity / remaining, 0), 10) : 0;
+    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:1 initialSpringVelocity:springVelocity options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [self moveSongsBy:target otherIsNext:isNext];
+    } completion:^(BOOL finished) {
+        self.isChangingSong = NO;
         YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
         if (isNext) {
             [player playNext];
         } else {
             [player playPreviousSong];
         }
-        // The new one comes from the other side
-        self.songView.transform = CGAffineTransformMakeTranslation(-width, 0);
-        [self returnSongView];
+        // Now the first view shows the same song as the other one, and takes its place
+        [self refresh];
+        self.songView.transform = CGAffineTransformIdentity;
+        self.otherSongView.hidden = YES;
     }];
 }
 

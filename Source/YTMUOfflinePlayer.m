@@ -304,6 +304,16 @@ static void saveSetting(NSString *key, NSInteger value) {
     }
 }
 
+- (YTMUOfflineSong *)nextSong {
+    NSUInteger index = [self currentIndex];
+    return index == NSNotFound ? nil : self.songs[(index + 1) % self.songs.count];
+}
+
+- (YTMUOfflineSong *)previousSong {
+    NSUInteger index = [self currentIndex];
+    return index == NSNotFound || index == 0 ? nil : self.songs[index - 1];
+}
+
 - (void)seekToTime:(NSTimeInterval)time {
     [self.player seekToTime:CMTimeMakeWithSeconds(MAX(0, time), 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
         dispatch_async(dispatch_get_main_queue(), ^{
