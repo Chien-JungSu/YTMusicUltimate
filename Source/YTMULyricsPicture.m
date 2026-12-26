@@ -1,7 +1,9 @@
 #import "YTMULyricsPicture.h"
+#import "YTMULyricsLineView.h"
 #import "YTMUNowLyrics.h"
 #import "YTMUOfflineBar.h"
 #import "YTMUOfflinePlayer.h"
+#import "Headers/Localization.h"
 #import <AVKit/AVKit.h>
 
 static const CGSize kPictureSize = {960, 360};
@@ -19,9 +21,13 @@ API_AVAILABLE(ios(15.0))
 @interface YTMULyricsPictureController : NSObject <AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate>
 @property (nonatomic, strong) YTMULyricsPictureView *view;
 @property (nonatomic, strong) AVPictureInPictureController *controller;
+@property (nonatomic, strong) YTMULyricsLineView *lineView; // Only draws into the picture
 @property (nonatomic, copy) NSString *shownText;
 @property (nonatomic, strong) NSDate *drawDate;
 @property (nonatomic, strong) NSDate *pauseDate;
+@property (nonatomic) BOOL isOpening; // By hand, once it is possible
+@property (nonatomic) BOOL isStarting;
+@property (nonatomic) BOOL wasOpenedByHand;
 @end
 
 @implementation YTMULyricsPictureController
@@ -52,21 +58,59 @@ API_AVAILABLE(ios(15.0))
 }
 
 - (void)setUp {
-    UIView *superview = YTMUOfflineBar.view.superview;
-    if (!superview || ![AVPictureInPictureController isPictureInPictureSupported]) return;
+    // It has to be in the window, which doesn't exist yet when the app starts. Everything else is above it.
+    UIWindow *window = YTMUOfflineBar.view.window;
+    if (!window || ![AVPictureInPictureController isPictureInPictureSupported]) return;
 
-    // It has to be in the window. The pages of the app are above it.
-    CGFloat width = CGRectGetWidth(superview.bounds) ?: 320;
+    CGFloat width = CGRectGetWidth(window.bounds);
     self.view = [[YTMULyricsPictureView alloc] initWithFrame:CGRectMake(0, 120, width, width * kPictureSize.height / kPictureSize.width)];
     self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.view.userInteractionEnabled = NO;
     self.view.accessibilityElementsHidden = YES;
-    [superview insertSubview:self.view atIndex:0];
+    [window insertSubview:self.view atIndex:0];
 
     AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:[self layer] playbackDelegate:self];
     self.controller = [[AVPictureInPictureController alloc] initWithContentSource:source];
     self.controller.delegate = self;
     self.controller.requiresLinearPlayback = YES; // Without buttons to skip some seconds
+    [self.controller addObserver:self forKeyPath:@"pictureInPicturePossible" options:0 context:NULL];
+}
+
+- (void)open {
+    [self update];
+    if (self.controller.isPictureInPictureActive) return;
+    self.isOpening = YES;
+    self.isStarting = NO;
+    [self draw];
+    [self openIfPossible];
+
+    // It takes a moment after it was set up
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!self.isOpening) return;
+        self.isOpening = NO;
+        BOOL isSupported = [AVPictureInPictureController isPictureInPictureSupported];
+        [self showError:[NSString stringWithFormat:@"supported: %d, window: %d, possible: %d, layer: %ld %@", isSupported, self.view.window != nil, self.controller.isPictureInPicturePossible, (long)[self layer].status, [self layer].error.localizedDescription ?: @""]];
+    });
+}
+
+- (void)openIfPossible {
+    if (!self.isOpening || self.isStarting || !self.controller.isPictureInPicturePossible) return;
+    self.isStarting = YES;
+    [self.controller startPictureInPicture];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self openIfPossible];
+    });
+}
+
+- (void)showError:(NSString *)message {
+    UIViewController *controller = self.view.window.rootViewController ?: YTMUOfflineBar.view.window.rootViewController;
+    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"PIP_FAILED") message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [controller presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)playerDidChange {
@@ -86,7 +130,7 @@ API_AVAILABLE(ios(15.0))
 }
 
 - (void)didBecomeActive {
-    if (self.controller.isPictureInPictureActive) [self.controller stopPictureInPicture];
+    if (self.controller.isPictureInPictureActive && !self.wasOpenedByHand) [self.controller stopPictureInPicture];
 }
 
 #pragma mark - Drawing
@@ -99,9 +143,12 @@ API_AVAILABLE(ios(15.0))
     return YTMUNowLyrics.isAvailable ? YTMUNowLyrics.nextLine : [YTMUOfflinePlayer sharedInstance].currentSong.artist ?: @"";
 }
 
+- (NSString *)shownState {
+    return [NSString stringWithFormat:@"%@\n%@\n%@\n%d", [self firstText], [self secondText], YTMUNowLyrics.romaji, YTMUNowLyrics.showsFurigana];
+}
+
 - (void)drawIfNeeded {
-    NSString *text = [NSString stringWithFormat:@"%@\n%@", [self firstText], [self secondText]];
-    if (![text isEqualToString:self.shownText]) [self draw];
+    if (![[self shownState] isEqualToString:self.shownText]) [self draw];
 }
 
 // As large as possible in at most two lines
@@ -129,6 +176,14 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
     AVSampleBufferDisplayLayer *layer = [self layer];
     if (!layer) return;
 
+    if (!self.lineView) {
+        self.lineView = [[YTMULyricsLineView alloc] initWithFrame:CGRectMake(0, 0, kPictureSize.width - 80, 215)];
+        self.lineView.fontSize = 72;
+        self.lineView.minimumFontSize = 32;
+        self.lineView.isCentered = YES;
+    }
+    [YTMUNowLyrics setUpLineView:self.lineView];
+
     CVPixelBufferRef buffer = NULL;
     NSDictionary *attributes = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferCGImageCompatibilityKey: @YES, (id)kCVPixelBufferCGBitmapContextCompatibilityKey: @YES};
     if (CVPixelBufferCreate(NULL, kPictureSize.width, kPictureSize.height, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attributes, &buffer) != kCVReturnSuccess) return;
@@ -143,7 +198,12 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
         UIGraphicsPushContext(context);
         [[UIColor colorWithWhite:0.07 alpha:1.0] setFill];
         UIRectFill(CGRectMake(0, 0, kPictureSize.width, kPictureSize.height));
-        drawText([self firstText], CGRectMake(40, 30, kPictureSize.width - 80, 200), 76, 44, UIFontWeightBold, [UIColor whiteColor]);
+        if (YTMUNowLyrics.isAvailable && (YTMUNowLyrics.showsFurigana || YTMUNowLyrics.showsRomaji)) {
+            CGContextSaveGState(context);
+            CGContextTranslateCTM(context, 40, 20);
+            [self.lineView drawRect:self.lineView.bounds];
+            CGContextRestoreGState(context);
+        } else drawText([self firstText], CGRectMake(40, 30, kPictureSize.width - 80, 200), 76, 44, UIFontWeightBold, [UIColor whiteColor]);
         drawText([self secondText], CGRectMake(40, 240, kPictureSize.width - 80, 90), 42, 30, UIFontWeightMedium, [UIColor colorWithWhite:0.62 alpha:1.0]);
         UIGraphicsPopContext();
         CGContextRelease(context);
@@ -163,7 +223,7 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
         }
         if (layer.status == AVQueuedSampleBufferRenderingStatusFailed || layer.requiresFlushToResumeDecoding) [layer flush];
         [layer enqueueSampleBuffer:sample];
-        self.shownText = [NSString stringWithFormat:@"%@\n%@", [self firstText], [self secondText]];
+        self.shownText = [self shownState];
         self.drawDate = [NSDate date];
         CFRelease(sample);
     }
@@ -198,6 +258,8 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 }
 
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
+    self.wasOpenedByHand = self.isOpening;
+    self.isOpening = NO;
     [self draw];
 }
 
@@ -209,6 +271,9 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {
     NSLog(@"[YTMusicUltimate] Picture in Picture: %@", error);
+    if (!self.isOpening) return;
+    self.isOpening = NO;
+    [self showError:[NSString stringWithFormat:@"%@ (%@ %ld)", error.localizedDescription, error.domain, (long)error.code]];
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler {
@@ -219,11 +284,18 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 
 @implementation YTMULyricsPicture
 
++ (YTMULyricsPictureController *)controller API_AVAILABLE(ios(15.0)) {
+    static YTMULyricsPictureController *controller;
+    if (!controller) controller = [[YTMULyricsPictureController alloc] init];
+    return controller;
+}
+
 + (void)start {
-    if (@available(iOS 15.0, *)) {
-        static YTMULyricsPictureController *controller;
-        if (!controller) controller = [[YTMULyricsPictureController alloc] init];
-    }
+    if (@available(iOS 15.0, *)) [self controller];
+}
+
++ (void)open {
+    if (@available(iOS 15.0, *)) [[self controller] open];
 }
 
 @end

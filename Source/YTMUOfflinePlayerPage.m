@@ -1,5 +1,7 @@
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUOfflinePlayer.h"
+#import "YTMULyricsLineView.h"
+#import "YTMULyricsPicture.h"
 #import "YTMULyricsView.h"
 #import "YTMUNowLyrics.h"
 #import "YTMUGlass.h"
@@ -199,8 +201,10 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) YTMULyricsView *lyricsView;
 @property (nonatomic, strong) UIButton *lyricsButton;
 @property (nonatomic, strong) UIButton *queueButton;
+@property (nonatomic, copy) NSString *shownCaption;
 @property (nonatomic, strong) UIButton *menuButton;
-@property (nonatomic, strong) UILabel *captionLabel; // The current line of the lyrics
+@property (nonatomic, strong) YTMULyricsLineView *captionView; // The current line of the lyrics
+@property (nonatomic, strong) NSLayoutConstraint *captionHeight;
 @property (nonatomic, strong) UILabel *durationLabel;
 @property (nonatomic, strong) UIButton *shuffleButton;
 @property (nonatomic, strong) UIButton *playButton;
@@ -310,11 +314,13 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     self.lyricsButton = iconButton(@"quote.bubble", 20, LOC(@"LYRICS"), self, @selector(toggleLyrics));
     self.queueButton = iconButton(@"list.bullet", 20, LOC(@"UP_NEXT"), self, @selector(showQueue));
-    self.captionLabel = [self labelWithFont:[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold] color:[UIColor colorWithWhite:1.0 alpha:0.9]];
-    self.captionLabel.adjustsFontSizeToFitWidth = YES;
-    self.captionLabel.minimumScaleFactor = 0.7;
-    [self.captionLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [self.captionLabel.heightAnchor constraintEqualToConstant:22].active = YES;
+    self.captionView = [[YTMULyricsLineView alloc] init];
+    self.captionView.fontSize = 17;
+    self.captionView.minimumFontSize = 9;
+    self.captionView.color = [UIColor colorWithWhite:1.0 alpha:0.9];
+    self.captionView.isAccessibilityElement = YES;
+    self.captionHeight = [self.captionView.heightAnchor constraintEqualToConstant:22];
+    self.captionHeight.active = YES;
     UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
     names.axis = UILayoutConstraintAxisVertical;
     names.spacing = 6;
@@ -369,12 +375,12 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         return;
     }
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, self.captionLabel, info, self.slider, times, controls]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, self.captionView, info, self.slider, times, controls]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 6;
     [stack setCustomSpacing:16 afterView:header];
     [stack setCustomSpacing:24 afterView:coverArea];
-    [stack setCustomSpacing:10 afterView:self.captionLabel];
+    [stack setCustomSpacing:10 afterView:self.captionView];
     [stack setCustomSpacing:20 afterView:info];
     [stack setCustomSpacing:0 afterView:self.slider];
     [stack setCustomSpacing:20 afterView:times];
@@ -465,9 +471,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UIView *toolsRow = [[UIView alloc] init];
     [toolsRow addSubview:self.tools];
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.captionLabel, self.info, self.slider, times, self.controls, toolsRow]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.captionView, self.info, self.slider, times, self.controls, toolsRow]];
     stack.axis = UILayoutConstraintAxisVertical;
-    [stack setCustomSpacing:10 afterView:self.captionLabel];
+    [stack setCustomSpacing:10 afterView:self.captionView];
     [stack setCustomSpacing:14 afterView:self.info];
     [stack setCustomSpacing:8 afterView:times];
     [stack setCustomSpacing:14 afterView:self.controls];
@@ -629,11 +635,17 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 }
 
 - (void)refreshCaption {
-    self.captionLabel.hidden = showsLyrics || ![YTMUNowLyrics isOn:YTMULyricsInPlayer] || !YTMUNowLyrics.isAvailable;
-    NSString *line = YTMUNowLyrics.line;
-    if ([line isEqualToString:self.captionLabel.text]) return;
-    [UIView transitionWithView:self.captionLabel duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
-        self.captionLabel.text = line;
+    self.captionView.hidden = showsLyrics || ![YTMUNowLyrics isOn:YTMULyricsInPlayer] || !YTMUNowLyrics.isAvailable;
+    if (self.captionView.hidden) return;
+
+    // The same for all lines, so that nothing else moves
+    self.captionHeight.constant = [self.captionView rowHeightWithFurigana:YTMUNowLyrics.showsFurigana romaji:YTMUNowLyrics.showsRomaji] + 1;
+    NSString *state = [NSString stringWithFormat:@"%@\n%@\n%d", YTMUNowLyrics.line, YTMUNowLyrics.romaji, YTMUNowLyrics.showsFurigana];
+    if ([state isEqualToString:self.shownCaption]) return;
+    self.shownCaption = state;
+    self.captionView.accessibilityLabel = YTMUNowLyrics.line;
+    [UIView transitionWithView:self.captionView duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+        [YTMUNowLyrics setUpLineView:self.captionView];
     } completion:nil];
 }
 
@@ -649,6 +661,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
             BOOL isOn = [YTMUNowLyrics isOn:i];
             UIAction *action = [UIAction actionWithTitle:titles[i] image:[UIImage systemImageNamed:icons[i]] identifier:nil handler:^(UIAction *sender) {
                 [YTMUNowLyrics setOption:i isOn:!isOn];
+                if (i == YTMULyricsInPictureInPicture && !isOn) [YTMULyricsPicture open];
                 [weakSelf updateMenu];
             }];
             action.state = isOn ? UIMenuElementStateOn : UIMenuElementStateOff;

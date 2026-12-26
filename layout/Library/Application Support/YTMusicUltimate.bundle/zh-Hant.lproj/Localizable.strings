@@ -29,6 +29,7 @@
 "LYRICS_IN_PLAYER_DESC" = "在封面下方顯示目前這句";
 "LYRICS_IN_PIP" = "子母畫面歌詞";
 "LYRICS_IN_PIP_DESC" = "離開 App 時自動開啟";
+"PIP_FAILED" = "無法開啟子母畫面";
 "LYRICS_IN_ACTIVITY" = "即時動態歌詞";
 "LYRICS_IN_ACTIVITY_DESC" = "顯示在鎖定畫面和動態島";
 "LYRICS_ACTIVITY_STALE" = "打開 App 以繼續顯示歌詞";

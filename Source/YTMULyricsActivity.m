@@ -107,18 +107,24 @@ static NSTimer *pauseTimer;
     task.progress.completedUnitCount = MIN((index + part) * kUnitsPerSong, queue.count * kUnitsPerSong - 1);
 }
 
+// Furigana isn't possible there, but romaji instead of the next line
++ (NSString *)secondLine {
+    return YTMUNowLyrics.showsRomaji ? YTMUNowLyrics.romaji ?: @"" : YTMUNowLyrics.nextLine;
+}
+
 + (NSString *)subtitle {
-    return YTMUNowLyrics.nextLine.length > 0 ? YTMUNowLyrics.nextLine : @" ";
+    NSString *line = [self secondLine];
+    return line.length > 0 ? line : @" ";
 }
 
 + (NSDictionary *)values {
     // It is marked as outdated if the next line doesn't come
     NSTimeInterval time = YTMUNowLyrics.timeUntilNextLine;
-    return @{@"line": YTMUNowLyrics.line, @"next": YTMUNowLyrics.nextLine, @"staleAfter": @(time > 0 ? time + 20 : 600)};
+    return @{@"line": YTMUNowLyrics.line, @"next": [self secondLine], @"staleAfter": @(time > 0 ? time + 20 : 600)};
 }
 
 + (void)updateText {
-    NSString *text = [NSString stringWithFormat:@"%@\n%@", YTMUNowLyrics.line, YTMUNowLyrics.nextLine];
+    NSString *text = [NSString stringWithFormat:@"%@\n%@", YTMUNowLyrics.line, [self secondLine]];
     if ([text isEqualToString:shownText]) return;
 
     if (task) {

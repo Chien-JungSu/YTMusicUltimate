@@ -11,8 +11,6 @@ static const CGFloat kOptionsHeight = 32;
 static const CGFloat kLineMargin = 11;
 static const CGFloat kFadeHeight = 28;
 static const CGFloat kGlassOptionSize = 44;
-static NSString *const kFuriganaKey = @"YTMUltimateLyricsFurigana";
-static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
 @interface YTMUJapaneseLyricsCell : UITableViewCell
 @property (nonatomic, strong) YTMULyricsLineView *lineView;
@@ -85,8 +83,8 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
     self.words = [NSMutableDictionary dictionary];
     self.measuringView = [[YTMULyricsLineView alloc] init];
-    self.furiganaButton = [self optionWithTitle:@"あ" key:kFuriganaKey];
-    self.romajiButton = [self optionWithTitle:@"Aa" key:kRomajiKey];
+    self.furiganaButton = [self optionWithTitle:@"あ" isOn:YTMUJapanese.showsFurigana];
+    self.romajiButton = [self optionWithTitle:@"Aa" isOn:YTMUJapanese.showsRomaji];
     self.furiganaButton.accessibilityLabel = LOC(@"FURIGANA");
     self.romajiButton.accessibilityLabel = LOC(@"ROMAJI");
     self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton]];
@@ -170,8 +168,8 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
         [self.glassOptions.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
         self.glassOptionsBottom
     ]];
-    [self updateOption:self.furiganaButton isOn:[[NSUserDefaults standardUserDefaults] boolForKey:kFuriganaKey]];
-    [self updateOption:self.romajiButton isOn:[[NSUserDefaults standardUserDefaults] boolForKey:kRomajiKey]];
+    [self updateOption:self.furiganaButton isOn:YTMUJapanese.showsFurigana];
+    [self updateOption:self.romajiButton isOn:YTMUJapanese.showsRomaji];
 }
 
 - (void)setBottomInset:(CGFloat)bottomInset {
@@ -194,14 +192,14 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
 #pragma mark - Japanese
 
-- (UIButton *)optionWithTitle:(NSString *)title key:(NSString *)key {
+- (UIButton *)optionWithTitle:(NSString *)title isOn:(BOOL)isOn {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     button.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
     button.layer.cornerRadius = kOptionsHeight / 2;
     [button addTarget:self action:@selector(toggleOption:) forControlEvents:UIControlEventTouchUpInside];
-    [self updateOption:button isOn:[[NSUserDefaults standardUserDefaults] boolForKey:key]];
+    [self updateOption:button isOn:isOn];
     return button;
 }
 
@@ -212,20 +210,21 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 }
 
 - (void)toggleOption:(UIButton *)button {
-    NSString *key = button == self.furiganaButton ? kFuriganaKey : kRomajiKey;
-    BOOL isOn = ![[NSUserDefaults standardUserDefaults] boolForKey:key];
-    [[NSUserDefaults standardUserDefaults] setBool:isOn forKey:key];
+    BOOL isFurigana = button == self.furiganaButton;
+    BOOL isOn = isFurigana ? !YTMUJapanese.showsFurigana : !YTMUJapanese.showsRomaji;
+    if (isFurigana) YTMUJapanese.showsFurigana = isOn;
+    else YTMUJapanese.showsRomaji = isOn;
     [self updateOption:button isOn:isOn];
     [self reloadLines];
     if (isOn) [self showToast:LOC(@"READING_HINT")];
 }
 
 - (BOOL)showsFurigana {
-    return self.lyrics.isJapanese && [[NSUserDefaults standardUserDefaults] boolForKey:kFuriganaKey];
+    return self.lyrics.isJapanese && YTMUJapanese.showsFurigana;
 }
 
 - (BOOL)showsRomaji {
-    return self.lyrics.isJapanese && [[NSUserDefaults standardUserDefaults] boolForKey:kRomajiKey];
+    return self.lyrics.isJapanese && YTMUJapanese.showsRomaji;
 }
 
 - (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line {
@@ -240,11 +239,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 - (void)setUpLineView:(YTMULyricsLineView *)view line:(NSInteger)line {
     view.words = [self wordsOfLine:line];
     view.showsFurigana = [self showsFurigana];
-    NSString *romaji = [self showsRomaji] ? [YTMUJapanese romajiOfWords:view.words] : nil;
-    // Not twice the same for lines like ♪ or English ones
-    NSString *text = [self.lyrics.lines[line].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    BOOL isSame = [[romaji stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] caseInsensitiveCompare:text ?: @""] == NSOrderedSame;
-    view.romaji = isSame ? nil : romaji;
+    view.romaji = [self showsRomaji] ? [YTMUJapanese romajiOfWords:view.words line:self.lyrics.lines[line].text] : nil;
 }
 
 // Stays at the same line
@@ -321,6 +316,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
 - (void)didSetReading:(BOOL)success ofSong:(YTMUOfflineSong *)song {
     if (!success) [self showToast:LOC(@"SOME_FAILED")];
+    [[NSNotificationCenter defaultCenter] postNotificationName:YTMUJapaneseDidChange object:nil];
     if (song != self.song) return;
     self.lyrics = [YTMULyrics savedForSong:song];
     [self.words removeAllObjects];

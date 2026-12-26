@@ -1,5 +1,6 @@
 #import "YTMULyricsLineView.h"
 
+static const CGFloat kFontSize = 22;
 static const CGFloat kRomajiSpacing = 4;
 
 // A part that is not broken over two lines
@@ -14,7 +15,9 @@ static const CGFloat kRomajiSpacing = 4;
 @implementation YTMULyricsUnit
 @end
 
-@implementation YTMULyricsLineView
+@implementation YTMULyricsLineView {
+    CGFloat _scale; // Smaller to fit in the bounds
+}
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -22,8 +25,25 @@ static const CGFloat kRomajiSpacing = 4;
     self.opaque = NO;
     self.backgroundColor = [UIColor clearColor];
     self.contentMode = UIViewContentModeRedraw;
+    _scale = 1;
+    self.fontSize = kFontSize;
     self.color = [UIColor whiteColor];
     return self;
+}
+
+- (void)setText:(NSString *)text {
+    YTMURuby *piece = [[YTMURuby alloc] init];
+    piece.text = text;
+    YTMUJapaneseWord *word = [[YTMUJapaneseWord alloc] init];
+    word.text = text;
+    word.pieces = @[piece];
+    self.words = @[word];
+    self.romaji = nil;
+}
+
+// Relative to the usual size
+- (CGFloat)sizeOf:(CGFloat)size {
+    return size * _scale * self.fontSize / kFontSize;
 }
 
 - (void)setColor:(UIColor *)color {
@@ -32,15 +52,17 @@ static const CGFloat kRomajiSpacing = 4;
 }
 
 - (UIFont *)font {
-    return [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    return [UIFont systemFontOfSize:[self sizeOf:kFontSize] weight:UIFontWeightBold];
 }
 
 - (UIFont *)rubyFont {
-    return [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+    return [UIFont systemFontOfSize:[self sizeOf:11] weight:UIFontWeightSemibold];
 }
 
 - (NSDictionary *)romajiAttributes {
-    return @{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightMedium], NSForegroundColorAttributeName: [self.color colorWithAlphaComponent:CGColorGetAlpha(self.color.CGColor) * 0.75]};
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.alignment = self.isCentered ? NSTextAlignmentCenter : NSTextAlignmentNatural;
+    return @{NSFontAttributeName: [UIFont systemFontOfSize:[self sizeOf:15] weight:UIFontWeightMedium], NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: [self.color colorWithAlphaComponent:CGColorGetAlpha(self.color.CGColor) * 0.75]};
 }
 
 #pragma mark - Layout
@@ -128,11 +150,27 @@ static const CGFloat kRomajiSpacing = 4;
     NSUInteger rows = [self layOutUnits:units width:width];
     CGFloat height = rows * ([self rubyHeightOfUnits:units] + ceil([self font].lineHeight));
     CGFloat romajiHeight = ceil(CGRectGetHeight([self romajiRectForWidth:width]));
-    return height + (romajiHeight > 0 ? kRomajiSpacing + romajiHeight : 0);
+    return height + (romajiHeight > 0 ? [self sizeOf:kRomajiSpacing] + romajiHeight : 0);
+}
+
+- (CGFloat)rowHeightWithFurigana:(BOOL)hasFurigana romaji:(BOOL)hasRomaji {
+    _scale = 1; // Drawing sets it again
+    CGFloat height = ceil([self font].lineHeight);
+    if (hasFurigana) height += ceil([self rubyFont].lineHeight);
+    if (hasRomaji) height += [self sizeOf:kRomajiSpacing] + ceil([(UIFont *)[self romajiAttributes][NSFontAttributeName] lineHeight]);
+    return height;
 }
 
 - (void)drawRect:(CGRect)rect {
     CGFloat width = CGRectGetWidth(self.bounds);
+    CGFloat top = 0;
+    _scale = 1;
+    if (self.minimumFontSize > 0) {
+        CGFloat height = CGRectGetHeight(self.bounds);
+        while ([self heightForWidth:width] > height + 0.5 && self.fontSize * _scale > self.minimumFontSize) _scale -= 0.05;
+        top = MAX(0, floor((height - [self heightForWidth:width]) / 2));
+    }
+
     NSDictionary *attributes = @{NSFontAttributeName: [self font], NSForegroundColorAttributeName: self.color};
     NSDictionary *rubyAttributes = @{NSFontAttributeName: [self rubyFont], NSForegroundColorAttributeName: self.color};
 
@@ -141,8 +179,14 @@ static const CGFloat kRomajiSpacing = 4;
     CGFloat rubyHeight = [self rubyHeightOfUnits:units];
     CGFloat rowHeight = rubyHeight + ceil([self font].lineHeight);
 
+    if (self.isCentered) {
+        NSMutableDictionary<NSNumber *, NSNumber *> *rowWidths = [NSMutableDictionary dictionary];
+        for (YTMULyricsUnit *unit in units) rowWidths[@(unit.row)] = @(unit.x + unit.width);
+        for (YTMULyricsUnit *unit in units) unit.x += MAX(0, (width - rowWidths[@(unit.row)].doubleValue) / 2);
+    }
+
     for (YTMULyricsUnit *unit in units) {
-        CGFloat y = unit.row * rowHeight;
+        CGFloat y = top + unit.row * rowHeight;
         CGFloat textWidth = [unit.text sizeWithAttributes:attributes].width;
         [unit.text drawAtPoint:CGPointMake(unit.x + (unit.width - textWidth) / 2, y + rubyHeight) withAttributes:attributes];
         if (unit.ruby) {
@@ -152,7 +196,7 @@ static const CGFloat kRomajiSpacing = 4;
     }
 
     if (self.romaji.length > 0) {
-        CGFloat y = rows * rowHeight + kRomajiSpacing;
+        CGFloat y = top + rows * rowHeight + [self sizeOf:kRomajiSpacing];
         [self.romaji drawWithRect:CGRectMake(0, y, width, CGRectGetHeight(self.bounds) - y) options:NSStringDrawingUsesLineFragmentOrigin attributes:[self romajiAttributes] context:nil];
     }
 }

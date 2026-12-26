@@ -1,6 +1,7 @@
 #import "YTMUNowLyrics.h"
 #import "YTMULyrics.h"
 #import "YTMULyricsActivity.h"
+#import "YTMULyricsLineView.h"
 #import "YTMULyricsPicture.h"
 #import "YTMUOfflinePlayer.h"
 
@@ -12,6 +13,7 @@ static NSString *const kPause = @"♪";
 static YTMUOfflineSong *currentSong;
 static YTMULyrics *lyrics;
 static NSInteger currentIndex = -1;
+static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are needed
 
 @implementation YTMUNowLyrics
 
@@ -22,6 +24,7 @@ static NSInteger currentIndex = -1;
         [center addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
         [center addObserver:self selector:@selector(updateLine) name:YTMUOfflinePlayerDidProgress object:nil];
         [center addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
+        [center addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
         [YTMULyricsPicture start];
         [YTMULyricsActivity start];
         [self playerDidChange];
@@ -68,7 +71,13 @@ static NSInteger currentIndex = -1;
     if (currentSong && [notification.object isEqual:currentSong.name]) [self setLyrics:[YTMULyrics savedForSong:currentSong]];
 }
 
+// The readings are part of the lyrics
++ (void)japaneseDidChange {
+    if (currentSong) [self setLyrics:[YTMULyrics savedForSong:currentSong]];
+}
+
 + (void)setLyrics:(YTMULyrics *)newLyrics {
+    currentWords = nil;
     lyrics = newLyrics.isSynced && newLyrics.lines.count > 0 ? newLyrics : nil;
     currentIndex = [self indexNow];
     [self didChange];
@@ -84,6 +93,7 @@ static NSInteger currentIndex = -1;
     NSInteger index = [self indexNow];
     if (index == currentIndex) return;
     currentIndex = index;
+    currentWords = nil;
     [self didChange];
 }
 
@@ -103,6 +113,34 @@ static NSInteger currentIndex = -1;
 
 + (NSString *)nextLine {
     return lyrics ? [self textAtIndex:currentIndex + 1] : @"";
+}
+
++ (BOOL)showsFurigana {
+    return lyrics.isJapanese && YTMUJapanese.showsFurigana;
+}
+
++ (BOOL)showsRomaji {
+    return lyrics.isJapanese && YTMUJapanese.showsRomaji;
+}
+
++ (NSArray<YTMUJapaneseWord *> *)words {
+    if (!currentWords) currentWords = [YTMUJapanese wordsOfLine:self.line readings:lyrics.readings];
+    return currentWords;
+}
+
++ (NSString *)romaji {
+    return self.showsRomaji ? [YTMUJapanese romajiOfWords:[self words] line:self.line] : nil;
+}
+
++ (void)setUpLineView:(YTMULyricsLineView *)view {
+    if (self.showsFurigana || self.showsRomaji) {
+        view.words = [self words];
+        view.romaji = self.romaji;
+    } else {
+        [view setText:self.line];
+    }
+    view.showsFurigana = self.showsFurigana;
+    [view setNeedsDisplay];
 }
 
 + (NSTimeInterval)timeUntilNextLine {

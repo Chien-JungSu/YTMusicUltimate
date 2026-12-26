@@ -176,7 +176,38 @@ static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
 }
 @end
 
+NSNotificationName const YTMUJapaneseDidChange = @"YTMUJapaneseDidChange";
+
+static NSString *const kFuriganaKey = @"YTMUltimateLyricsFurigana";
+static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
+
 @implementation YTMUJapanese
+
++ (BOOL)showsFurigana {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kFuriganaKey];
+}
+
++ (void)setShowsFurigana:(BOOL)showsFurigana {
+    [[NSUserDefaults standardUserDefaults] setBool:showsFurigana forKey:kFuriganaKey];
+    [[NSNotificationCenter defaultCenter] postNotificationName:YTMUJapaneseDidChange object:nil];
+}
+
++ (BOOL)showsRomaji {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kRomajiKey];
+}
+
++ (void)setShowsRomaji:(BOOL)showsRomaji {
+    [[NSUserDefaults standardUserDefaults] setBool:showsRomaji forKey:kRomajiKey];
+    [[NSNotificationCenter defaultCenter] postNotificationName:YTMUJapaneseDidChange object:nil];
+}
+
+// Not twice the same for lines like ♪ or English ones
++ (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words line:(NSString *)line {
+    NSCharacterSet *whitespace = [NSCharacterSet whitespaceCharacterSet];
+    NSString *romaji = [self romajiOfWords:words];
+    NSString *text = [line stringByTrimmingCharactersInSet:whitespace] ?: @"";
+    return [[romaji stringByTrimmingCharactersInSet:whitespace] caseInsensitiveCompare:text] == NSOrderedSame ? nil : romaji;
+}
 
 + (BOOL)isJapanese:(NSString *)text {
     NSUInteger count = 0;

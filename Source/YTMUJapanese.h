@@ -1,5 +1,8 @@
 #import <Foundation/Foundation.h>
 
+// How Japanese lyrics are shown: the options below or a reading was changed
+extern NSNotificationName const YTMUJapaneseDidChange;
+
 // A piece of a word, with the reading that is shown above it
 @interface YTMURuby : NSObject
 @property (nonatomic, copy) NSString *text;
@@ -19,9 +22,13 @@
 // 3. common words that are usually read in another way in songs
 // All methods must be called on the main thread.
 @interface YTMUJapanese : NSObject
+// Chosen on the page with the lyrics, for everything that shows them
+@property (class, nonatomic) BOOL showsFurigana;
+@property (class, nonatomic) BOOL showsRomaji;
 + (BOOL)isJapanese:(NSString *)text; // Of a whole song, a single line may have only kanji
 + (BOOL)isRomanized:(NSString *)text; // Japanese that is written only in romaji
 + (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)line readings:(NSDictionary<NSString *, NSString *> *)readings;
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words;
++ (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words line:(NSString *)line; // nil if the line looks the same
 + (NSString *)hiraganaFrom:(NSString *)text; // Of katakana and romaji, nil if something else is left
 @end

@@ -29,6 +29,7 @@
 "LYRICS_IN_PLAYER_DESC" = "在封面下方显示当前这句";
 "LYRICS_IN_PIP" = "画中画歌词";
 "LYRICS_IN_PIP_DESC" = "离开 App 时自动开启";
+"PIP_FAILED" = "无法打开画中画";
 "LYRICS_IN_ACTIVITY" = "实时活动歌词";
 "LYRICS_IN_ACTIVITY_DESC" = "显示在锁定屏幕和灵动岛";
 "LYRICS_ACTIVITY_STALE" = "打开 App 以继续显示歌词";
