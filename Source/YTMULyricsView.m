@@ -4,13 +4,13 @@
 #import "YTMUOfflinePlayer.h"
 #import "YTMUFolderPicker.h"
 #import "YTMUGlass.h"
-#import "Headers/YTMToastController.h"
 #import "Headers/Localization.h"
 
 static const NSUInteger kMaxResults = 12;
 static const CGFloat kOptionsHeight = 32;
 static const CGFloat kLineMargin = 11;
 static const CGFloat kFadeHeight = 28;
+static const CGFloat kGlassOptionSize = 44;
 static NSString *const kFuriganaKey = @"YTMUltimateLyricsFurigana";
 static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
@@ -49,7 +49,8 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 @property (nonatomic, strong) UIButton *romajiButton;
 @property (nonatomic, strong) NSLayoutConstraint *tableTop;
 @property (nonatomic, strong) NSLayoutConstraint *statusCenter;
-@property (nonatomic, strong) UIVisualEffectView *glassOptions; // Contains the options, see useGlass
+@property (nonatomic, strong) UIStackView *glassOptions; // The buttons with their own glass each, instead of the options
+@property (nonatomic, strong) UIView *toast;
 @property (nonatomic, strong) NSLayoutConstraint *glassOptionsBottom;
 @property (nonatomic, strong) UIView *fadingView; // Contains the table
 @property (nonatomic, strong) CAGradientLayer *fade;
@@ -151,8 +152,17 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     [self.fadingView addSubview:self.tableView];
 
     [self.options removeFromSuperview];
-    self.options.spacing = 2;
-    self.glassOptions = [YTMUGlass viewAround:self.options insets:UIEdgeInsetsMake(4, 4, 4, 4)];
+    self.glassOptions = [[UIStackView alloc] init];
+    self.glassOptions.spacing = 12;
+    self.glassOptions.translatesAutoresizingMaskIntoConstraints = NO;
+    for (UIButton *button in @[self.furiganaButton, self.romajiButton]) {
+        button.layer.cornerRadius = kGlassOptionSize / 2;
+        button.contentEdgeInsets = UIEdgeInsetsZero;
+        button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+        [button.widthAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
+        [button.heightAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
+        [self.glassOptions addArrangedSubview:[YTMUGlass viewAround:button insets:UIEdgeInsetsZero]];
+    }
     self.glassOptions.hidden = self.options.hidden;
     [self addSubview:self.glassOptions];
     self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
@@ -230,7 +240,11 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 - (void)setUpLineView:(YTMULyricsLineView *)view line:(NSInteger)line {
     view.words = [self wordsOfLine:line];
     view.showsFurigana = [self showsFurigana];
-    view.romaji = [self showsRomaji] ? [YTMUJapanese romajiOfWords:view.words] : nil;
+    NSString *romaji = [self showsRomaji] ? [YTMUJapanese romajiOfWords:view.words] : nil;
+    // Not twice the same for lines like ♪ or English ones
+    NSString *text = [self.lyrics.lines[line].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    BOOL isSame = [[romaji stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] caseInsensitiveCompare:text ?: @""] == NSOrderedSame;
+    view.romaji = isSame ? nil : romaji;
 }
 
 // Stays at the same line
@@ -414,8 +428,59 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     }];
 }
 
+// The app's own ones would cover the buttons and the controls below. The current line is in the middle.
 - (void)showToast:(NSString *)message {
-    [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:message];
+    [self.toast removeFromSuperview];
+
+    UILabel *label = [[UILabel alloc] init];
+    label.text = message;
+    label.textColor = [UIColor whiteColor];
+    label.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    label.textAlignment = NSTextAlignmentCenter;
+    label.numberOfLines = 0;
+
+    UIEdgeInsets insets = UIEdgeInsetsMake(10, 18, 10, 18);
+    UIView *toast = self.glassOptions ? [YTMUGlass viewAround:label insets:insets] : nil;
+    if (!toast) {
+        toast = [[UIView alloc] init];
+        toast.backgroundColor = [UIColor colorWithWhite:0.2 alpha:0.95];
+        toast.layer.cornerRadius = 18;
+        toast.translatesAutoresizingMaskIntoConstraints = NO;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [toast addSubview:label];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.topAnchor constraintEqualToAnchor:toast.topAnchor constant:insets.top],
+            [label.bottomAnchor constraintEqualToAnchor:toast.bottomAnchor constant:-insets.bottom],
+            [label.leadingAnchor constraintEqualToAnchor:toast.leadingAnchor constant:insets.left],
+            [label.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-insets.right]
+        ]];
+    }
+    toast.userInteractionEnabled = NO;
+    [self addSubview:toast];
+    // Without glass, the buttons are at the top
+    CGFloat top = self.glassOptions ? 8 : kOptionsHeight + 12;
+    [NSLayoutConstraint activateConstraints:@[
+        [toast.topAnchor constraintEqualToAnchor:self.topAnchor constant:top],
+        [toast.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        [toast.widthAnchor constraintLessThanOrEqualToAnchor:self.widthAnchor constant:-16]
+    ]];
+    self.toast = toast;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, message);
+
+    // Glass can't be faded with its alpha
+    toast.transform = CGAffineTransformMakeScale(0.9, 0.9);
+    [UIView animateWithDuration:0.25 animations:^{
+        toast.transform = CGAffineTransformIdentity;
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [UIView animateWithDuration:0.25 animations:^{
+            if ([toast isKindOfClass:[UIVisualEffectView class]]) ((UIVisualEffectView *)toast).effect = nil;
+            label.alpha = 0;
+            if (toast.backgroundColor) toast.backgroundColor = [UIColor clearColor];
+        } completion:^(BOOL finished) {
+            [toast removeFromSuperview];
+        }];
+    });
 }
 
 #pragma mark - Table
