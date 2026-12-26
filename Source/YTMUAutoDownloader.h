@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "Headers/YTPlayerViewController.h"
+#import "YTMUOfflineLibrary.h"
 
 // Saves songs that get played, one at a time, without interrupting playback.
 // All methods must be called on the main thread.
@@ -30,6 +31,11 @@
 - (void)playerWillPlay:(id)mediaPlayer;
 - (BOOL)mutedStateForState:(BOOL)muted;
 - (void)pauseApp;
+
+// What the app plays, or would go on with
+@property (nonatomic, readonly) BOOL isAppPlaying;
+@property (nonatomic, readonly) NSTimeInterval appTime;
+- (YTMUOfflineSong *)savedSongOfApp; // nil if it isn't saved
 
 - (BOOL)isVideoDownloaded:(NSString *)videoID;
 - (void)settingsDidChange;

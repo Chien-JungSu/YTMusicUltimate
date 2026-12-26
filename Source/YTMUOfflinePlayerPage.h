@@ -7,5 +7,4 @@
 
 // Small bar with the current song, opens the page when tapped
 @interface YTMUOfflineMiniPlayer : UIView
-@property (nonatomic, weak) UIViewController *viewController;
 @end

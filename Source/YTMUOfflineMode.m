@@ -1,5 +1,6 @@
 #import "YTMUOfflineMode.h"
 #import "YTMUAutoDownloader.h"
+#import "YTMUOfflineBar.h"
 #import <Network/Network.h>
 #import <arpa/inet.h>
 #import <dlfcn.h>
@@ -211,12 +212,12 @@ static void installBlocks(void) {
 }
 
 // It is turned off in the downloads, so without them it can't be on
-+ (BOOL)hasDownloadsTab {
++ (BOOL)isAvailable {
     return [settings()[@"YTMUltimateIsEnabled"] boolValue] && ![settings()[@"hideDownloadsTab"] boolValue];
 }
 
 + (void)start {
-    if ([settings()[kModeKey] boolValue] && [self hasDownloadsTab]) {
+    if ([settings()[kModeKey] boolValue] && [self isAvailable]) {
         atomic_store(&isBlocking, true);
         installBlocks();
     }
@@ -249,6 +250,7 @@ static void installBlocks(void) {
 + (void)setIsConnected:(BOOL)connected {
     if (isConnected == connected) return;
     isConnected = connected;
+    [self updatePlayers];
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMUOfflineModeDidChange object:nil];
 }
 
@@ -264,9 +266,11 @@ static void installBlocks(void) {
 
     if (isOn) {
         installBlocks();
+        [YTMUOfflineBar takeOverFromApp]; // While it still plays
         [[YTMUAutoDownloader sharedInstance] pauseApp];
     }
     atomic_store(&isBlocking, isOn);
+    if (!isOn) [self updatePlayers];
 
     NSArray<id<YTMUReachability>> *controllers;
     NSArray<NSURLSession *> *openSessions;
@@ -313,9 +317,20 @@ static void installBlocks(void) {
     }
 }
 
++ (BOOL)isOffline {
+    return self.isOn || !isConnected;
+}
+
++ (void)updatePlayers {
+    if (self.isOffline) {
+        [YTMUOfflineBar takeOverFromApp];
+    } else {
+        [YTMUOfflineBar returnToApp];
+    }
+}
+
 + (BOOL)isTabDisabled:(NSString *)pivotIdentifier {
-    BOOL isOffline = self.isOn || !isConnected;
-    return isOffline && ![pivotIdentifier isEqualToString:@"FEytmu_downloads"] && [self hasDownloadsTab];
+    return self.isOffline && ![pivotIdentifier isEqualToString:@"FEytmu_downloads"] && [self isAvailable];
 }
 
 @end

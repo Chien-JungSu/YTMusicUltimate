@@ -3,6 +3,7 @@
 #import "YTMULyricsView.h"
 #import "YTMUGlass.h"
 #import "YTMUPlayerIcons.h"
+#import "YTMUOfflineBar.h"
 #import "Headers/Localization.h"
 
 static UIButton *iconButton(NSString *icon, CGFloat size, NSString *label, id target, SEL action) {
@@ -101,6 +102,20 @@ static const CGFloat kQueueCoverSize = 48;
     return self.songs.count;
 }
 
+- (UIButton *)playButton {
+    BOOL isPlaying = [YTMUOfflinePlayer sharedInstance].isPlaying;
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    button.frame = CGRectMake(0, 0, 34, 34);
+    button.backgroundColor = [UIColor whiteColor];
+    button.layer.cornerRadius = 17;
+    button.tintColor = [UIColor blackColor];
+    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightBold];
+    [button setImage:[UIImage systemImageNamed:isPlaying ? @"pause.fill" : @"play.fill" withConfiguration:configuration] forState:UIControlStateNormal];
+    button.accessibilityLabel = isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
+    [button addTarget:[YTMUOfflinePlayer sharedInstance] action:@selector(togglePlaying) forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
 // Always a square, so that all titles start at the same place. A note if the song has no cover.
 - (UIImage *)coverOfSong:(YTMUOfflineSong *)song {
     UIImage *cover = [self.covers objectForKey:song.path];
@@ -135,7 +150,8 @@ static const CGFloat kQueueCoverSize = 48;
 
     cell.imageView.image = [self coverOfSong:song];
     cell.textLabel.text = song.title;
-    cell.textLabel.textColor = [UIColor whiteColor];
+    cell.textLabel.textColor = isCurrent ? YTMUPlayerIcons.activeColor : [UIColor whiteColor];
+    cell.editingAccessoryView = isCurrent ? [self playButton] : nil;
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:isCurrent ? UIFontWeightBold : UIFontWeightRegular];
     cell.detailTextLabel.text = song.artist;
     cell.detailTextLabel.textColor = [UIColor lightGrayColor];
@@ -151,8 +167,9 @@ static const CGFloat kQueueCoverSize = 48;
     return NO;
 }
 
+// The current song has the play button instead of the handle
 - (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
-    return YES;
+    return indexPath.row != [self currentIndex];
 }
 
 - (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
@@ -209,9 +226,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     page.modalPresentationStyle = UIModalPresentationOverFullScreen; // Keeps the list visible while swiping down
     page.modalPresentationCapturesStatusBarAppearance = YES;
     page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    for (UIView *view in viewController.view.subviews) {
-        if ([view isKindOfClass:[YTMUOfflineMiniPlayer class]]) page.miniPlayer = view;
-    }
+    page.miniPlayer = YTMUOfflineBar.view;
     [viewController presentViewController:page animated:YES completion:nil];
 }
 
@@ -970,7 +985,11 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 }
 
 - (void)openPage {
-    if (self.viewController) [YTMUOfflinePlayerPage presentFrom:self.viewController];
+    for (UIResponder *responder = self.nextResponder; responder; responder = responder.nextResponder) {
+        if (![responder isKindOfClass:[UIViewController class]]) continue;
+        [YTMUOfflinePlayerPage presentFrom:(UIViewController *)responder];
+        return;
+    }
 }
 
 @end

@@ -10,6 +10,7 @@
 
 - (void)seekToTime:(CGFloat)time;
 - (void)pause;
+- (NSInteger)playerState;
 - (NSString *)currentVideoID;
 - (CGFloat)currentVideoMediaTime;
 - (void)skipSegment;

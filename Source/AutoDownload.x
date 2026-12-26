@@ -21,14 +21,16 @@
 
 // Mutes the players themselves, so that nothing can be heard before a song is paused
 @interface MLHAMQueuePlayer : NSObject
+- (BOOL)muted;
 @end
 
 @interface MLAVPlayer : NSObject
+- (BOOL)muted;
 @end
 
 %hook MLHAMQueuePlayer
 - (void)play {
-    [YTMUOfflinePlayer appWillPlay];
+    if (![YTMUOfflinePlayer appShouldPlay:self.muted]) return;
     [[YTMUAutoDownloader sharedInstance] playerWillPlay:self];
     %orig;
 }
@@ -40,7 +42,7 @@
 
 %hook MLAVPlayer
 - (void)play {
-    [YTMUOfflinePlayer appWillPlay];
+    if (![YTMUOfflinePlayer appShouldPlay:self.muted]) return;
     [[YTMUAutoDownloader sharedInstance] playerWillPlay:self];
     %orig;
 }

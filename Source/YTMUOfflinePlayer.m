@@ -2,12 +2,18 @@
 #import "YTMUMediaControl.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUPlaylistDownloader.h"
+#import "YTMUOfflineMode.h"
 
 NSString *const YTMUOfflinePlayerDidChange = @"YTMUOfflinePlayerDidChange";
 NSString *const YTMUOfflinePlayerDidProgress = @"YTMUOfflinePlayerDidProgress";
 
 static NSString *const kSettingsKey = @"YTMUltimateOfflinePlayer";
+static NSString *const kQueueKey = @"YTMUltimateOfflineQueue";
+static NSString *const kLastKey = @"YTMUltimateOfflineLast";
+static const NSTimeInterval kSaveInterval = 5;
+static const void *kStatusContext = &kStatusContext;
 static BOOL isOfflineActive;
+static BOOL isStandby; // Shown with a song, but the app still has the audio session and the buttons of iOS
 
 static NSInteger setting(NSString *key) {
     return [[[NSUserDefaults standardUserDefaults] dictionaryForKey:kSettingsKey][key] integerValue];
@@ -29,6 +35,10 @@ static void saveSetting(NSString *key, NSInteger value) {
 @property (nonatomic) NSUInteger failuresInARow;
 @property (nonatomic) BOOL shouldResume;
 @property (nonatomic, strong) MPMediaItemArtwork *artwork;
+@property (nonatomic) NSTimeInterval pendingTime; // A file can't seek until it is loaded
+@property (nonatomic) BOOL isReplacement; // Only shown because there is no connection
+@property (nonatomic, copy) NSArray *savedQueue;
+@property (nonatomic, copy) NSDictionary *savedLast;
 @end
 
 @implementation YTMUOfflinePlayer
@@ -43,9 +53,11 @@ static void saveSetting(NSString *key, NSInteger value) {
     return instance;
 }
 
-+ (void)appWillPlay {
++ (BOOL)appShouldPlay:(BOOL)isMuted {
     // Playlist downloads open songs as well, but nothing gets played
-    if (!isOfflineActive || [[YTMUAutoDownloader sharedInstance] mutedStateForState:NO]) return;
+    if (!isOfflineActive && !isStandby) return YES;
+    if (isMuted || [[YTMUAutoDownloader sharedInstance] mutedStateForState:NO]) return YES;
+    if (YTMUOfflineMode.isOffline) return NO;
 
     if ([NSThread isMainThread]) {
         [[self sharedInstance] deactivate];
@@ -54,6 +66,7 @@ static void saveSetting(NSString *key, NSInteger value) {
             [[self sharedInstance] deactivate];
         });
     }
+    return YES;
 }
 
 - (void)setUp {
@@ -71,6 +84,115 @@ static void saveSetting(NSString *key, NSInteger value) {
     [center addObserver:self selector:@selector(didFailItem:) name:AVPlayerItemFailedToPlayToEndTimeNotification object:nil];
     [center addObserver:self selector:@selector(didInterrupt:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(didChangeRoute:) name:AVAudioSessionRouteChangeNotification object:nil];
+    [center addObserver:self selector:@selector(saveLast) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(saveLast) name:UIApplicationWillTerminateNotification object:nil];
+    [self.player addObserver:self forKeyPath:@"currentItem.status" options:0 context:(void *)kStatusContext];
+    [self loadLast];
+}
+
+#pragma mark - Last song
+
+- (void)saveQueue {
+    if (!self.currentSong) return;
+    NSArray *queue = @[[self.songs valueForKey:@"path"], [self.unshuffledSongs valueForKey:@"path"] ?: @[]];
+    if ([queue isEqualToArray:self.savedQueue]) return;
+    self.savedQueue = queue;
+    [[NSUserDefaults standardUserDefaults] setObject:queue forKey:kQueueKey];
+}
+
+- (void)saveLast {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if (!self.currentSong) {
+        self.savedLast = nil;
+        [defaults removeObjectForKey:kLastKey];
+        return;
+    }
+    BOOL isLast = isOfflineActive || (isStandby && !self.isReplacement);
+    NSDictionary *last = @{@"path": self.currentSong.path, @"time": @(self.currentTime), @"isLast": @(isLast)};
+    if ([last isEqualToDictionary:self.savedLast]) return;
+    self.savedLast = last;
+    [defaults setObject:last forKey:kLastKey];
+}
+
+- (void)loadLast {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSDictionary *last = [defaults dictionaryForKey:kLastKey];
+    NSArray *queue = [defaults arrayForKey:kQueueKey];
+    if (![last[@"path"] isKindOfClass:[NSString class]]) return;
+
+    // Both queues need the same objects
+    NSMutableDictionary<NSString *, YTMUOfflineSong *> *songs = [NSMutableDictionary dictionary];
+    NSMutableArray<NSMutableArray<YTMUOfflineSong *> *> *queues = [NSMutableArray array];
+    for (NSArray<NSString *> *paths in queue.count == 2 ? queue : @[@[last[@"path"]], @[last[@"path"]]]) {
+        NSMutableArray<YTMUOfflineSong *> *queueSongs = [NSMutableArray array];
+        for (NSString *path in paths) {
+            YTMUOfflineSong *song = songs[path];
+            if (!song) {
+                song = [[YTMUOfflineSong alloc] init];
+                song.path = path;
+                if (![[NSFileManager defaultManager] fileExistsAtPath:song.audioURL.path]) continue;
+                songs[path] = song;
+            }
+            [queueSongs addObject:song];
+        }
+        [queues addObject:queueSongs];
+    }
+
+    YTMUOfflineSong *song = songs[last[@"path"]];
+    if (!song || ![queues[0] containsObject:song]) return;
+    self.savedQueue = queue;
+    self.savedLast = last;
+    self.songs = queues[0];
+    self.unshuffledSongs = queues[1];
+    self.currentSong = song;
+    [self loadCurrentSong];
+    [self seekToTime:[last[@"time"] doubleValue]];
+}
+
+- (void)showWithoutPlaying:(BOOL)isReplacement {
+    if (!self.currentSong || isOfflineActive || isStandby) return;
+    isStandby = YES;
+    self.isReplacement = isReplacement;
+    [self didChange];
+}
+
+- (void)restore {
+    BOOL isLast = [self.savedLast[@"isLast"] boolValue];
+    if (isLast || YTMUOfflineMode.isOffline) [self showWithoutPlaying:!isLast];
+}
+
+- (BOOL)takeOverFromApp {
+    YTMUAutoDownloader *app = [YTMUAutoDownloader sharedInstance];
+    // Nothing of a playlist download is meant to be heard
+    if (self.isActive || [YTMUPlaylistDownloader sharedInstance].isRunning || [app mutedStateForState:NO]) return NO;
+
+    BOOL wasPlaying = app.isAppPlaying;
+    NSTimeInterval time = app.appTime;
+    YTMUOfflineSong *savedSong = [app savedSongOfApp];
+    if (!savedSong) {
+        [app pauseApp];
+        [self showWithoutPlaying:YES];
+        return NO;
+    }
+
+    // Followed by the rest of its folder, as if it was opened there
+    NSArray<YTMUOfflineSong *> *songs = [YTMUOfflineLibrary songsInFolder:savedSong.folder];
+    NSUInteger index = [songs indexOfObjectPassingTest:^BOOL(YTMUOfflineSong *song, NSUInteger i, BOOL *stop) {
+        return [song.path isEqualToString:savedSong.path];
+    }];
+    [self setSongs:index == NSNotFound ? @[savedSong] : songs current:index == NSNotFound ? 0 : index];
+    [self seekToTime:time];
+    if (wasPlaying) {
+        [self play]; // Also pauses the app
+    } else {
+        [app pauseApp];
+        [self showWithoutPlaying:NO];
+    }
+    return YES;
+}
+
+- (void)returnToApp {
+    if (isStandby && self.isReplacement) [self deactivate];
 }
 
 #pragma mark - Queue
@@ -85,14 +207,17 @@ static void saveSetting(NSString *key, NSInteger value) {
 
 - (void)playSongs:(NSArray<YTMUOfflineSong *> *)songs startingAt:(NSUInteger)index {
     if (index >= songs.count) return;
+    [self setSongs:songs current:index];
+    [self play];
+}
 
+- (void)setSongs:(NSArray<YTMUOfflineSong *> *)songs current:(NSUInteger)index {
     self.unshuffledSongs = songs;
     self.songs = [songs mutableCopy];
     self.currentSong = songs[index];
     if (self.isShuffled) [self shuffle];
     self.failuresInARow = 0;
     [self loadCurrentSong];
-    [self play];
 }
 
 - (void)playQueueIndex:(NSUInteger)index {
@@ -163,7 +288,7 @@ static void saveSetting(NSString *key, NSInteger value) {
         NSTimeInterval time = self.currentTime;
         [self loadCurrentSong];
         [self seekToTime:time];
-        if (self.isPlaying) [self.player play];
+        [self startPlayer];
     }
     [self didChange];
 }
@@ -200,10 +325,11 @@ static void saveSetting(NSString *key, NSInteger value) {
 #pragma mark - Playing
 
 - (BOOL)isActive {
-    return isOfflineActive;
+    return (isOfflineActive || isStandby) && self.currentSong;
 }
 
 - (void)loadCurrentSong {
+    self.pendingTime = 0;
     [self.player replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithURL:self.currentSong.audioURL]];
 
     UIImage *cover = [self.currentSong loadCover];
@@ -222,6 +348,7 @@ static void saveSetting(NSString *key, NSInteger value) {
     // First, so that pausing the app's player doesn't deactivate the session
     [YTMUMediaControl takeSessionWithOptions:0];
 
+    isStandby = NO;
     if (!isOfflineActive) {
         isOfflineActive = YES;
         [[YTMUAutoDownloader sharedInstance] pauseApp];
@@ -241,8 +368,13 @@ static void saveSetting(NSString *key, NSInteger value) {
 
     self.shouldResume = NO;
     self.isPlaying = YES;
-    [self.player play];
+    [self startPlayer];
     [self didChange];
+}
+
+// Not from the beginning if it is meant to go on from somewhere else
+- (void)startPlayer {
+    if (self.isPlaying && self.pendingTime <= 0) [self.player play];
 }
 
 - (void)pause {
@@ -257,6 +389,10 @@ static void saveSetting(NSString *key, NSInteger value) {
 }
 
 - (void)deactivate {
+    if (isStandby) {
+        isStandby = NO;
+        [self didChange];
+    }
     if (!isOfflineActive) return;
     isOfflineActive = NO;
     [self pause];
@@ -315,6 +451,11 @@ static void saveSetting(NSString *key, NSInteger value) {
 }
 
 - (void)seekToTime:(NSTimeInterval)time {
+    if (self.player.currentItem && self.player.currentItem.status != AVPlayerItemStatusReadyToPlay) {
+        self.pendingTime = MAX(0, time); // See didLoadItem
+        [self startPlayer];
+        return;
+    }
     [self.player seekToTime:CMTimeMakeWithSeconds(MAX(0, time), 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self updateNowPlayingInfo];
@@ -324,6 +465,7 @@ static void saveSetting(NSString *key, NSInteger value) {
 }
 
 - (NSTimeInterval)currentTime {
+    if (self.pendingTime > 0) return self.pendingTime;
     NSTimeInterval time = CMTimeGetSeconds(self.player.currentTime);
     return isfinite(time) && time > 0 ? time : 0;
 }
@@ -336,6 +478,29 @@ static void saveSetting(NSString *key, NSInteger value) {
 }
 
 #pragma mark - Events
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    if (context != kStatusContext) return [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self didLoadItem];
+    });
+}
+
+- (void)didLoadItem {
+    AVPlayerItem *item = self.player.currentItem;
+    if (item.status != AVPlayerItemStatusReadyToPlay || self.pendingTime <= 0) return;
+    NSTimeInterval duration = self.duration;
+    NSTimeInterval time = duration > 0 && self.pendingTime > duration - 1 ? 0 : self.pendingTime;
+    [self.player seekToTime:CMTimeMakeWithSeconds(time, 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (item != self.player.currentItem) return;
+            self.pendingTime = 0;
+            [self startPlayer];
+            [self updateNowPlayingInfo];
+            [self didProgress];
+        });
+    }];
+}
 
 - (void)didFinishItem:(NSNotification *)notification {
     AVPlayerItem *item = notification.object;
@@ -376,10 +541,13 @@ static void saveSetting(NSString *key, NSInteger value) {
     NSNumber *shownDuration = [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo[MPMediaItemPropertyPlaybackDuration];
     if (isOfflineActive && self.duration > 0 && fabs(shownDuration.doubleValue - self.duration) > 0.5) [self updateNowPlayingInfo];
 
+    if (self.isActive && fabs(self.currentTime - [self.savedLast[@"time"] doubleValue]) >= kSaveInterval) [self saveLast];
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMUOfflinePlayerDidProgress object:self];
 }
 
 - (void)didChange {
+    [self saveQueue];
+    [self saveLast];
     [self updateNowPlayingInfo];
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMUOfflinePlayerDidChange object:self];
 

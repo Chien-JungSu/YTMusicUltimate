@@ -8,11 +8,8 @@
 #import "../YTMUFolderBar.h"
 #import "../YTMUPlayingIndicator.h"
 #import "../YTMUOfflineMode.h"
+#import "../YTMUOfflineBar.h"
 
-static const CGFloat kMiniPlayerHeight = 64;
-static const CGFloat kGlassMiniPlayerHeight = 58; // With Liquid Glass it floats above the bars
-static const CGFloat kGlassMargin = 14; // Without the floating tab bar
-static const CGFloat kGlassSpacing = 8;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 static const CGFloat kHeaderSpacing = 12;
 static const CGFloat kTotalHeight = 18;
@@ -33,13 +30,9 @@ static const CGFloat kCoverSize = 44;
 @property (nonatomic, strong) UILabel *folderName;
 @property (nonatomic, strong) UILabel *folderCount;
 @property (nonatomic, copy) NSString *pickingFolder;
-@property (nonatomic, weak) UIView *appPlayerView; // The app's player page, which is also its mini player
-@property (nonatomic) BOOL isAppPlayerHidden;
-@property (nonatomic) BOOL isVisible;
-@property (nonatomic, strong) YTMUOfflineMiniPlayer *miniPlayer;
-@property (nonatomic, strong) NSLayoutConstraint *miniPlayerBottom;
-@property (nonatomic, strong) NSLayoutConstraint *miniPlayerLeading;
-@property (nonatomic, strong) NSLayoutConstraint *miniPlayerTrailing;
+@property (nonatomic, strong) NSLayoutConstraint *selectionBarBottom;
+@property (nonatomic, strong) NSLayoutConstraint *selectionBarLeading;
+@property (nonatomic, strong) NSLayoutConstraint *selectionBarTrailing;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
 @property (nonatomic, copy) NSString *folder; // nil shows the songs of all folders
 @property (nonatomic, strong) UIView *header;
@@ -82,19 +75,6 @@ static const CGFloat kCoverSize = 44;
     [self maybeShowEmptyState];
     [self refreshAudioFiles];
 
-    self.miniPlayer = [[YTMUOfflineMiniPlayer alloc] init];
-    self.miniPlayer.viewController = self;
-    self.miniPlayer.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.miniPlayer];
-    self.miniPlayerBottom = [self.miniPlayer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
-    self.miniPlayerLeading = [self.miniPlayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:self.miniPlayerMargin];
-    self.miniPlayerTrailing = [self.miniPlayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-self.miniPlayerMargin];
-    [NSLayoutConstraint activateConstraints:@[
-        self.miniPlayerLeading,
-        self.miniPlayerTrailing,
-        [self.miniPlayer.heightAnchor constraintEqualToConstant:YTMUGlass.isEnabled ? kGlassMiniPlayerHeight : kMiniPlayerHeight],
-        self.miniPlayerBottom
-    ]];
     [self setUpSelectionBar];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
@@ -134,26 +114,26 @@ static const CGFloat kCoverSize = 44;
     }
 }
 
-#pragma mark - Mini player
+#pragma mark - Bars
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    self.isVisible = YES;
-    [self updateMiniPlayerPosition];
+    YTMUOfflineBar.isCovered = self.isSelecting;
+    [self updateBars];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self updateMiniPlayerPosition];
+    [self updateBars];
 }
 
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
-    [self updateMiniPlayerPosition];
+    [self updateBars];
 }
 
 - (void)playerDidChange {
-    [self updateMiniPlayerPosition];
+    [self updateBars];
 
     // Only a new song needs new rows, the bars of the current one move on from where they are
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
@@ -193,58 +173,30 @@ static const CGFloat kCoverSize = 44;
     return top;
 }
 
-- (UIView *)viewOfClass:(Class)viewClass inView:(UIView *)view {
-    if (!viewClass || [view isKindOfClass:viewClass]) return viewClass ? view : nil;
-    for (UIView *subview in view.subviews) {
-        UIView *found = [self viewOfClass:viewClass inView:subview];
-        if (found) return found;
-    }
-    return nil;
-}
-
-// Only one mini player is shown here. The app's is back on the other tabs and when it plays again.
-- (void)updateAppPlayer {
-    BOOL hides = self.isVisible && self.view.window && [YTMUOfflinePlayer sharedInstance].isActive;
-    if (!hides && !self.isAppPlayerHidden) return;
-    if (hides && !self.appPlayerView) self.appPlayerView = [self viewOfClass:NSClassFromString(@"YTMWatchView") inView:self.view.window];
-
-    self.appPlayerView.alpha = hides ? 0 : 1;
-    self.isAppPlayerHidden = hides && self.appPlayerView;
-}
-
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    // Pages that cover this one, like the offline player, don't change the tab
-    if (self.presentedViewController) return;
-    self.isVisible = NO;
-    [self updateAppPlayer];
+    YTMUOfflineBar.isCovered = NO;
 }
 
-// As wide as the floating tab bar
-- (CGFloat)miniPlayerMargin {
-    if (!YTMUGlass.isEnabled) return 0;
-    return YTMUGlass.isTabBarEnabled ? YTMUTabBar.margin : kGlassMargin;
-}
-
-- (void)updateMiniPlayerPosition {
-    [self updateAppPlayer];
+- (void)updateBars {
+    [YTMUOfflineBar update];
     if (!self.view.window) return;
 
-    CGFloat margin = self.miniPlayerMargin;
-    if (fabs(self.miniPlayerLeading.constant - margin) > 0.5) {
-        self.miniPlayerLeading.constant = margin;
-        self.miniPlayerTrailing.constant = -margin;
+    CGFloat margin = YTMUOfflineBar.margin;
+    if (fabs(self.selectionBarLeading.constant - margin) > 0.5) {
+        self.selectionBarLeading.constant = margin;
+        self.selectionBarTrailing.constant = -margin;
     }
 
     CGFloat bottom = [self topOfBarsInView:self.view.window] - CGRectGetMaxY(self.view.bounds);
-    BOOL showsBar = !self.miniPlayer.hidden || self.isSelecting;
+    BOOL showsBar = [YTMUOfflinePlayer sharedInstance].isActive || self.isSelecting;
     CGFloat covered = -bottom;
     if (YTMUGlass.isEnabled) {
         // Above the home indicator if there is no bar
         bottom = MIN(bottom, -self.view.safeAreaInsets.bottom) - kGlassSpacing;
         if (showsBar) covered = kGlassMiniPlayerHeight + kGlassSpacing - bottom;
     }
-    if (fabs(self.miniPlayerBottom.constant - bottom) > 0.5) self.miniPlayerBottom.constant = bottom;
+    if (fabs(self.selectionBarBottom.constant - bottom) > 0.5) self.selectionBarBottom.constant = bottom;
 
     UIEdgeInsets insets = self.tableView.contentInset;
     CGFloat inset = showsBar ? kMiniPlayerHeight : 0;
@@ -257,7 +209,6 @@ static const CGFloat kCoverSize = 44;
 }
 
 - (void)dealloc {
-    if (_isAppPlayerHidden) _appPlayerView.alpha = 1;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -742,13 +693,16 @@ static const CGFloat kCoverSize = 44;
     [self.selectionBar addSubview:stack];
     [self.view addSubview:self.selectionBar];
 
-    // Covers the mini player
+    // In the place of the mini player
+    self.selectionBarBottom = [self.selectionBar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
+    self.selectionBarLeading = [self.selectionBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:YTMUOfflineBar.margin];
+    self.selectionBarTrailing = [self.selectionBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-YTMUOfflineBar.margin];
     CGFloat barMargin = YTMUGlass.isEnabled ? 0 : 8;
     NSMutableArray *constraints = [NSMutableArray arrayWithArray:@[
-        [self.selectionBar.topAnchor constraintEqualToAnchor:self.miniPlayer.topAnchor],
-        [self.selectionBar.bottomAnchor constraintEqualToAnchor:self.miniPlayer.bottomAnchor],
-        [self.selectionBar.leadingAnchor constraintEqualToAnchor:self.miniPlayer.leadingAnchor],
-        [self.selectionBar.trailingAnchor constraintEqualToAnchor:self.miniPlayer.trailingAnchor],
+        [self.selectionBar.heightAnchor constraintEqualToConstant:YTMUGlass.isEnabled ? kGlassMiniPlayerHeight : kMiniPlayerHeight],
+        self.selectionBarBottom,
+        self.selectionBarLeading,
+        self.selectionBarTrailing,
         [stack.leadingAnchor constraintEqualToAnchor:self.selectionBar.leadingAnchor constant:barMargin],
         [stack.trailingAnchor constraintEqualToAnchor:self.selectionBar.trailingAnchor constant:-barMargin],
         [stack.centerYAnchor constraintEqualToAnchor:self.selectionBar.centerYAnchor]
@@ -776,9 +730,9 @@ static const CGFloat kCoverSize = 44;
     [self.tableView setEditing:NO animated:NO]; // A swiped row counts as editing as well
     [self.tableView setEditing:YES animated:YES];
     self.selectionBar.hidden = NO;
-    if (YTMUGlass.isEnabled) self.miniPlayer.alpha = 0; // Would be visible through it
+    YTMUOfflineBar.isCovered = YES;
     [self selectionDidChange];
-    [self updateMiniPlayerPosition];
+    [self updateBars];
 }
 
 - (void)stopSelecting {
@@ -787,8 +741,8 @@ static const CGFloat kCoverSize = 44;
     [self.selectedPaths removeAllObjects];
     [self.tableView setEditing:NO animated:YES];
     self.selectionBar.hidden = YES;
-    self.miniPlayer.alpha = 1;
-    [self updateMiniPlayerPosition];
+    YTMUOfflineBar.isCovered = NO;
+    [self updateBars];
 }
 
 - (void)selectionDidChange {

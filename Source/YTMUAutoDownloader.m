@@ -154,6 +154,34 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     [self.playerVC pause];
 }
 
+- (BOOL)isAppPlaying {
+    if (![self.playerVC respondsToSelector:@selector(playerState)]) return NO;
+    NSInteger state = self.playerVC.playerState;
+    return state == 3 || state == 5; // Playing or waiting for data
+}
+
+- (NSTimeInterval)appTime {
+    // Not the time of an ad
+    if (![self.playerVC.currentVideoID isEqualToString:self.playerVC.contentVideoID]) return 0;
+    NSTimeInterval time = self.playerVC.currentVideoMediaTime;
+    return isfinite(time) && time > 0 ? time : 0;
+}
+
+- (YTMUOfflineSong *)savedSongOfApp {
+    NSString *videoID = self.playerVC.contentVideoID;
+    if (videoID.length == 0) return nil;
+    NSString *name = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSavedNamesKey][videoID];
+    YTMUOfflineSong *song = name ? [YTMUOfflineLibrary songForName:name] : nil;
+    if (song) return song;
+
+    // Songs that were renamed or saved by older versions
+    YTIVideoDetails *details = YTMUPlayerResponse(self.playerVC).playerData.videoDetails;
+    if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) return nil;
+    if (details.title.length == 0) return nil;
+    name = [NSString stringWithFormat:@"%@ - %@", details.author ?: @"", details.title];
+    return [YTMUOfflineLibrary songForName:[name stringByReplacingOccurrencesOfString:@"/" withString:@""]];
+}
+
 - (BOOL)mutedStateForState:(BOOL)muted {
     return self.isMuting ? YES : muted;
 }

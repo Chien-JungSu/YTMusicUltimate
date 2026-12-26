@@ -7,6 +7,8 @@ extern NSNotificationName const YTMUOfflineModeDidChange;
 @interface YTMUOfflineMode : NSObject
 @property (class, nonatomic) BOOL isOn;
 @property (class, nonatomic, readonly) BOOL isConnected; // Whether iOS has a connection
+@property (class, nonatomic, readonly) BOOL isAvailable; // Not without the downloads tab
+@property (class, nonatomic, readonly) BOOL isOffline; // Without a connection, or while it is turned on
 // Without a connection, or while it is turned on, only the downloads can be opened
 + (BOOL)isTabDisabled:(NSString *)pivotIdentifier;
 

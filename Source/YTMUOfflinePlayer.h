@@ -15,10 +15,18 @@ extern NSString *const YTMUOfflinePlayerDidProgress;
 @interface YTMUOfflinePlayer : NSObject
 + (instancetype)sharedInstance;
 
-// Called by the app's own player, which takes over again
-+ (void)appWillPlay;
+// Called by the app's own player, which takes over again. Not if it is muted, like a preview, or if it
+// tries again without a connection.
++ (BOOL)appShouldPlay:(BOOL)isMuted;
 
-@property (nonatomic, readonly) BOOL isActive; // Playing or paused, but not replaced by the app's player
+// Shows the last song of the last launch, if it was the last one that was played or there is no connection
+- (void)restore;
+// The app has no connection anymore. YES if its song is saved and goes on, the last saved song is shown
+// otherwise. That one goes away again with returnToApp, unless it was played.
+- (BOOL)takeOverFromApp;
+- (void)returnToApp;
+
+@property (nonatomic, readonly) BOOL isActive; // Playing or paused, but not replaced by the app's player. Also with a restored song.
 @property (nonatomic, readonly) BOOL isPlaying;
 @property (nonatomic, readonly) YTMUOfflineSong *currentSong;
 @property (nonatomic, readonly) NSArray<YTMUOfflineSong *> *queue;
