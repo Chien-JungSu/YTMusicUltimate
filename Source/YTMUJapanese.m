@@ -95,6 +95,29 @@ static NSString *correctedReading(NSString *reading, NSString *word) {
     return reading;
 }
 
+// The system writes both おお and おう as "ō", and ねえ like ねい. Only some words that are not from Chinese have
+// the first ones. The kanji may have another reading, which stays.
+static NSString *withLongVowels(NSString *reading, NSString *word) {
+    static NSArray<NSArray<NSString *> *> *rules;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableArray *list = [NSMutableArray array];
+        for (NSString *rule in [@"大:おう:おお 多:おう:おお 覆:おう:おお 被:おう:おお 蔽:おう:おお 狼:おうかみ:おおかみ 公:おうやけ:おおやけ 仰:おうせ:おおせ 遠:とう:とお 遠:どう:どお 通:とう:とお 通:どう:どお 十:とう:とお 氷:こう:こお 氷:ごう:ごお 凍:こう:こお 炎:ほのう:ほのお 頬:ほう:ほお 滞:とどこう:とどこお 催:もよう:もよお 憤:いきどう:いきどお 姉:ねい:ねえ" componentsSeparatedByString:@" "]) {
+            [list addObject:[rule componentsSeparatedByString:@":"]];
+        }
+        rules = [list copy];
+    });
+    for (NSArray<NSString *> *rule in rules) {
+        NSUInteger index = [word rangeOfString:rule[0]].location;
+        if (index == NSNotFound) continue;
+        // At the same place as the kanji, not 大王 だいおう or 二十頭 にじゅっとう
+        NSRange range = [reading rangeOfString:rule[1] options:index == 0 ? NSAnchoredSearch : NSBackwardsSearch];
+        if (range.location == NSNotFound || (index > 0 && (range.location == 0 || [rule[0] isEqualToString:@"十"]))) continue;
+        reading = [reading stringByReplacingCharactersInRange:range withString:rule[2]];
+    }
+    return reading;
+}
+
 // Words that are usually read like this in songs, but may be read in a more formal way otherwise
 static NSDictionary<NSString *, NSString *> *commonReadings(void) {
     static NSDictionary *table;
@@ -341,7 +364,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
         NSString *reading = [latin isKindOfClass:[NSString class]] ? [self hiraganaFrom:latin] : nil;
         NSString *word = [text substringWithRange:NSMakeRange(range.location, range.length)];
         if ([word hasSuffix:@"っ"] && word.length > 1 && !(reading && alignedPieces(word, reading))) reading = [self readingOfStem:word] ?: reading;
-        [words addObject:@[word, reading ?: @""]];
+        [words addObject:@[word, withLongVowels(reading, word) ?: @""]];
         end = range.location + range.length;
     }
     if (end < text.length) [words addObject:@[[text substringFromIndex:end], @""]];
