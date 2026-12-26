@@ -4,9 +4,12 @@
 #import "YTMUOfflineBar.h"
 #import "YTMUOfflinePlayer.h"
 #import "Headers/Localization.h"
+#import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
 
 static const CGSize kPictureSize = {960, 360};
+static const NSTimeInterval kOpenInterval = 0.05;
+static const NSUInteger kOpenAttempts = 100;
 
 @interface YTMULyricsPictureView : UIView
 @end
@@ -27,6 +30,9 @@ API_AVAILABLE(ios(15.0))
 @property (nonatomic, strong) NSDate *pauseDate;
 @property (nonatomic) BOOL isOpening; // By hand, once it is possible
 @property (nonatomic) BOOL isStarting;
+@property (nonatomic) NSUInteger openAttempt;
+@property (nonatomic) NSUInteger startCount;
+@property (nonatomic, strong) NSError *startError;
 @property (nonatomic) BOOL wasOpenedByHand;
 @end
 
@@ -69,40 +75,65 @@ API_AVAILABLE(ios(15.0))
     self.view.accessibilityElementsHidden = YES;
     [window insertSubview:self.view atIndex:0];
 
+    [self draw]; // Its size has to be known
+    [self setUpController];
+}
+
+- (void)setUpController {
+    self.controller.delegate = nil;
     AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:[self layer] playbackDelegate:self];
     self.controller = [[AVPictureInPictureController alloc] initWithContentSource:source];
     self.controller.delegate = self;
     self.controller.requiresLinearPlayback = YES; // Without buttons to skip some seconds
-    [self.controller addObserver:self forKeyPath:@"pictureInPicturePossible" options:0 context:NULL];
+    self.controller.canStartPictureInPictureAutomaticallyFromInline = YTMUNowLyrics.isAvailable;
 }
 
 - (void)open {
     [self update];
-    if (self.controller.isPictureInPictureActive) return;
+    if (self.isOpening || self.controller.isPictureInPictureActive) return;
     self.isOpening = YES;
     self.isStarting = NO;
-    [self draw];
-    [self openIfPossible];
+    self.openAttempt = 0;
+    self.startCount = 0;
+    self.startError = nil;
+    if (self.controller) [self draw];
+    [self tryToOpen];
+}
 
-    // It takes a moment after it was set up
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (!self.isOpening) return;
+// AVKit says that it is possible before the system is ready, and then ignores the request without an error.
+// So it is repeated until it starts.
+- (void)tryToOpen {
+    if (!self.isOpening) return;
+    if (![YTMUNowLyrics isOn:YTMULyricsInPictureInPicture]) { // Turned off again
         self.isOpening = NO;
-        BOOL isSupported = [AVPictureInPictureController isPictureInPictureSupported];
-        [self showError:[NSString stringWithFormat:@"supported: %d, window: %d, possible: %d, layer: %ld %@", isSupported, self.view.window != nil, self.controller.isPictureInPicturePossible, (long)[self layer].status, [self layer].error.localizedDescription ?: @""]];
+        return;
+    }
+    if (self.openAttempt++ >= kOpenAttempts) {
+        self.isOpening = NO;
+        [self showOpenError];
+        return;
+    }
+
+    if (!self.isStarting) {
+        if (!self.controller) [self setUp];
+        else if (self.openAttempt == kOpenAttempts / 2) [self setUpController]; // Maybe a new one works
+        if (self.controller.isPictureInPicturePossible) {
+            self.startCount++;
+            [self.controller startPictureInPicture];
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kOpenInterval * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self tryToOpen];
     });
 }
 
-- (void)openIfPossible {
-    if (!self.isOpening || self.isStarting || !self.controller.isPictureInPicturePossible) return;
-    self.isStarting = YES;
-    [self.controller startPictureInPicture];
-}
-
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self openIfPossible];
-    });
+- (void)showOpenError {
+    NSError *error = self.startError;
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    NSString *state = [NSString stringWithFormat:@"supported %d, window %d, scene %ld, possible %d, requests %lu, starting %d, layer %ld, audio %@ %lu",
+        [AVPictureInPictureController isPictureInPictureSupported], self.view.window != nil, (long)self.view.window.windowScene.activationState,
+        self.controller.isPictureInPicturePossible, (unsigned long)self.startCount, self.isStarting, (long)[self layer].status, session.category, (unsigned long)session.categoryOptions];
+    [self showError:error ? [NSString stringWithFormat:@"%@ (%@ %ld)\n%@", error.localizedDescription, error.domain, (long)error.code, state] : state];
 }
 
 - (void)showError:(NSString *)message {
@@ -257,9 +288,15 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
     completionHandler();
 }
 
+- (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
+    self.isStarting = YES;
+}
+
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
     self.wasOpenedByHand = self.isOpening;
     self.isOpening = NO;
+    self.isStarting = NO;
+    if (![YTMUNowLyrics isOn:YTMULyricsInPictureInPicture]) [controller stopPictureInPicture]; // Turned off in the meantime
     [self draw];
 }
 
@@ -271,9 +308,8 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {
     NSLog(@"[YTMusicUltimate] Picture in Picture: %@", error);
-    if (!self.isOpening) return;
-    self.isOpening = NO;
-    [self showError:[NSString stringWithFormat:@"%@ (%@ %ld)", error.localizedDescription, error.domain, (long)error.code]];
+    self.isStarting = NO; // Tried again
+    self.startError = error;
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler {
