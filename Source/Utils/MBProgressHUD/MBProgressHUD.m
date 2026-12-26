@@ -5,6 +5,7 @@
 //
 
 #import "MBProgressHUD.h"
+#import "../../YTMUGlass.h"
 #import <tgmath.h>
 
 #define MBMainThreadAssert() NSAssert([NSThread isMainThread], @"MBProgressHUD needs to be accessed on the main thread.");
@@ -298,6 +299,7 @@ static const CGFloat MBDefaultDetailsLabelFontSize = 12.f;
 #pragma mark - UI
 
 - (void)setupViews {
+    if (YTMUGlass.isEnabled) _contentColor = [UIColor whiteColor];
     UIColor *defaultColor = self.contentColor;
 
     MBBackgroundView *backgroundView = [[MBBackgroundView alloc] initWithFrame:self.bounds];
@@ -314,6 +316,17 @@ static const CGFloat MBDefaultDetailsLabelFontSize = 12.f;
     bezelView.alpha = 0.f;
     [self addSubview:bezelView];
     _bezelView = bezelView;
+
+    UIView *glass = [YTMUGlass viewWithRadius:28.f];
+    if (glass) {
+        bezelView.style = MBProgressHUDBackgroundStyleSolidColor; // Has no color
+        bezelView.layer.cornerRadius = 28.f;
+        glass.userInteractionEnabled = NO;
+        glass.translatesAutoresizingMaskIntoConstraints = YES;
+        glass.frame = bezelView.bounds;
+        glass.autoresizingMask = UIViewAutoresizingFlexibleHeight | UIViewAutoresizingFlexibleWidth;
+        [bezelView addSubview:glass];
+    }
 
     UILabel *label = [UILabel new];
     label.adjustsFontSizeToFitWidth = NO;

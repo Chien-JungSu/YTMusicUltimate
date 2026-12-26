@@ -411,6 +411,7 @@ static const CGFloat kCoverSize = 44;
     labels.spacing = 1;
 
     self.offlineSwitch = [[UISwitch alloc] init];
+    self.offlineSwitch.onTintColor = [UIColor colorWithRed:30.0/255.0 green:150.0/255.0 blue:245.0/255.0 alpha:1.0]; // As in the settings
     self.offlineSwitch.accessibilityLabel = LOC(@"OFFLINE_MODE");
     [self.offlineSwitch addTarget:self action:@selector(didSwitchOfflineMode) forControlEvents:UIControlEventValueChanged];
     [self.offlineSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
