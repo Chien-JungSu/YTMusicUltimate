@@ -1,5 +1,6 @@
 #import "YTMUOfflineBar.h"
 #import "YTMUGlass.h"
+#import "YTMUNowLyrics.h"
 #import "YTMUOfflineMode.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUOfflinePlayerPage.h"
@@ -50,6 +51,7 @@ static UIViewController *controllerOfView(UIView *view) {
     if (!bar) bar = [[YTMUOfflineMiniPlayer alloc] initWithFrame:CGRectMake(0, 0, 320, kMiniPlayerHeight)];
     [contentView insertSubview:bar belowSubview:watchView]; // The large player covers it
     [[YTMUOfflinePlayer sharedInstance] restore];
+    [YTMUNowLyrics start];
     [self update];
 }
 

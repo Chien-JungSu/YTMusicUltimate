@@ -481,25 +481,29 @@ static const CGFloat kCoverSize = 44;
 
 - (void)updateFolderInfo {
     NSString *count = [NSString stringWithFormat:LOC(@"SONG_COUNT"), (long)self.folderSongs.count];
-    NSString *total = [NSString stringWithFormat:@"%@ · %@", count, [YTMUOfflineLibrary sizeOfSongs:self.folderSongs]];
-    self.totalLabel.text = total;
-    self.folderCount.text = total;
+    NSString *size = [YTMUOfflineLibrary sizeOfSongs:self.folderSongs];
+    NSArray<YTMUOfflineSong *> *songs = self.folderSongs;
+    self.totalLabel.text = self.folderCount.text = [NSString stringWithFormat:@"%@ · %@", count, size];
+    if (songs.count > 0) [YTMUOfflineLibrary durationOfSongs:songs completion:^(NSString *duration) {
+        if (songs != self.folderSongs) return; // Another folder is shown now
+        self.totalLabel.text = self.folderCount.text = [NSString stringWithFormat:@"%@ · %@ · %@", count, duration, size];
+    }];
 
     if (!self.folder) return;
     self.folderName.text = [YTMUOfflineLibrary displayNameOfFolder:self.folder];
 
     // Drawing it takes a moment, and this is called whenever a song is saved
-    NSMutableArray<YTMUOfflineSong *> *songs = [NSMutableArray array];
+    NSMutableArray<YTMUOfflineSong *> *coverSongs = [NSMutableArray array];
     BOOL isCustom = [YTMUOfflineLibrary hasCustomCoverOfFolder:self.folder];
     for (YTMUOfflineSong *song in isCustom ? @[] : self.folderSongs) {
-        if ([[NSFileManager defaultManager] fileExistsAtPath:song.coverURL.path]) [songs addObject:song];
-        if (songs.count == 4) break;
+        if ([[NSFileManager defaultManager] fileExistsAtPath:song.coverURL.path]) [coverSongs addObject:song];
+        if (coverSongs.count == 4) break;
     }
-    NSString *key = [NSString stringWithFormat:@"%@/%d/%@", self.folder, isCustom, [[songs valueForKey:@"path"] componentsJoinedByString:@"/"]];
+    NSString *key = [NSString stringWithFormat:@"%@/%d/%@", self.folder, isCustom, [[coverSongs valueForKey:@"path"] componentsJoinedByString:@"/"]];
     if ([key isEqualToString:self.folderCoverKey]) return;
     self.folderCoverKey = key;
 
-    UIImage *cover = [YTMUOfflineLibrary coverOfFolder:self.folder songs:songs];
+    UIImage *cover = [YTMUOfflineLibrary coverOfFolder:self.folder songs:coverSongs];
     [self.folderCover setImage:cover ? [cover imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] : [UIImage systemImageNamed:@"music.note.list"] forState:UIControlStateNormal];
 }
 

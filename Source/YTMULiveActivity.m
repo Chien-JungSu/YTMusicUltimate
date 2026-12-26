@@ -11,21 +11,6 @@ static NSString *const kActiveKey = @"YTMUltimateLiveActivity";
 // It is marked as outdated after two minutes without an update
 static const NSTimeInterval kMaxUpdateInterval = 45;
 
-// In LiveActivity/Bridge.swift
-@protocol YTMULiveActivityBridge
-+ (void)startWithPlaylist:(NSString *)playlist staleStatus:(NSString *)staleStatus values:(NSDictionary *)values;
-+ (void)updateWithValues:(NSDictionary *)values;
-+ (void)finishWithValues:(NSDictionary *)values;
-+ (void)endAll;
-@end
-
-// From BackgroundTasks in iOS 26, the SDK is older
-@protocol YTMUContinuedTask <NSProgressReporting>
-@property (copy) void (^expirationHandler)(void);
-- (void)updateTitle:(NSString *)title subtitle:(NSString *)subtitle;
-- (void)setTaskCompletedWithSuccess:(BOOL)success;
-@end
-
 @protocol YTMUContinuedTaskRequest
 - (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title subtitle:(NSString *)subtitle;
 @property (nonatomic) NSInteger strategy;
@@ -114,31 +99,36 @@ static NSDate *lastUpdate;
 }
 
 + (void)startTask {
+    taskIdentifier = [self submitTaskWithTitle:[self taskTitle] subtitle:[self taskSubtitle] launchHandler:^(id<YTMUContinuedTask> newTask, NSString *identifier) {
+        [self didStartTask:newTask identifier:identifier];
+    }];
+}
+
++ (NSString *)submitTaskWithTitle:(NSString *)title subtitle:(NSString *)subtitle launchHandler:(void (^)(id<YTMUContinuedTask>, NSString *))launchHandler {
     if (@available(iOS 26.0, *)) {
         Class<YTMUTaskScheduler> schedulerClass = NSClassFromString(@"BGTaskScheduler");
         Class requestClass = NSClassFromString(@"BGContinuedProcessingTaskRequest");
-        if (!schedulerClass || !requestClass) return;
+        if (!schedulerClass || !requestClass) return nil;
 
         for (NSString *identifier in [self possibleTaskIdentifiers]) {
             @try { // It throws for some mistakes
                 id<YTMUTaskScheduler> scheduler = [schedulerClass sharedScheduler];
                 BOOL isRegistered = [scheduler registerForTaskWithIdentifier:identifier usingQueue:dispatch_get_main_queue() launchHandler:^(id<YTMUContinuedTask> newTask) {
-                    [self didStartTask:newTask identifier:identifier];
+                    launchHandler(newTask, identifier);
                 }];
                 if (!isRegistered) continue;
 
-                id<YTMUContinuedTaskRequest> request = [(id<YTMUContinuedTaskRequest>)[requestClass alloc] initWithIdentifier:identifier title:[self taskTitle] subtitle:[self taskSubtitle]];
+                id<YTMUContinuedTaskRequest> request = [(id<YTMUContinuedTaskRequest>)[requestClass alloc] initWithIdentifier:identifier title:title subtitle:subtitle];
                 request.strategy = 0; // Fails if it can't start now
                 NSError *error;
-                taskIdentifier = identifier;
-                if ([scheduler submitTaskRequest:request error:&error]) return;
+                if ([scheduler submitTaskRequest:request error:&error]) return identifier;
                 NSLog(@"[YTMusicUltimate] Continued task: %@", error);
             } @catch (NSException *exception) {
                 NSLog(@"[YTMusicUltimate] Continued task: %@", exception);
             }
-            taskIdentifier = nil;
         }
     }
+    return nil;
 }
 
 + (void)didStartTask:(id<YTMUContinuedTask>)newTask identifier:(NSString *)identifier {

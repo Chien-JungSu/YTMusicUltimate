@@ -1,6 +1,7 @@
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMULyricsView.h"
+#import "YTMUNowLyrics.h"
 #import "YTMUGlass.h"
 #import "YTMUPlayerIcons.h"
 #import "YTMUOfflineBar.h"
@@ -13,7 +14,7 @@ static UIButton *iconButton(NSString *icon, CGFloat size, NSString *label, id ta
     [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
     button.tintColor = [UIColor whiteColor];
     button.accessibilityLabel = label;
-    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    if (action) [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
@@ -196,6 +197,9 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) UILabel *elapsedLabel;
 @property (nonatomic, strong) YTMULyricsView *lyricsView;
 @property (nonatomic, strong) UIButton *lyricsButton;
+@property (nonatomic, strong) UIButton *queueButton;
+@property (nonatomic, strong) UIButton *menuButton;
+@property (nonatomic, strong) UILabel *captionLabel; // The current line of the lyrics
 @property (nonatomic, strong) UILabel *durationLabel;
 @property (nonatomic, strong) UIButton *shuffleButton;
 @property (nonatomic, strong) UIButton *playButton;
@@ -273,16 +277,17 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     UIColor *dimmed = [UIColor colorWithWhite:1.0 alpha:0.7];
     UIButton *closeButton = iconButton(@"chevron.down", 20, LOC(@"CLOSE"), self, @selector(close));
-    UIButton *queueButton = iconButton(@"list.bullet", 20, LOC(@"UP_NEXT"), self, @selector(showQueue));
+    self.menuButton = iconButton(@"ellipsis", 20, LOC(@"MORE"), nil, NULL);
     if (isGlass) {
         closeButton = [self glassButtonWithIcon:@"chevron.down" label:LOC(@"CLOSE") action:@selector(close)];
-        queueButton = [self glassButtonWithIcon:@"list.bullet" label:LOC(@"UP_NEXT") action:@selector(showQueue)];
+        self.menuButton = [self glassButtonWithIcon:@"ellipsis" label:LOC(@"MORE") action:NULL];
     }
+    if (@available(iOS 14.0, *)) self.menuButton.showsMenuAsPrimaryAction = YES;
     UILabel *headerLabel = [self labelWithFont:[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold] color:[UIColor whiteColor]];
     headerLabel.text = LOC(@"DOWNLOADS");
     headerLabel.textAlignment = NSTextAlignmentCenter;
 
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, headerLabel, queueButton]];
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, headerLabel, self.menuButton]];
 
     self.coverView = [[UIImageView alloc] init];
     self.coverView.contentMode = UIViewContentModeScaleAspectFill;
@@ -303,10 +308,16 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.artistLabel = [self labelWithFont:[UIFont systemFontOfSize:17] color:dimmed];
 
     self.lyricsButton = iconButton(@"quote.bubble", 20, LOC(@"LYRICS"), self, @selector(toggleLyrics));
+    self.queueButton = iconButton(@"list.bullet", 20, LOC(@"UP_NEXT"), self, @selector(showQueue));
+    self.captionLabel = [self labelWithFont:[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold] color:[UIColor colorWithWhite:1.0 alpha:0.9]];
+    self.captionLabel.adjustsFontSizeToFitWidth = YES;
+    self.captionLabel.minimumScaleFactor = 0.7;
+    [self.captionLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [self.captionLabel.heightAnchor constraintEqualToConstant:22].active = YES;
     UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
     names.axis = UILayoutConstraintAxisVertical;
     names.spacing = 6;
-    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.lyricsButton]];
+    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.lyricsButton, self.queueButton]];
     info.alignment = UIStackViewAlignmentCenter;
     info.spacing = 12;
 
@@ -336,7 +347,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     controls.distribution = UIStackViewDistributionEqualSpacing;
     controls.alignment = UIStackViewAlignmentCenter;
 
-    for (UIButton *button in @[closeButton, queueButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
+    for (UIButton *button in @[closeButton, self.menuButton, self.queueButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
         [button.widthAnchor constraintEqualToConstant:44].active = YES;
         [button.heightAnchor constraintEqualToConstant:44].active = YES;
     }
@@ -357,11 +368,12 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         return;
     }
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, info, self.slider, times, controls]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, self.captionLabel, info, self.slider, times, controls]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 6;
     [stack setCustomSpacing:16 afterView:header];
     [stack setCustomSpacing:24 afterView:coverArea];
+    [stack setCustomSpacing:10 afterView:self.captionLabel];
     [stack setCustomSpacing:20 afterView:info];
     [stack setCustomSpacing:0 afterView:self.slider];
     [stack setCustomSpacing:20 afterView:times];
@@ -417,6 +429,8 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshTime) name:YTMUOfflinePlayerDidProgress object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshCaption) name:YTMUNowLyricsDidChange object:nil];
+    [self updateMenu];
     [self refresh];
 }
 
@@ -432,7 +446,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 - (UIButton *)glassButtonWithIcon:(NSString *)icon label:(NSString *)label action:(SEL)action {
     UIButton *button = [YTMUGlass buttonWithTitle:nil icon:icon size:17 isProminent:NO];
     button.accessibilityLabel = label;
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
@@ -450,8 +464,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UIView *toolsRow = [[UIView alloc] init];
     [toolsRow addSubview:self.tools];
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.info, self.slider, times, self.controls, toolsRow]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.captionLabel, self.info, self.slider, times, self.controls, toolsRow]];
     stack.axis = UILayoutConstraintAxisVertical;
+    [stack setCustomSpacing:10 afterView:self.captionLabel];
     [stack setCustomSpacing:14 afterView:self.info];
     [stack setCustomSpacing:8 afterView:times];
     [stack setCustomSpacing:14 afterView:self.controls];
@@ -525,13 +540,15 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     BOOL isAnimated = self.panelShowsLyrics != nil && self.view.window;
     self.panelShowsLyrics = @(showsLyrics);
 
-    for (UIButton *button in @[self.shuffleButton, self.repeatButton, self.lyricsButton]) [button removeFromSuperview];
+    NSArray<UIButton *> *buttons = @[self.shuffleButton, self.repeatButton, self.lyricsButton, self.queueButton];
+    for (UIButton *button in buttons) [button removeFromSuperview];
     if (showsLyrics) {
         [self.controls insertArrangedSubview:self.shuffleButton atIndex:0];
         [self.controls addArrangedSubview:self.repeatButton];
         [self.info addArrangedSubview:self.lyricsButton];
+        [self.info addArrangedSubview:self.queueButton];
     } else {
-        for (UIButton *button in @[self.shuffleButton, self.repeatButton, self.lyricsButton]) [self.toolButtons addArrangedSubview:button];
+        for (UIButton *button in buttons) [self.toolButtons addArrangedSubview:button];
     }
     self.controls.distribution = showsLyrics ? UIStackViewDistributionEqualSpacing : UIStackViewDistributionEqualCentering;
     self.controls.layoutMarginsRelativeArrangement = YES;
@@ -606,7 +623,39 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.repeatButton.tintColor = repeats ? YTMUPlayerIcons.activeColor : [UIColor whiteColor];
     self.repeatButton.accessibilityTraits = UIAccessibilityTraitButton | (repeats ? UIAccessibilityTraitSelected : 0);
 
+    [self refreshCaption];
     [self refreshTime];
+}
+
+- (void)refreshCaption {
+    self.captionLabel.hidden = showsLyrics || ![YTMUNowLyrics isOn:YTMULyricsInPlayer] || !YTMUNowLyrics.isAvailable;
+    NSString *line = YTMUNowLyrics.line;
+    if ([line isEqualToString:self.captionLabel.text]) return;
+    [UIView transitionWithView:self.captionLabel duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+        self.captionLabel.text = line;
+    } completion:nil];
+}
+
+- (void)updateMenu {
+    if (@available(iOS 14.0, *)) {
+        NSArray *titles = @[LOC(@"LYRICS_IN_PLAYER"), LOC(@"LYRICS_IN_PIP"), LOC(@"LYRICS_IN_ACTIVITY")]; // Same order as YTMULyricsOption
+        NSArray *subtitles = @[LOC(@"LYRICS_IN_PLAYER_DESC"), LOC(@"LYRICS_IN_PIP_DESC"), LOC(@"LYRICS_IN_ACTIVITY_DESC")];
+        NSArray *icons = @[@"text.bubble", @"pip.enter", @"lock.iphone"];
+
+        __weak YTMUOfflinePlayerPage *weakSelf = self;
+        NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+        for (NSUInteger i = 0; i < titles.count; i++) {
+            BOOL isOn = [YTMUNowLyrics isOn:i];
+            UIAction *action = [UIAction actionWithTitle:titles[i] image:[UIImage systemImageNamed:icons[i]] identifier:nil handler:^(UIAction *sender) {
+                [YTMUNowLyrics setOption:i isOn:!isOn];
+                [weakSelf updateMenu];
+            }];
+            action.state = isOn ? UIMenuElementStateOn : UIMenuElementStateOff;
+            if (@available(iOS 15.0, *)) action.subtitle = subtitles[i];
+            [actions addObject:action];
+        }
+        self.menuButton.menu = [UIMenu menuWithTitle:LOC(@"LYRICS") children:actions];
+    }
 }
 
 - (void)refreshTime {

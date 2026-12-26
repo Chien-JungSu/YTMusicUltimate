@@ -33,6 +33,8 @@ typedef NS_ENUM(NSInteger, YTMUOfflineSort) {
 
 // "12.3 MB"
 + (NSString *)sizeOfSongs:(NSArray<YTMUOfflineSong *> *)songs;
+// "1 hr, 5 min". The files of new songs have to be read for it, the completion is called immediately without them.
++ (void)durationOfSongs:(NSArray<YTMUOfflineSong *> *)songs completion:(void (^)(NSString *duration))completion;
 
 // Without the default folder
 + (NSArray<NSString *> *)folders;

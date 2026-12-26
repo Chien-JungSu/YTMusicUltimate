@@ -24,6 +24,14 @@
 "OFFLINE_MODE" = "离线模式";
 "OFFLINE_MODE_DESC" = "不使用网络流量，并停用其他标签页";
 "NO_CONNECTION" = "当前没有网络连接";
+"MORE" = "更多";
+"LYRICS_IN_PLAYER" = "播放器逐句歌词";
+"LYRICS_IN_PLAYER_DESC" = "在封面下方显示当前这句";
+"LYRICS_IN_PIP" = "画中画歌词";
+"LYRICS_IN_PIP_DESC" = "离开 App 时自动开启";
+"LYRICS_IN_ACTIVITY" = "实时活动歌词";
+"LYRICS_IN_ACTIVITY_DESC" = "显示在锁定屏幕和灵动岛";
+"LYRICS_ACTIVITY_STALE" = "打开 App 以继续显示歌词";
 "DOWNLOAD_PLAYLIST" = "下载播放列表";
 "PLAYLIST_PASTE_LINK" = "粘贴播放列表链接";
 "PLAYLIST_LOAD" = "读取";

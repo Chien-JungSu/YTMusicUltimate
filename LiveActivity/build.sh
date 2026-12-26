@@ -1,6 +1,6 @@
 #!/bin/bash
-# Adds the Live Activity for playlist downloads to an IPA: an extension that draws it, and
-# a library that lets the tweak start and update it. Needs Xcode.
+# Adds the Live Activities for playlist downloads and lyrics to an IPA: an extension that draws them, and
+# a library that lets the tweak start and update them. Needs Xcode.
 # Usage: build.sh app.ipa [bundle ID that the app will get]
 set -euo pipefail
 

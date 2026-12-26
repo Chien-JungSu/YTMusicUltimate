@@ -65,4 +65,42 @@ public final class YTMULiveActivityBridge: NSObject {
             for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
         }
     }
+
+    // MARK: Lyrics
+
+    private static var lyricsActivity: Activity<YTMULyricsAttributes>?
+
+    private static func lyricsContent(_ values: [String: Any]) -> ActivityContent<YTMULyricsAttributes.ContentState> {
+        let state = YTMULyricsAttributes.ContentState(
+            line: String((values["line"] as? String ?? "").prefix(300)),
+            next: String((values["next"] as? String ?? "").prefix(300))
+        )
+        return ActivityContent(state: state, staleDate: Date().addingTimeInterval(values["staleAfter"] as? Double ?? 60))
+    }
+
+    @objc(startLyricsWithStaleStatus:values:)
+    public static func startLyrics(staleStatus: String, values: [String: Any]) {
+        endLyrics()
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        do {
+            lyricsActivity = try Activity.request(attributes: YTMULyricsAttributes(staleStatus: staleStatus), content: lyricsContent(values), pushType: nil)
+        } catch {
+            NSLog("[YTMusicUltimate] Lyrics: %@", String(describing: error))
+        }
+    }
+
+    @objc(updateLyricsWithValues:)
+    public static func updateLyrics(values: [String: Any]) {
+        guard let activity = lyricsActivity else { return }
+        let newContent = lyricsContent(values)
+        enqueue { await activity.update(newContent) }
+    }
+
+    @objc public static func endLyrics() {
+        lyricsActivity = nil
+        let activities = Activity<YTMULyricsAttributes>.activities
+        enqueue {
+            for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
 }

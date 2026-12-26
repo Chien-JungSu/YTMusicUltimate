@@ -1,6 +1,9 @@
 #import "YTMUOfflineLibrary.h"
+#import <AVFoundation/AVFoundation.h>
 #import "YTMUOfflinePlayer.h"
 #import "Headers/Localization.h"
+
+static NSString *const kDurationsKey = @"YTMUltimateDurations";
 
 static NSString *const kSortKey = @"YTMUltimateOfflineSort";
 
@@ -137,6 +140,52 @@ static NSString *const kSortKey = @"YTMUltimateOfflineSort";
         return result == NSOrderedSame ? [a.path compare:b.path] : result;
     }];
     return songs;
+}
+
+static NSString *textOfDuration(NSTimeInterval duration) {
+    NSDateComponentsFormatter *formatter = [[NSDateComponentsFormatter alloc] init];
+    formatter.unitsStyle = NSDateComponentsFormatterUnitsStyleShort;
+    formatter.allowedUnits = duration < 60 ? NSCalendarUnitSecond : NSCalendarUnitHour | NSCalendarUnitMinute;
+    return [formatter stringFromTimeInterval:duration];
+}
+
++ (void)durationOfSongs:(NSArray<YTMUOfflineSong *> *)songs completion:(void (^)(NSString *))completion {
+    static NSMutableDictionary<NSString *, NSNumber *> *durations;
+    static dispatch_queue_t queue;
+    if (!durations) {
+        durations = [NSMutableDictionary dictionaryWithDictionary:[[NSUserDefaults standardUserDefaults] dictionaryForKey:kDurationsKey]];
+        queue = dispatch_queue_create("ytmu.durations", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    }
+
+    // By their names, so that moving them changes nothing
+    NSMutableDictionary<NSString *, NSURL *> *missing = [NSMutableDictionary dictionary];
+    for (YTMUOfflineSong *song in songs) {
+        if (!durations[song.name]) missing[song.name] = song.audioURL;
+    }
+    void (^finish)(void) = ^{
+        NSTimeInterval total = 0;
+        for (YTMUOfflineSong *song in songs) total += durations[song.name].doubleValue;
+        completion(textOfDuration(total));
+    };
+    if (missing.count == 0) {
+        finish();
+        return;
+    }
+
+    dispatch_async(queue, ^{
+        NSMutableDictionary<NSString *, NSNumber *> *found = [NSMutableDictionary dictionary];
+        for (NSString *name in missing) {
+            @autoreleasepool {
+                NSTimeInterval duration = CMTimeGetSeconds([AVURLAsset URLAssetWithURL:missing[name] options:nil].duration);
+                if (isfinite(duration) && duration > 0) found[name] = @(duration);
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [durations addEntriesFromDictionary:found];
+            if (found.count > 0) [[NSUserDefaults standardUserDefaults] setObject:durations forKey:kDurationsKey];
+            finish();
+        });
+    });
 }
 
 + (NSString *)sizeOfSongs:(NSArray<YTMUOfflineSong *> *)songs {

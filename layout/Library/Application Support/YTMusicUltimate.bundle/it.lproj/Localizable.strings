@@ -24,6 +24,14 @@
 "OFFLINE_MODE" = "Offline mode";
 "OFFLINE_MODE_DESC" = "Uses no data and turns off the other tabs";
 "NO_CONNECTION" = "No internet connection";
+"MORE" = "More";
+"LYRICS_IN_PLAYER" = "Lyrics in the player";
+"LYRICS_IN_PLAYER_DESC" = "Shows the current line below the cover";
+"LYRICS_IN_PIP" = "Picture in Picture lyrics";
+"LYRICS_IN_PIP_DESC" = "Opens when you leave the app";
+"LYRICS_IN_ACTIVITY" = "Live Activity lyrics";
+"LYRICS_IN_ACTIVITY_DESC" = "On the lock screen and in the Dynamic Island";
+"LYRICS_ACTIVITY_STALE" = "Open the app to continue the lyrics";
 "DOWNLOAD_PLAYLIST" = "Download playlist";
 "PLAYLIST_PASTE_LINK" = "Paste a playlist link";
 "PLAYLIST_LOAD" = "Load";
