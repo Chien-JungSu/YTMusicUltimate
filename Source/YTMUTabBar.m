@@ -5,6 +5,7 @@
 // What the system uses on iPhones. The real position is measured, see alignWithView:.
 static const CGFloat kBarHeight = 83;
 static const CGFloat kGlassHeight = 62;
+static CGFloat glassMargin = 21;
 
 @interface YTPivotBarItemView (YTMUTabBar)
 @property (nonatomic, strong, readonly) YTIPivotBarItemRenderer *renderer;
@@ -77,6 +78,10 @@ static YTMUTabBar *tabBarOf(UIView *pivotBar) {
     if (!tabBar) return NO;
     UIView *glass = [tabBar glassInView:tabBar] ?: [pivotBar contentView];
     return CGRectContainsPoint(CGRectInset([glass convertRect:glass.bounds toView:pivotBar], -4, -4), point);
+}
+
++ (CGFloat)margin {
+    return glassMargin;
 }
 
 #pragma mark - Items
@@ -163,6 +168,10 @@ static YTMUTabBar *tabBarOf(UIView *pivotBar) {
 
     UIView *glass = [self glassInView:self];
     if (!glass) return;
+    // It is much narrower with few tabs or in landscape, and scaled while it is touched
+    CGFloat margin = CGRectGetMinX([glass convertRect:glass.bounds toView:self]);
+    if (CGAffineTransformIsIdentity(glass.transform) && margin >= 8 && margin <= 40) glassMargin = margin;
+
     CGFloat difference = CGRectGetMidY(target) - CGRectGetMidY([glass convertRect:glass.bounds toView:pivotBar]);
     if (fabs(difference) < 0.5 || fabs(self.offset + difference) > kGlassHeight) return;
     self.offset += difference;

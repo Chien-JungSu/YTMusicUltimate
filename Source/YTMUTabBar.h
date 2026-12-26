@@ -6,4 +6,6 @@
 + (void)updateInPivotBar:(UIView *)pivotBar;
 // Where it is visible, it is larger than that
 + (BOOL)pivotBar:(UIView *)pivotBar containsPoint:(CGPoint)point;
+// The space beside its glass, for what floats above it
++ (CGFloat)margin;
 @end

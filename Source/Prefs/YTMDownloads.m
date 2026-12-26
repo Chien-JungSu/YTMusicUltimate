@@ -4,11 +4,12 @@
 #import "../YTMUFolderPicker.h"
 #import "../YTMULyrics.h"
 #import "../YTMUGlass.h"
+#import "../YTMUTabBar.h"
 #import "../YTMUPlayingIndicator.h"
 
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kGlassMiniPlayerHeight = 58; // With Liquid Glass it floats above the bars
-static const CGFloat kGlassMargin = 14;
+static const CGFloat kGlassMargin = 14; // Without the floating tab bar
 static const CGFloat kGlassSpacing = 8;
 static const CGFloat kNavigationBarSpace = 64; // See YTMTab.x
 static const CGFloat kHeaderSpacing = 12;
@@ -32,6 +33,8 @@ static const CGFloat kCoverSize = 44;
 @property (nonatomic) BOOL isVisible;
 @property (nonatomic, strong) YTMUOfflineMiniPlayer *miniPlayer;
 @property (nonatomic, strong) NSLayoutConstraint *miniPlayerBottom;
+@property (nonatomic, strong) NSLayoutConstraint *miniPlayerLeading;
+@property (nonatomic, strong) NSLayoutConstraint *miniPlayerTrailing;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
 @property (nonatomic, copy) NSString *folder; // nil shows the songs of all folders
 @property (nonatomic, strong) UIView *header;
@@ -79,10 +82,11 @@ static const CGFloat kCoverSize = 44;
     self.miniPlayer.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.miniPlayer];
     self.miniPlayerBottom = [self.miniPlayer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
-    CGFloat margin = YTMUGlass.isEnabled ? kGlassMargin : 0;
+    self.miniPlayerLeading = [self.miniPlayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:self.miniPlayerMargin];
+    self.miniPlayerTrailing = [self.miniPlayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-self.miniPlayerMargin];
     [NSLayoutConstraint activateConstraints:@[
-        [self.miniPlayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:margin],
-        [self.miniPlayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-margin],
+        self.miniPlayerLeading,
+        self.miniPlayerTrailing,
         [self.miniPlayer.heightAnchor constraintEqualToConstant:YTMUGlass.isEnabled ? kGlassMiniPlayerHeight : kMiniPlayerHeight],
         self.miniPlayerBottom
     ]];
@@ -210,9 +214,21 @@ static const CGFloat kCoverSize = 44;
     [self updateAppPlayer];
 }
 
+// As wide as the floating tab bar
+- (CGFloat)miniPlayerMargin {
+    if (!YTMUGlass.isEnabled) return 0;
+    return YTMUGlass.isTabBarEnabled ? YTMUTabBar.margin : kGlassMargin;
+}
+
 - (void)updateMiniPlayerPosition {
     [self updateAppPlayer];
     if (!self.view.window) return;
+
+    CGFloat margin = self.miniPlayerMargin;
+    if (fabs(self.miniPlayerLeading.constant - margin) > 0.5) {
+        self.miniPlayerLeading.constant = margin;
+        self.miniPlayerTrailing.constant = -margin;
+    }
 
     CGFloat bottom = [self topOfBarsInView:self.view.window] - CGRectGetMaxY(self.view.bounds);
     BOOL showsBar = !self.miniPlayer.hidden || self.isSelecting;

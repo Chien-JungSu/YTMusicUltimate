@@ -1,8 +1,12 @@
 #import "YTMUGlass.h"
+#import "YTMUTabBar.h"
 #import <objc/runtime.h>
 
 static const NSInteger kMinimizedLayout = 1;
-static const CGFloat kRadius = 22;
+static const CGFloat kRadius = 32; // Half of its height, like the offline one
+static const CGFloat kCoverRadius = 14; // Of 48, the offline one has 12 of 40
+static const CGFloat kAppCoverRadius = 4;
+static const CGFloat kAppMargin = 8;
 static const void *kGlassKey = &kGlassKey;
 
 @interface YTMPlayerPageColorScheme : NSObject
@@ -17,6 +21,13 @@ static const void *kGlassKey = &kGlassKey;
 - (UIView *)containerShadowView;
 - (UIView *)miniPlayerScrimView;
 - (UIView *)miniPlayerView;
+- (UIView *)playerView;
+- (BOOL)isLandscape;
+@end
+
+@interface YTMPlaylistPanelVideoCell : UICollectionViewCell
+- (NSInteger)watchPageLayout;
+- (UIView *)thumbnailView;
 @end
 
 // Contains the mini player, as glass only reacts to touches of what is in it
@@ -98,6 +109,29 @@ static void updateGlass(YTMWatchView *watchView) {
     updateGlass(self);
 }
 
+// Also while it shrinks
+- (void)layoutContainerForLayout:(NSInteger)layout {
+    %orig;
+    if (YTMUGlass.isEnabled && layout == kMinimizedLayout) self.containerView.layer.cornerRadius = kRadius;
+}
+
+- (void)updatePlayerViewRadiusForAVMode:(NSInteger)mode layout:(NSInteger)layout {
+    %orig;
+    if (!YTMUGlass.isEnabled || layout != kMinimizedLayout) return;
+    self.playerView.clipsToBounds = YES; // Not for videos otherwise
+    self.playerView.layer.cornerRadius = kCoverRadius;
+}
+
+// Only used for the minimized player, which gets as wide as the tab bar
+- (UIEdgeInsets)activePivotBarObstructionInsets {
+    UIEdgeInsets insets = %orig;
+    if (!YTMUGlass.isEnabled || !YTMUGlass.isTabBarEnabled || self.isLandscape) return insets;
+    CGFloat inset = MAX(0, YTMUTabBar.margin - kAppMargin);
+    insets.left = MAX(insets.left, inset);
+    insets.right = MAX(insets.right, inset);
+    return insets;
+}
+
 - (void)updateColorsBeforeLayoutChangeTo:(NSInteger)layout {
     if (layout != kMinimizedLayout) showGlass(self, NO);
     %orig;
@@ -112,5 +146,14 @@ static void updateGlass(YTMWatchView *watchView) {
     %orig;
     updateGlass(self);
     [self setNeedsLayout]; // The transition may only end after this
+}
+%end
+
+// The songs of the mini player, visible while swiping to another one. The queue has the same cells.
+%hook YTMPlaylistPanelVideoCell
+- (void)layoutSubviews {
+    %orig;
+    if (!YTMUGlass.isEnabled) return;
+    self.thumbnailView.layer.cornerRadius = self.watchPageLayout == kMinimizedLayout ? kCoverRadius : kAppCoverRadius;
 }
 %end
