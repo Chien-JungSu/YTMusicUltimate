@@ -6,10 +6,13 @@
 #import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
+#import <OSLog/OSLog.h>
+#import <dlfcn.h>
 
 static const CGSize kPictureSize = {960, 360};
 static const NSTimeInterval kOpenInterval = 0.05;
-static const NSUInteger kOpenAttempts = 100;
+static const NSUInteger kOpenAttempts = 120;
+static NSString *const kKindKey = @"YTMUltimateLyricsPictureKind";
 
 @interface YTMULyricsPictureView : UIView
 @end
@@ -23,7 +26,13 @@ static const NSUInteger kOpenAttempts = 100;
 API_AVAILABLE(ios(15.0))
 @interface YTMULyricsPictureController : NSObject <AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate>
 @property (nonatomic, strong) YTMULyricsPictureView *view;
-@property (nonatomic, strong) AVPictureInPictureController *controller;
+// Two ways to show it: a video whose frames are the lyrics, or a view like in video calls, which has no buttons.
+// There is only ever one controller of each, as AVKit crashes with several for the same layer.
+@property (nonatomic, strong) AVPictureInPictureController *controller; // One of the others
+@property (nonatomic, strong) AVPictureInPictureController *videoController;
+@property (nonatomic, strong) AVPictureInPictureController *callController;
+@property (nonatomic, strong) UIImageView *callImageView;
+@property (nonatomic, strong) NSDate *openDate;
 @property (nonatomic, strong) YTMULyricsLineView *lineView; // Only draws into the picture
 @property (nonatomic, copy) NSString *shownText;
 @property (nonatomic, strong) NSDate *drawDate;
@@ -76,15 +85,30 @@ API_AVAILABLE(ios(15.0))
     [window insertSubview:self.view atIndex:0];
 
     [self draw]; // Its size has to be known
-    [self setUpController];
+    [self useCallController:[[NSUserDefaults standardUserDefaults] boolForKey:kKindKey]];
 }
 
-- (void)setUpController {
-    self.controller.delegate = nil;
-    AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:[self layer] playbackDelegate:self];
-    self.controller = [[AVPictureInPictureController alloc] initWithContentSource:source];
-    self.controller.delegate = self;
-    self.controller.requiresLinearPlayback = YES; // Without buttons to skip some seconds
+- (void)useCallController:(BOOL)usesCall {
+    self.controller.canStartPictureInPictureAutomaticallyFromInline = NO;
+    if (usesCall && !self.callController) {
+        AVPictureInPictureVideoCallViewController *content = [[AVPictureInPictureVideoCallViewController alloc] init];
+        content.preferredContentSize = kPictureSize;
+        self.callImageView = [[UIImageView alloc] initWithFrame:content.view.bounds];
+        self.callImageView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.callImageView.contentMode = UIViewContentModeScaleAspectFit;
+        self.callImageView.backgroundColor = [UIColor colorWithWhite:0.07 alpha:1.0];
+        [content.view addSubview:self.callImageView];
+        [self draw];
+        AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithActiveVideoCallSourceView:self.view contentViewController:content];
+        self.callController = [[AVPictureInPictureController alloc] initWithContentSource:source];
+        self.callController.delegate = self;
+    } else if (!usesCall && !self.videoController) {
+        AVPictureInPictureControllerContentSource *source = [[AVPictureInPictureControllerContentSource alloc] initWithSampleBufferDisplayLayer:[self layer] playbackDelegate:self];
+        self.videoController = [[AVPictureInPictureController alloc] initWithContentSource:source];
+        self.videoController.delegate = self;
+        self.videoController.requiresLinearPlayback = YES; // Without buttons to skip some seconds
+    }
+    self.controller = usesCall ? self.callController : self.videoController;
     self.controller.canStartPictureInPictureAutomaticallyFromInline = YTMUNowLyrics.isAvailable;
 }
 
@@ -96,6 +120,7 @@ API_AVAILABLE(ios(15.0))
     self.openAttempt = 0;
     self.startCount = 0;
     self.startError = nil;
+    self.openDate = [NSDate date];
     if (self.controller) [self draw];
     [self tryToOpen];
 }
@@ -116,7 +141,7 @@ API_AVAILABLE(ios(15.0))
 
     if (!self.isStarting) {
         if (!self.controller) [self setUp];
-        else if (self.openAttempt == kOpenAttempts / 2) [self setUpController]; // Maybe a new one works
+        else if (self.openAttempt == kOpenAttempts / 2) [self useCallController:self.controller != self.callController]; // Maybe the other one works
         if (self.controller.isPictureInPicturePossible) {
             self.startCount++;
             [self.controller startPictureInPicture];
@@ -130,23 +155,56 @@ API_AVAILABLE(ios(15.0))
 - (void)showOpenError {
     NSError *error = self.startError;
     AVAudioSession *session = [AVAudioSession sharedInstance];
-    NSString *state = [NSString stringWithFormat:@"supported %d, window %d, scene %ld, possible %d, requests %lu, starting %d, layer %ld, audio %@ %lu",
+    NSString *state = [NSString stringWithFormat:@"supported %d, window %d, scene %ld, possible %d, requests %lu, starting %d, call %d, layer %ld, audio %@ %lu",
         [AVPictureInPictureController isPictureInPictureSupported], self.view.window != nil, (long)self.view.window.windowScene.activationState,
-        self.controller.isPictureInPicturePossible, (unsigned long)self.startCount, self.isStarting, (long)[self layer].status, session.category, (unsigned long)session.categoryOptions];
-    [self showError:error ? [NSString stringWithFormat:@"%@ (%@ %ld)\n%@", error.localizedDescription, error.domain, (long)error.code, state] : state];
+        self.controller.isPictureInPicturePossible, (unsigned long)self.startCount, self.isStarting, self.controller == self.callController, (long)[self layer].status, session.category, (unsigned long)session.categoryOptions];
+    if (error) state = [NSString stringWithFormat:@"%@ (%@ %ld)\n%@", error.localizedDescription, error.domain, (long)error.code, state];
+    NSDate *date = self.openDate;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *log = [YTMULyricsPictureController systemLogSince:date];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showError:state log:log];
+        });
+    });
 }
 
-- (void)showError:(NSString *)message {
+// What iOS says about it in this app's own log, as it doesn't tell the reason otherwise
++ (NSString *)systemLogSince:(NSDate *)date {
+    dlopen("/System/Library/Frameworks/OSLog.framework/OSLog", RTLD_LAZY);
+    OSLogStore *store = [NSClassFromString(@"OSLogStore") storeWithScope:OSLogStoreCurrentProcessIdentifier error:nil];
+    NSEnumerator<OSLogEntry *> *entries = [store entriesEnumeratorWithOptions:0 position:[store positionWithDate:date] predicate:nil error:nil];
+
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (OSLogEntry *entry in entries) {
+        if (![entry conformsToProtocol:@protocol(OSLogEntryFromProcess)] || [entry.date compare:date] == NSOrderedAscending) continue;
+        NSString *sender = [(id<OSLogEntryFromProcess>)entry sender] ?: @"";
+        NSString *subsystem = [entry conformsToProtocol:@protocol(OSLogEntryWithPayload)] ? [(id<OSLogEntryWithPayload>)entry subsystem] ?: @"" : @"";
+        NSString *text = [NSString stringWithFormat:@"%@ %@", sender, entry.composedMessage];
+        BOOL isRelevant = NO;
+        for (NSString *word in @[@"AVKit", @"Pegasus", @"PictureInPicture", @"Picture in Picture"]) {
+            if ([[subsystem stringByAppendingFormat:@" %@", text] rangeOfString:word options:NSCaseInsensitiveSearch].location != NSNotFound) isRelevant = YES;
+        }
+        if (isRelevant && ![lines containsObject:text]) [lines addObject:text]; // The attempts repeat them
+        if (lines.count >= 150) break;
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
+- (void)showError:(NSString *)message log:(NSString *)log {
+    NSString *text = [NSString stringWithFormat:@"%@\n\n%@", message, log];
     UIViewController *controller = self.view.window.rootViewController ?: YTMUOfflineBar.view.window.rootViewController;
     while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"PIP_FAILED") message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"PIP_FAILED") message:text.length > 900 ? [[text substringToIndex:900] stringByAppendingString:@"…"] : text preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"COPY") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [UIPasteboard generalPasteboard].string = text;
+    }]];
     [controller presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)playerDidChange {
     [self update];
-    [self.controller invalidatePlaybackState];
+    if (self.controller == self.videoController) [self.controller invalidatePlaybackState];
 }
 
 // What was drawn can get lost when the app goes to the background
@@ -237,6 +295,11 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
         } else drawText([self firstText], CGRectMake(40, 30, kPictureSize.width - 80, 200), 76, 44, UIFontWeightBold, [UIColor whiteColor]);
         drawText([self secondText], CGRectMake(40, 240, kPictureSize.width - 80, 90), 42, 30, UIFontWeightMedium, [UIColor colorWithWhite:0.62 alpha:1.0]);
         UIGraphicsPopContext();
+        if (self.callImageView) {
+            CGImageRef image = CGBitmapContextCreateImage(context);
+            if (image) self.callImageView.image = [UIImage imageWithCGImage:image];
+            CGImageRelease(image);
+        }
         CGContextRelease(context);
     }
     CVPixelBufferUnlockBaseAddress(buffer, 0);
@@ -294,6 +357,7 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
     self.wasOpenedByHand = self.isOpening;
+    [[NSUserDefaults standardUserDefaults] setBool:controller == self.callController forKey:kKindKey]; // This one works
     self.isOpening = NO;
     self.isStarting = NO;
     if (![YTMUNowLyrics isOn:YTMULyricsInPictureInPicture]) [controller stopPictureInPicture]; // Turned off in the meantime

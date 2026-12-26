@@ -31,6 +31,7 @@
 "LYRICS_IN_PIP" = "Picture in Picture lyrics";
 "LYRICS_IN_PIP_DESC" = "Opens when you leave the app";
 "PIP_FAILED" = "Couldn't start Picture in Picture";
+"COPY" = "Copy";
 "LYRICS_IN_ACTIVITY" = "Live Activity lyrics";
 "LYRICS_IN_ACTIVITY_DESC" = "On the lock screen and in the Dynamic Island";
 "LYRICS_ACTIVITY_STALE" = "Open the app to continue the lyrics";
