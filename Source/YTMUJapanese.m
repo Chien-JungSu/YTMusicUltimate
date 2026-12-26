@@ -553,15 +553,17 @@ static NSString *romajiOfReading(NSString *reading) {
 }
 
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words {
-    static NSSet *particles, *endings;
+    static NSSet *particles, *endings, *afterDa;
     static NSDictionary *spoken, *marks;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         // は and へ are only read わ and え as a particle
         spoken = pairs(@"は:わ へ:え には:にわ では:でわ とは:とわ からは:からわ のは:のわ こんにちは:こんにちわ こんばんは:こんばんわ それでは:それでわ じゃは:じゃわ へは:えわ への:えの へと:えと");
-        particles = [NSSet setWithArray:[@"は が を に へ と も の で から まで より や か ね よ な" componentsSeparatedByString:@" "]];
+        particles = [NSSet setWithArray:[@"は が を に へ と も の で から まで より や か ね よ な けど けれど けども けれども" componentsSeparatedByString:@" "]];
         // Belong to the verb before them
         endings = [NSSet setWithArray:[@"た て たら たり ます まし ませ ました ません ん ない なかっ なく なきゃ たい たかっ たく ば う れる られ られる れ せる せ させ てる てい てた ちゃ ちゃう ちゃっ ず ぬ" componentsSeparatedByString:@" "]];
+        // だから and だけど, but not the だ of 死んだから
+        afterDa = [NSSet setWithArray:[@"から けど けれど けども けれども" componentsSeparatedByString:@" "]];
         marks = pairs(@"、:, 。:. ！:! ？:? 「:“ 」:” 『:“ 』:” ｢:“ ｣:” 《:“ 》:” 〈:“ 〉:” 【:[ 】:] （:( ）:) 〜:~ ～:~ …:... ・:·");
     });
 
@@ -573,7 +575,8 @@ static NSString *romajiOfReading(NSString *reading) {
         if (word.reading) {
             BOOL isEnding = previous.reading && ![particles containsObject:previous.text] && [endings containsObject:word.text];
             BOOL followsN = previous.hasKanji && [previous.text hasSuffix:@"ん"] && [@[@"で", @"だ", @"だら"] containsObject:word.text];
-            if (reading.length > 0 && !isEnding && !followsN && ![reading hasSuffix:@"っ"]) {
+            BOOL isDakara = ([reading isEqualToString:@"だ"] && [afterDa containsObject:word.text]) || ([reading isEqualToString:@"だけ"] && [word.text isEqualToString:@"ど"]);
+            if (reading.length > 0 && !isEnding && !followsN && !isDakara && ![reading hasSuffix:@"っ"]) {
                 [parts addObject:romajiOfReading(reading)];
                 [reading setString:@""];
             }
