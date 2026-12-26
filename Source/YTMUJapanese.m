@@ -508,7 +508,7 @@ static NSString *romajiOfReading(NSString *reading) {
         particles = [NSSet setWithArray:[@"は が を に へ と も の で から まで より や か ね よ な" componentsSeparatedByString:@" "]];
         // Belong to the verb before them
         endings = [NSSet setWithArray:[@"た て たら たり ます まし ませ ました ません ん ない なかっ なく なきゃ たい たかっ たく ば う れる られ られる れ せる せ させ てる てい てた ちゃ ちゃう ちゃっ ず ぬ" componentsSeparatedByString:@" "]];
-        marks = pairs(@"、:, 。:. ！:! ？:? 「:\" 」:\" 『:\" 』:\" （:( ）:) 〜:~ ～:~ …:... “:\" ”:\"");
+        marks = pairs(@"、:, 。:. ！:! ？:? 「:“ 」:” 『:“ 』:” ｢:“ ｣:” 《:“ 》:” 〈:“ 〉:” 【:[ 】:] （:( ）:) 〜:~ ～:~ …:... ・:·");
     });
 
     // Joins words that are written as one
@@ -527,7 +527,13 @@ static NSString *romajiOfReading(NSString *reading) {
         } else {
             if (reading.length > 0) [parts addObject:romajiOfReading(reading)];
             [reading setString:@""];
-            [parts addObject:marks[word.text] ?: word.text];
+            // Several marks in a row are one word, like ？」
+            NSMutableString *text = [NSMutableString string];
+            for (NSUInteger i = 0; i < word.text.length; i++) {
+                NSString *character = [word.text substringWithRange:NSMakeRange(i, 1)];
+                [text appendString:marks[character] ?: character];
+            }
+            [parts addObject:text];
         }
         previous = word;
     }
@@ -535,9 +541,12 @@ static NSString *romajiOfReading(NSString *reading) {
 
     NSString *result = [parts componentsJoinedByString:@" "];
     result = replacePattern(@"[ 　]+", result, @" ");
-    result = replacePattern(@" ([,.!?)~])", result, @"$1");
-    result = replacePattern(@"\\( ", result, @"(");
-    result = replacePattern(@"\" ([^\"]*?) \"", result, @"\"$1\"");
+    // Opening marks belong to what follows and closing ones to what is before, also if the other one is in another line
+    result = replacePattern(@" ([,.!?)\\]”~])", result, @"$1");
+    result = replacePattern(@"([(\\[“]) ", result, @"$1");
+    result = replacePattern(@"([,.!?)\\]”~])([(\\[“])", result, @"$1 $2");
+    result = replacePattern(@"\\.{4,}", result, @"...");
+    result = replacePattern(@"[“”]", result, @"\"");
     return [result stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
 }
 
