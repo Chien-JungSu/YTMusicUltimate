@@ -46,7 +46,10 @@ static UIColor *backgroundColor(UIImage *image) {
 @interface YTMUOfflineQueuePage : UITableViewController
 @property (nonatomic, copy) NSArray<YTMUOfflineSong *> *songs;
 @property (nonatomic) BOOL hasAppeared;
+@property (nonatomic, strong) NSCache<NSString *, UIImage *> *covers;
 @end
+
+static const CGFloat kQueueCoverSize = 48;
 
 @implementation YTMUOfflineQueuePage
 
@@ -58,6 +61,8 @@ static UIColor *backgroundColor(UIImage *image) {
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.editing = YES; // Shows the handles to reorder
     self.tableView.allowsSelectionDuringEditing = YES;
+    self.tableView.rowHeight = 62;
+    self.covers = [[NSCache alloc] init];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
     self.navigationItem.rightBarButtonItem.tintColor = [UIColor whiteColor];
 
@@ -96,11 +101,39 @@ static UIColor *backgroundColor(UIImage *image) {
     return self.songs.count;
 }
 
+// Always a square, so that all titles start at the same place. A note if the song has no cover.
+- (UIImage *)coverOfSong:(YTMUOfflineSong *)song {
+    UIImage *cover = [self.covers objectForKey:song.path];
+    if (cover) return cover;
+
+    UIImage *image = [song loadCover];
+    CGRect rect = CGRectMake(0, 0, kQueueCoverSize, kQueueCoverSize);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:rect.size];
+    cover = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5] addClip];
+        CGSize size = image.size;
+        if (size.width > 0 && size.height > 0) {
+            CGFloat scale = kQueueCoverSize / MIN(size.width, size.height);
+            size = CGSizeMake(size.width * scale, size.height * scale);
+            [image drawInRect:CGRectMake((kQueueCoverSize - size.width) / 2, (kQueueCoverSize - size.height) / 2, size.width, size.height)];
+        } else {
+            [[UIColor colorWithWhite:1.0 alpha:0.12] setFill];
+            UIRectFill(rect);
+            UIImage *note = [[UIImage systemImageNamed:@"music.note"] imageWithTintColor:[UIColor lightGrayColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+            [note drawAtPoint:CGPointMake((kQueueCoverSize - note.size.width) / 2, (kQueueCoverSize - note.size.height) / 2)];
+        }
+    }];
+    cover = [cover imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    [self.covers setObject:cover forKey:song.path];
+    return cover;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"song"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"song"];
     YTMUOfflineSong *song = self.songs[indexPath.row];
     BOOL isCurrent = indexPath.row == [self currentIndex];
 
+    cell.imageView.image = [self coverOfSong:song];
     cell.textLabel.text = song.title;
     cell.textLabel.textColor = [UIColor whiteColor];
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:isCurrent ? UIFontWeightBold : UIFontWeightRegular];
