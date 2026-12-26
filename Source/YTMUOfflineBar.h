@@ -2,6 +2,10 @@
 
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kGlassMiniPlayerHeight = 58; // With Liquid Glass it floats above the bars
+static const CGFloat kGlassCoverSize = 40;
+static const CGFloat kGlassCoverRadius = 12;
+static const CGFloat kGlassCoverInset = 14; // From the rounded edge
+static const CGFloat kGlassTitleSpacing = 16; // Same as in the app's mini player
 static const CGFloat kGlassMargin = 14; // Without the floating tab bar
 static const CGFloat kGlassSpacing = 8;
 

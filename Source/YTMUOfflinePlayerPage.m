@@ -799,9 +799,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     _coverView = [[UIImageView alloc] init];
     _coverView.contentMode = UIViewContentModeScaleAspectFill;
     _coverView.tintColor = [UIColor lightGrayColor];
-    _coverView.layer.cornerRadius = isGlass ? 12 : 4;
+    _coverView.layer.cornerRadius = isGlass ? kGlassCoverRadius : 4;
     _coverView.clipsToBounds = YES;
-    CGFloat coverSize = isGlass ? 40 : 44;
+    CGFloat coverSize = isGlass ? kGlassCoverSize : 44;
     [_coverView.widthAnchor constraintEqualToConstant:coverSize].active = YES;
     [_coverView.heightAnchor constraintEqualToConstant:coverSize].active = YES;
 
@@ -818,7 +818,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     [self addArrangedSubview:_coverView];
     [self addArrangedSubview:labels];
     self.alignment = UIStackViewAlignmentCenter;
-    self.spacing = 12;
+    self.spacing = isGlass ? kGlassTitleSpacing : 12;
     self.translatesAutoresizingMaskIntoConstraints = NO;
     return self;
 }
@@ -876,7 +876,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     for (UIView *view in @[self.songView, self.otherSongView]) {
         [songArea addSubview:view];
         [NSLayoutConstraint activateConstraints:@[
-            [view.leadingAnchor constraintEqualToAnchor:songArea.leadingAnchor constant:isGlass ? 9 : 12],
+            [view.leadingAnchor constraintEqualToAnchor:songArea.leadingAnchor constant:isGlass ? kGlassCoverInset : 12],
             [view.trailingAnchor constraintEqualToAnchor:songArea.trailingAnchor],
             [view.centerYAnchor constraintEqualToAnchor:songArea.centerYAnchor]
         ]];
