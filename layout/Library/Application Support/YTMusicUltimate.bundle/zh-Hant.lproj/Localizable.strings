@@ -24,6 +24,7 @@
 "OFFLINE_MODE" = "離線模式";
 "OFFLINE_MODE_DESC" = "不使用網路流量，並停用其他分頁";
 "NO_CONNECTION" = "目前沒有網路連線";
+"BACK_ONLINE" = "已恢復連線";
 "MORE" = "更多";
 "LYRICS_IN_PLAYER" = "播放器逐句歌詞";
 "LYRICS_IN_PLAYER_DESC" = "在封面下方顯示目前這句";

@@ -200,7 +200,8 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) UILabel *elapsedLabel;
 @property (nonatomic, strong) YTMULyricsView *lyricsView;
 @property (nonatomic, strong) UIButton *lyricsButton;
-@property (nonatomic, strong) UIButton *queueButton;
+@property (nonatomic, strong) UIButton *queueButton; // A line at the bottom to pull up
+@property (nonatomic) BOOL isPullingUp;
 @property (nonatomic, copy) NSString *shownCaption;
 @property (nonatomic, strong) UIButton *menuButton;
 @property (nonatomic, strong) YTMULyricsLineView *captionView; // The current line of the lyrics
@@ -218,12 +219,11 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) UIVisualEffectView *panel; // Only visible as glass above the lyrics
 @property (nonatomic, strong) UIImageView *smallCoverView;
 @property (nonatomic, strong) UIStackView *info;
-@property (nonatomic, strong) UIStackView *controls;
-@property (nonatomic, strong) UIStackView *toolButtons;
-@property (nonatomic, strong) UIVisualEffectView *tools;
 @property (nonatomic, strong) NSLayoutConstraint *playButtonSize;
 @property (nonatomic, strong) NSNumber *panelShowsLyrics;
 @end
+
+static const CGFloat kPullDistance = 24;
 
 static BOOL showsLyrics; // Stays for the next time the page is opened
 
@@ -254,6 +254,20 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [[UIColor whiteColor] setFill];
         [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 14, 14)] fill];
     }];
+}
+
+- (UIButton *)handleButton {
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(44, 5)];
+    UIImage *line = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [[UIColor colorWithWhite:1.0 alpha:0.6] setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 44, 5) cornerRadius:2.5] fill];
+    }];
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    [button setImage:[line imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+    button.accessibilityLabel = LOC(@"UP_NEXT");
+    [button addTarget:self action:@selector(showQueue) forControlEvents:UIControlEventTouchUpInside];
+    [button.heightAnchor constraintEqualToConstant:32].active = YES;
+    return button;
 }
 
 - (UILabel *)labelWithFont:(UIFont *)font color:(UIColor *)color {
@@ -313,7 +327,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.artistLabel = [self labelWithFont:[UIFont systemFontOfSize:17] color:dimmed];
 
     self.lyricsButton = iconButton(@"quote.bubble", 20, LOC(@"LYRICS"), self, @selector(toggleLyrics));
-    self.queueButton = iconButton(@"list.bullet", 20, LOC(@"UP_NEXT"), self, @selector(showQueue));
+    self.queueButton = [self handleButton];
     self.captionView = [[YTMULyricsLineView alloc] init];
     self.captionView.fontSize = 17;
     self.captionView.minimumFontSize = 9;
@@ -324,7 +338,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
     names.axis = UILayoutConstraintAxisVertical;
     names.spacing = 6;
-    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.lyricsButton, self.queueButton]];
+    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.lyricsButton]];
     info.alignment = UIStackViewAlignmentCenter;
     info.spacing = 12;
 
@@ -350,11 +364,16 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UIButton *nextButton = iconButton(@"forward.end.fill", 28, LOC(@"NEXT"), self, @selector(playNext));
     self.repeatButton = iconButton(@"repeat", 20, LOC(@"REPEAT"), self, @selector(changeRepeatMode));
 
+    // In line with the texts and the slider
+    self.shuffleButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    self.repeatButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
+    self.lyricsButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
+
     UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.shuffleButton, previousButton, self.playButton, nextButton, self.repeatButton]];
     controls.distribution = UIStackViewDistributionEqualSpacing;
     controls.alignment = UIStackViewAlignmentCenter;
 
-    for (UIButton *button in @[closeButton, self.menuButton, self.queueButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
+    for (UIButton *button in @[closeButton, self.menuButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
         [button.widthAnchor constraintEqualToConstant:44].active = YES;
         [button.heightAnchor constraintEqualToConstant:44].active = YES;
     }
@@ -369,13 +388,12 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     if (isGlass) {
         self.info = info;
-        self.controls = controls;
-        [self setUpGlassWithHeader:header coverArea:coverArea times:times];
+        [self setUpGlassWithHeader:header coverArea:coverArea times:times controls:controls];
         [self setUpGesturesAndRefresh];
         return;
     }
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, self.captionView, info, self.slider, times, controls]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[header, coverArea, self.captionView, info, self.slider, times, controls, self.queueButton]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 6;
     [stack setCustomSpacing:16 afterView:header];
@@ -396,7 +414,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
-        [stack.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-32],
+        [stack.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-4],
         [stack.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
         [stack.widthAnchor constraintLessThanOrEqualToConstant:500],
         [stack.widthAnchor constraintLessThanOrEqualToAnchor:safeArea.widthAnchor constant:-48],
@@ -457,7 +475,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     return button;
 }
 
-- (void)setUpGlassWithHeader:(UIStackView *)header coverArea:(UIView *)coverArea times:(UIStackView *)times {
+- (void)setUpGlassWithHeader:(UIStackView *)header coverArea:(UIView *)coverArea times:(UIStackView *)times controls:(UIStackView *)controls {
     self.smallCoverView = [[UIImageView alloc] init];
     self.smallCoverView.contentMode = UIViewContentModeScaleAspectFill;
     self.smallCoverView.tintColor = [UIColor lightGrayColor];
@@ -465,18 +483,12 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.smallCoverView.clipsToBounds = YES;
     [self.info insertArrangedSubview:self.smallCoverView atIndex:0];
 
-    self.toolButtons = [[UIStackView alloc] init];
-    self.toolButtons.spacing = 24;
-    self.tools = [YTMUGlass viewAround:self.toolButtons insets:UIEdgeInsetsMake(2, 14, 2, 14)];
-    UIView *toolsRow = [[UIView alloc] init];
-    [toolsRow addSubview:self.tools];
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.captionView, self.info, self.slider, times, self.controls, toolsRow]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.captionView, self.info, self.slider, times, controls, self.queueButton]];
     stack.axis = UILayoutConstraintAxisVertical;
     [stack setCustomSpacing:10 afterView:self.captionView];
     [stack setCustomSpacing:14 afterView:self.info];
     [stack setCustomSpacing:8 afterView:times];
-    [stack setCustomSpacing:14 afterView:self.controls];
+    [stack setCustomSpacing:14 afterView:controls];
 
     self.panel = [YTMUGlass viewWithRadius:34];
     self.panel.effect = nil;
@@ -526,13 +538,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [self.panel.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor],
 
         [stack.topAnchor constraintEqualToAnchor:content.topAnchor constant:14],
-        [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-14],
+        [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-2],
         [stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
         [stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-
-        [self.tools.topAnchor constraintEqualToAnchor:toolsRow.topAnchor],
-        [self.tools.bottomAnchor constraintEqualToAnchor:toolsRow.bottomAnchor],
-        [self.tools.centerXAnchor constraintEqualToAnchor:toolsRow.centerXAnchor],
 
         [self.smallCoverView.widthAnchor constraintEqualToConstant:44],
         [self.smallCoverView.heightAnchor constraintEqualToConstant:44],
@@ -541,27 +549,12 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     ]];
 }
 
-// Without the lyrics the less important buttons have their own glass, otherwise there is only the panel
+// Smaller above the lyrics
 - (void)updatePanel {
     if (!self.panel || (self.panelShowsLyrics && self.panelShowsLyrics.boolValue == showsLyrics)) return;
     BOOL isAnimated = self.panelShowsLyrics != nil && self.view.window;
     self.panelShowsLyrics = @(showsLyrics);
 
-    NSArray<UIButton *> *buttons = @[self.shuffleButton, self.repeatButton, self.lyricsButton, self.queueButton];
-    for (UIButton *button in buttons) [button removeFromSuperview];
-    if (showsLyrics) {
-        [self.controls insertArrangedSubview:self.shuffleButton atIndex:0];
-        [self.controls addArrangedSubview:self.repeatButton];
-        [self.info addArrangedSubview:self.lyricsButton];
-        [self.info addArrangedSubview:self.queueButton];
-    } else {
-        for (UIButton *button in buttons) [self.toolButtons addArrangedSubview:button];
-    }
-    self.controls.distribution = showsLyrics ? UIStackViewDistributionEqualSpacing : UIStackViewDistributionEqualCentering;
-    self.controls.layoutMarginsRelativeArrangement = YES;
-    self.controls.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, showsLyrics ? 0 : 56, 0, showsLyrics ? 0 : 56);
-
-    self.tools.superview.hidden = showsLyrics;
     self.smallCoverView.hidden = !showsLyrics;
     self.playButtonSize.constant = showsLyrics ? 52 : 72;
     self.playButton.layer.cornerRadius = self.playButtonSize.constant / 2;
@@ -724,6 +717,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 }
 
 - (void)showQueue {
+    if (self.presentedViewController) return;
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[[YTMUOfflineQueuePage alloc] initWithStyle:UITableViewStylePlain]];
     navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
@@ -762,18 +756,32 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     } completion:nil];
 }
 
-#pragma mark - Swiping down
+#pragma mark - Swiping down, or up for the queue
 
 - (BOOL)gestureRecognizerShouldBegin:(UIPanGestureRecognizer *)pan {
     CGPoint velocity = [pan velocityInView:self.view];
     BOOL isOnSlider = CGRectContainsPoint(CGRectInset(self.slider.bounds, 0, -10), [pan locationInView:self.slider]);
     BOOL isOnLyrics = !self.lyricsView.hidden && !self.lyricsView.isAtTop && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView]);
     if (self.panel && CGRectContainsPoint(self.panel.bounds, [pan locationInView:self.panel])) isOnLyrics = NO;
-    return !isOnSlider && !isOnLyrics && velocity.y > fabs(velocity.x);
+    if (velocity.y < 0 && !self.lyricsView.hidden && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView])) {
+        isOnLyrics = !self.panel || !CGRectContainsPoint(self.panel.bounds, [pan locationInView:self.panel]);
+    }
+    return !isOnSlider && !isOnLyrics && fabs(velocity.y) > fabs(velocity.x);
 }
 
 - (void)didPan:(UIPanGestureRecognizer *)pan {
     CGFloat distance = MAX(0, [pan translationInView:self.view].y);
+
+    if (pan.state == UIGestureRecognizerStateBegan) self.isPullingUp = [pan velocityInView:self.view].y < 0;
+    if (self.isPullingUp) {
+        if (pan.state == UIGestureRecognizerStateChanged && [pan translationInView:self.view].y < -kPullDistance) {
+            self.isPullingUp = NO;
+            pan.enabled = NO; // The rest of the movement is not for the page
+            pan.enabled = YES;
+            [self showQueue];
+        }
+        return;
+    }
 
     if (pan.state == UIGestureRecognizerStateChanged) {
         CGFloat scale = 1 - 0.08 * MIN(distance / 400, 1);

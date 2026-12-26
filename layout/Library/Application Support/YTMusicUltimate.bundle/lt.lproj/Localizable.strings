@@ -24,6 +24,7 @@
 "OFFLINE_MODE" = "Offline mode";
 "OFFLINE_MODE_DESC" = "Uses no data and turns off the other tabs";
 "NO_CONNECTION" = "No internet connection";
+"BACK_ONLINE" = "Back online";
 "MORE" = "More";
 "LYRICS_IN_PLAYER" = "Lyrics in the player";
 "LYRICS_IN_PLAYER_DESC" = "Shows the current line below the cover";

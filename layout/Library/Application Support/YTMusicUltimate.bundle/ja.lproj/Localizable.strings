@@ -24,6 +24,7 @@
 "OFFLINE_MODE" = "オフラインモード";
 "OFFLINE_MODE_DESC" = "通信量を使わず、他のタブを無効にします";
 "NO_CONNECTION" = "インターネットに接続されていません";
+"BACK_ONLINE" = "オンラインに戻りました";
 "MORE" = "その他";
 "LYRICS_IN_PLAYER" = "プレーヤーの歌詞";
 "LYRICS_IN_PLAYER_DESC" = "カバーの下に現在の行を表示";

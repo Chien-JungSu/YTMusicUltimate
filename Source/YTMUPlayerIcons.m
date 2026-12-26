@@ -8,11 +8,11 @@ static const CGFloat kLineWidth = 2;
     return [UIColor colorWithRed:1.0 green:0.48 blue:0.58 alpha:1.0]; // A soft pink
 }
 
-// The icon is 20 high, or 28 with the dot. Both are in the middle of the same space.
+// The icon is 20 high. There is space for the dot on both sides, so that it stays where it is.
 + (UIImage *)iconWithWidth:(CGFloat)width isActive:(BOOL)isActive drawing:(void (^)(void))drawing {
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(width + 2, 38)];
     UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        CGContextTranslateCTM(context.CGContext, 1, isActive ? 5 : 9);
+        CGContextTranslateCTM(context.CGContext, 1, 9);
         [[UIColor blackColor] set];
         drawing();
         if (isActive) [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(width / 2 - 2, 24, 4, 4)] fill];

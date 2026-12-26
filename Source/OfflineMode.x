@@ -1,3 +1,4 @@
+#import "YTMUConnectionNotice.h"
 #import "YTMUOfflineMode.h"
 #import "Headers/YTPivotBarItemView.h"
 #import "Headers/YTPivotBarViewController.h"
@@ -27,6 +28,15 @@ static const CGFloat kDisabledAlpha = 0.3;
     NSURLSession *session = %orig;
     [YTMUOfflineMode addSession:session];
     return session;
+}
+%end
+
+#pragma mark - Status
+
+// The bar below the tabs. The app moves everything up for it, so it never gets to know about it.
+%hook YTMContentViewController
+- (void)slimNetworkStatusController:(id)controller statusBarVisible:(BOOL)isVisible animated:(BOOL)isAnimated {
+    if (!YTMUConnectionNotice.isEnabled) %orig;
 }
 %end
 
@@ -111,6 +121,7 @@ static void openDownloadsIfNeeded(void) {
     %init;
     itemViews = [NSHashTable weakObjectsHashTable];
     [YTMUOfflineMode start];
+    [YTMUConnectionNotice start];
 
     [[NSNotificationCenter defaultCenter] addObserverForName:YTMUOfflineModeDidChange object:nil queue:nil usingBlock:^(NSNotification *notification) {
         for (YTPivotBarItemView *itemView in itemViews) {
