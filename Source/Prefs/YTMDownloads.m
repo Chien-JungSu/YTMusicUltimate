@@ -304,22 +304,35 @@ static const CGFloat kCoverSize = 44;
     sortButton.accessibilityLabel = LOC(@"SORT");
     UIButton *selectButton = [self buttonWithTitle:nil icon:@"checkmark.circle" action:@selector(startSelecting)];
     selectButton.accessibilityLabel = LOC(@"SELECT");
+    UIButton *moreButton = [self buttonWithTitle:nil icon:@"ellipsis" action:@selector(showActions:)];
+    moreButton.accessibilityLabel = LOC(@"MORE");
+    if (@available(iOS 15.0, *)) {
+        __weak YTMDownloads *weakSelf = self;
+        __weak UIButton *weakButton = moreButton;
+        // They change while something is downloaded, so they are looked up each time
+        moreButton.menu = [UIMenu menuWithTitle:@"" children:@[[UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+            completion([weakSelf actionMenuFrom:weakButton]);
+        }]]];
+        moreButton.showsMenuAsPrimaryAction = YES;
+        [moreButton removeTarget:self action:@selector(showActions:) forControlEvents:UIControlEventTouchUpInside];
+    }
     UIButton *playButton = [self buttonWithTitle:LOC(@"PLAY") icon:@"play.fill" action:@selector(playAll)];
     UIButton *shuffleButton = [self buttonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" action:@selector(shuffleAll)];
 
     if (YTMUGlass.isEnabled) {
         playButton = [self glassButtonWithTitle:LOC(@"PLAY") icon:@"play.fill" isProminent:YES action:@selector(playAll)];
         shuffleButton = [self glassButtonWithTitle:LOC(@"SHUFFLE") icon:@"shuffle" isProminent:NO action:@selector(shuffleAll)];
-        sortButton.backgroundColor = selectButton.backgroundColor = [UIColor clearColor];
+        sortButton.backgroundColor = selectButton.backgroundColor = moreButton.backgroundColor = [UIColor clearColor];
     }
 
     self.headerButtons = [[UIStackView alloc] initWithArrangedSubviews:@[playButton, shuffleButton]];
     if (YTMUGlass.isEnabled) {
-        UIStackView *pair = [[UIStackView alloc] initWithArrangedSubviews:@[sortButton, selectButton]];
+        UIStackView *pair = [[UIStackView alloc] initWithArrangedSubviews:@[sortButton, selectButton, moreButton]];
         [self.headerButtons addArrangedSubview:[YTMUGlass viewAround:pair insets:UIEdgeInsetsMake(0, 4, 0, 4)]];
     } else {
         [self.headerButtons addArrangedSubview:sortButton];
         [self.headerButtons addArrangedSubview:selectButton];
+        [self.headerButtons addArrangedSubview:moreButton];
     }
     self.headerButtons.spacing = 8;
 
@@ -367,8 +380,9 @@ static const CGFloat kCoverSize = 44;
         [self.totalLabel.heightAnchor constraintEqualToConstant:kTotalHeight],
         [self.headerButtons.heightAnchor constraintEqualToConstant:40],
         [playButton.widthAnchor constraintEqualToAnchor:shuffleButton.widthAnchor],
-        [sortButton.widthAnchor constraintEqualToConstant:44],
-        [selectButton.widthAnchor constraintEqualToConstant:44]
+        [sortButton.widthAnchor constraintEqualToConstant:40],
+        [selectButton.widthAnchor constraintEqualToConstant:40],
+        [moreButton.widthAnchor constraintEqualToConstant:40]
     ]];
 }
 
@@ -885,7 +899,7 @@ static const CGFloat kCoverSize = 44;
     }
 
     if (section == 1) {
-        return [self actions].count;
+        return self.folderSongs.count == 0 ? [self actions].count : 0; // Otherwise in the menu of the header
     }
 
     return 0;
@@ -948,7 +962,7 @@ static const CGFloat kCoverSize = 44;
     return cell;
 }
 
-// The rows below the songs
+// In the menu next to the buttons to sort and select, or as rows where there are no songs
 - (NSArray<NSDictionary *> *)actions {
     YTMUPlaylistDownloader *playlist = [YTMUPlaylistDownloader sharedInstance];
     NSString *playlistTitle = playlist.isRunning ? [NSString stringWithFormat:LOC(@"PLAYLIST_STOP"), (long)playlist.finishedCount, (long)playlist.totalCount] : LOC(@"DOWNLOAD_PLAYLIST");
@@ -970,6 +984,42 @@ static const CGFloat kCoverSize = 44;
         [actions addObject:@{@"title": LOC(@"REMOVE_ALL"), @"icon": @"trash", @"action": @"removeAll", @"isDestructive": @YES}];
     }
     return actions;
+}
+
+- (void)performAction:(NSDictionary *)action from:(UIView *)sender {
+    [[UIApplication sharedApplication] sendAction:NSSelectorFromString(action[@"action"]) to:self from:sender forEvent:nil];
+}
+
+- (NSArray<UIMenuElement *> *)actionMenuFrom:(UIView *)sender {
+    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+    NSMutableArray<UIAction *> *destructiveActions = [NSMutableArray array];
+    for (NSDictionary *data in [self actions]) {
+        BOOL isDestructive = [data[@"isDestructive"] boolValue];
+        UIAction *action = [UIAction actionWithTitle:data[@"title"] image:[UIImage systemImageNamed:data[@"icon"]] identifier:nil handler:^(UIAction *menuAction) {
+            [self performAction:data from:sender];
+        }];
+        if (isDestructive) action.attributes = UIMenuElementAttributesDestructive;
+        [isDestructive ? destructiveActions : actions addObject:action];
+    }
+    // Apart from the others
+    UIMenu *destructiveMenu = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:destructiveActions];
+    return destructiveActions.count > 0 ? [actions arrayByAddingObject:(id)destructiveMenu] : actions;
+}
+
+// Before iOS 15
+- (void)showActions:(UIButton *)sender {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    for (NSDictionary *data in [self actions]) {
+        UIAlertActionStyle style = [data[@"isDestructive"] boolValue] ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault;
+        [sheet addAction:[UIAlertAction actionWithTitle:data[@"title"] style:style handler:^(UIAlertAction *action) {
+            [self performAction:data from:sender];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = sender;
+    sheet.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (UIImage *)emptyCover {
@@ -1117,8 +1167,7 @@ static const CGFloat kCoverSize = 44;
     }
 
     if (indexPath.section == 1) {
-        SEL action = NSSelectorFromString([self actions][indexPath.row][@"action"]);
-        [[UIApplication sharedApplication] sendAction:action to:self from:[tableView cellForRowAtIndexPath:indexPath] forEvent:nil];
+        [self performAction:[self actions][indexPath.row] from:[tableView cellForRowAtIndexPath:indexPath]];
     }
 
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

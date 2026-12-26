@@ -576,7 +576,8 @@ static NSString *romajiOfReading(NSString *reading) {
             BOOL isEnding = previous.reading && ![particles containsObject:previous.text] && [endings containsObject:word.text];
             BOOL followsN = previous.hasKanji && [previous.text hasSuffix:@"ん"] && [@[@"で", @"だ", @"だら"] containsObject:word.text];
             BOOL isDakara = ([reading isEqualToString:@"だ"] && [afterDa containsObject:word.text]) || ([reading isEqualToString:@"だけ"] && [word.text isEqualToString:@"ど"]);
-            if (reading.length > 0 && !isEnding && !followsN && !isDakara && ![reading hasSuffix:@"っ"]) {
+            BOOL isCounter = [@[@"ひと", @"ふた"] containsObject:reading] && [word.text isEqualToString:@"つ"]; // ひとつ
+            if (reading.length > 0 && !isEnding && !followsN && !isDakara && !isCounter && ![reading hasSuffix:@"っ"]) {
                 [parts addObject:romajiOfReading(reading)];
                 [reading setString:@""];
             }

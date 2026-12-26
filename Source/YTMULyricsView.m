@@ -48,6 +48,7 @@ static const CGFloat kGlassOptionSize = 44;
 @property (nonatomic, strong) NSLayoutConstraint *tableTop;
 @property (nonatomic, strong) NSLayoutConstraint *statusCenter;
 @property (nonatomic, strong) UIStackView *glassOptions; // The buttons with their own glass each, instead of the options
+@property (nonatomic, copy) NSArray<UIView *> *japaneseGlassOptions; // The search is there for all lyrics
 @property (nonatomic, strong) UIView *toast;
 @property (nonatomic, strong) NSLayoutConstraint *glassOptionsBottom;
 @property (nonatomic, strong) UIView *fadingView; // Contains the table
@@ -153,7 +154,16 @@ static const CGFloat kGlassOptionSize = 44;
     self.glassOptions = [[UIStackView alloc] init];
     self.glassOptions.spacing = 12;
     self.glassOptions.translatesAutoresizingMaskIntoConstraints = NO;
-    for (UIButton *button in @[self.furiganaButton, self.romajiButton]) {
+    // Next to them instead of below the last line, where it ends up behind them
+    UIButton *searchButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [searchButton setImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    searchButton.tintColor = [UIColor whiteColor];
+    searchButton.accessibilityLabel = LOC(@"CHOOSE_LYRICS");
+    [searchButton addTarget:self action:@selector(chooseLyrics) forControlEvents:UIControlEventTouchUpInside];
+    self.changeButton = nil;
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, kGlassOptionSize + 20)]; // The last line can be scrolled above them
+
+    for (UIButton *button in @[searchButton, self.furiganaButton, self.romajiButton]) {
         button.layer.cornerRadius = kGlassOptionSize / 2;
         button.contentEdgeInsets = UIEdgeInsetsZero;
         button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
@@ -161,7 +171,8 @@ static const CGFloat kGlassOptionSize = 44;
         [button.heightAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
         [self.glassOptions addArrangedSubview:[YTMUGlass viewAround:button insets:UIEdgeInsetsZero]];
     }
-    self.glassOptions.hidden = self.options.hidden;
+    self.japaneseGlassOptions = [self.glassOptions.arrangedSubviews subarrayWithRange:NSMakeRange(1, 2)];
+    [self updateGlassOptions];
     [self addSubview:self.glassOptions];
     self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
     [NSLayoutConstraint activateConstraints:@[
@@ -170,6 +181,11 @@ static const CGFloat kGlassOptionSize = 44;
     ]];
     [self updateOption:self.furiganaButton isOn:YTMUJapanese.showsFurigana];
     [self updateOption:self.romajiButton isOn:YTMUJapanese.showsRomaji];
+}
+
+- (void)updateGlassOptions {
+    self.glassOptions.hidden = !self.lyrics || self.tableView.hidden;
+    for (UIView *view in self.japaneseGlassOptions) view.hidden = !self.lyrics.isJapanese;
 }
 
 - (void)setBottomInset:(CGFloat)bottomInset {
@@ -347,7 +363,8 @@ static const CGFloat kGlassOptionSize = 44;
     self.statusLabel.text = status;
     self.statusLabel.superview.hidden = NO;
     self.tableView.hidden = YES;
-    self.options.hidden = self.glassOptions.hidden = YES;
+    self.options.hidden = YES;
+    [self updateGlassOptions];
 }
 
 - (void)showLyrics:(YTMULyrics *)lyrics {
@@ -358,7 +375,8 @@ static const CGFloat kGlassOptionSize = 44;
     self.tableView.hidden = NO;
     self.changeButton.hidden = !lyrics;
     [self.words removeAllObjects];
-    self.options.hidden = self.glassOptions.hidden = !lyrics.isJapanese;
+    self.options.hidden = !lyrics.isJapanese;
+    [self updateGlassOptions];
     self.tableTop.constant = lyrics.isJapanese ? kOptionsHeight + 8 : 0;
     [self.tableView reloadData];
     [self.tableView setContentOffset:CGPointMake(0, -self.tableView.contentInset.top) animated:NO];
