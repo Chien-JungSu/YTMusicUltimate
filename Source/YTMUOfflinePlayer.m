@@ -294,6 +294,16 @@ static void saveSetting(NSString *key, NSInteger value) {
     }
 }
 
+- (void)playPreviousSong {
+    NSUInteger index = [self currentIndex];
+    if (index == NSNotFound) return;
+    if (index == 0) {
+        [self seekToTime:0];
+    } else {
+        [self playQueueIndex:index - 1];
+    }
+}
+
 - (void)seekToTime:(NSTimeInterval)time {
     [self.player seekToTime:CMTimeMakeWithSeconds(MAX(0, time), 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
         dispatch_async(dispatch_get_main_queue(), ^{

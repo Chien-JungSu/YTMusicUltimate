@@ -122,6 +122,14 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return self;
 }
 
+- (UIScrollView *)scrollView {
+    return self.tableView;
+}
+
+- (BOOL)isAtTop {
+    return self.tableView.hidden || self.tableView.contentOffset.y <= 1 - self.tableView.contentInset.top;
+}
+
 #pragma mark - Liquid Glass
 
 // The lines fade out at the top and continue below the panel of the page, the options are above it

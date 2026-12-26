@@ -44,6 +44,7 @@ static UIColor *backgroundColor(UIImage *image) {
 
 @interface YTMUOfflineQueuePage : UITableViewController
 @property (nonatomic, copy) NSArray<YTMUOfflineSong *> *songs;
+@property (nonatomic) BOOL hasAppeared;
 @end
 
 @implementation YTMUOfflineQueuePage
@@ -51,7 +52,8 @@ static UIColor *backgroundColor(UIImage *image) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = LOC(@"UP_NEXT");
-    self.view.backgroundColor = [UIColor colorWithWhite:0.1 alpha:1.0];
+    // Sheets that are not full height are glass
+    self.view.backgroundColor = YTMUGlass.isEnabled ? [UIColor clearColor] : [UIColor colorWithWhite:0.1 alpha:1.0];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.editing = YES; // Shows the handles to reorder
     self.tableView.allowsSelectionDuringEditing = YES;
@@ -62,12 +64,17 @@ static UIColor *backgroundColor(UIImage *image) {
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reload) name:YTMUOfflinePlayerDidChange object:nil];
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
+// Starts at the current song. The sheet only gets its height while it appears.
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
     NSUInteger index = [self currentIndex];
-    if (index == NSNotFound) return;
-    [self.tableView layoutIfNeeded];
-    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+    if (self.hasAppeared || index == NSNotFound) return;
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:index inSection:0] atScrollPosition:UITableViewScrollPositionTop animated:NO];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    self.hasAppeared = YES;
 }
 
 - (void)close {
@@ -98,7 +105,7 @@ static UIColor *backgroundColor(UIImage *image) {
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:isCurrent ? UIFontWeightBold : UIFontWeightRegular];
     cell.detailTextLabel.text = song.artist;
     cell.detailTextLabel.textColor = [UIColor lightGrayColor];
-    cell.backgroundColor = isCurrent ? [UIColor colorWithWhite:0.25 alpha:1.0] : [UIColor clearColor];
+    cell.backgroundColor = isCurrent ? [UIColor colorWithWhite:1.0 alpha:0.17] : [UIColor clearColor];
     return cell;
 }
 
@@ -144,6 +151,7 @@ static UIColor *backgroundColor(UIImage *image) {
 @property (nonatomic, strong) UIButton *repeatButton;
 @property (nonatomic, strong) YTMUOfflineSong *shownSong;
 @property (nonatomic) BOOL hasCover;
+@property (nonatomic, weak) UIView *miniPlayer; // Shrinks into it
 
 // Only with Liquid Glass
 @property (nonatomic, strong) UIImageView *backgroundView; // The cover, blurred
@@ -167,6 +175,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     page.modalPresentationStyle = UIModalPresentationOverFullScreen; // Keeps the list visible while swiping down
     page.modalPresentationCapturesStatusBarAppearance = YES;
     page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    for (UIView *view in viewController.view.subviews) {
+        if ([view isKindOfClass:[YTMUOfflineMiniPlayer class]]) page.miniPlayer = view;
+    }
     [viewController presentViewController:page animated:YES completion:nil];
 }
 
@@ -345,10 +356,12 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(didPan:)];
     pan.delegate = self;
     [self.view addGestureRecognizer:pan];
+    // Which only begins if the lyrics can't be scrolled any further
+    [self.lyricsView.scrollView.panGestureRecognizer requireGestureRecognizerToFail:pan];
 
     UISwipeGestureRecognizer *swipeLeft = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(playNext)];
     swipeLeft.direction = UISwipeGestureRecognizerDirectionLeft;
-    UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(playPrevious)];
+    UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(playPreviousSong)];
     swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
     [self.coverView addGestureRecognizer:swipeLeft];
     [self.coverView addGestureRecognizer:swipeRight];
@@ -578,6 +591,10 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     [[YTMUOfflinePlayer sharedInstance] playPrevious];
 }
 
+- (void)playPreviousSong {
+    [[YTMUOfflinePlayer sharedInstance] playPreviousSong];
+}
+
 - (void)toggleShuffle {
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
     player.isShuffled = !player.isShuffled;
@@ -596,11 +613,46 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 - (void)showQueue {
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[[YTMUOfflineQueuePage alloc] initWithStyle:UITableViewStylePlain]];
     navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+
+    // A third of the screen, dragging it or its list up makes it large
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = navigation.sheetPresentationController;
+        UISheetPresentationControllerDetent *small = [UISheetPresentationControllerDetent mediumDetent];
+        if (@available(iOS 16.0, *)) {
+            small = [UISheetPresentationControllerDetent customDetentWithIdentifier:@"third" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                return MAX(260, context.maximumDetentValue / 3);
+            }];
+        }
+        sheet.detents = @[small, [UISheetPresentationControllerDetent largeDetent]];
+        sheet.prefersGrabberVisible = YES;
+    }
     [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)close {
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+    UIView *superview = self.view.superview;
+    UIView *miniPlayer = self.miniPlayer;
+    if (!superview || !miniPlayer.window || miniPlayer.hidden) {
+        [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
+
+    // Its top goes to where the mini player is, which appears as the page disappears
+    CGRect target = [miniPlayer convertRect:miniPlayer.bounds toView:superview];
+    CGFloat scale = CGRectGetWidth(target) / CGRectGetWidth(self.view.bounds);
+    CGFloat x = CGRectGetMidX(target) - self.view.center.x;
+    CGFloat y = CGRectGetMinY(target) + CGRectGetHeight(self.view.bounds) * scale / 2 - self.view.center.y;
+    self.view.userInteractionEnabled = NO;
+    self.view.clipsToBounds = YES;
+    [UIView animateWithDuration:0.32 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        self.view.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(x, y), scale, scale);
+        self.view.layer.cornerRadius = 30;
+    } completion:^(BOOL finished) {
+        [self.presentingViewController dismissViewControllerAnimated:NO completion:nil];
+    }];
+    [UIView animateWithDuration:0.17 delay:0.15 options:UIViewAnimationOptionCurveLinear animations:^{
+        self.view.alpha = 0;
+    } completion:nil];
 }
 
 #pragma mark - Swiping down
@@ -608,7 +660,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 - (BOOL)gestureRecognizerShouldBegin:(UIPanGestureRecognizer *)pan {
     CGPoint velocity = [pan velocityInView:self.view];
     BOOL isOnSlider = CGRectContainsPoint(CGRectInset(self.slider.bounds, 0, -10), [pan locationInView:self.slider]);
-    BOOL isOnLyrics = !self.lyricsView.hidden && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView]);
+    BOOL isOnLyrics = !self.lyricsView.hidden && !self.lyricsView.isAtTop && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView]);
     if (self.panel && CGRectContainsPoint(self.panel.bounds, [pan locationInView:self.panel])) isOnLyrics = NO;
     return !isOnSlider && !isOnLyrics && velocity.y > fabs(velocity.x);
 }
@@ -617,12 +669,16 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     CGFloat distance = MAX(0, [pan translationInView:self.view].y);
 
     if (pan.state == UIGestureRecognizerStateChanged) {
-        self.view.transform = CGAffineTransformMakeTranslation(0, distance);
+        CGFloat scale = 1 - 0.08 * MIN(distance / 400, 1);
+        self.view.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, distance), scale, scale);
+        self.view.layer.cornerRadius = MIN(distance / 3, 40);
+        self.view.clipsToBounds = YES;
     } else if (pan.state == UIGestureRecognizerStateEnded && (distance > 150 || [pan velocityInView:self.view].y > 1000)) {
         [self close];
     } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
         [UIView animateWithDuration:0.25 animations:^{
             self.view.transform = CGAffineTransformIdentity;
+            self.view.layer.cornerRadius = 0;
         }];
     }
 }
@@ -631,12 +687,14 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
 #pragma mark - Mini player
 
-@interface YTMUOfflineMiniPlayer ()
+@interface YTMUOfflineMiniPlayer () <UIGestureRecognizerDelegate>
+@property (nonatomic, strong) UIView *songView; // Moves with the finger
 @property (nonatomic, strong) UIImageView *coverView;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *artistLabel;
 @property (nonatomic, strong) UIButton *playButton;
 @property (nonatomic, strong) UIProgressView *progressView;
+@property (nonatomic) BOOL isSwipingUp;
 @property (nonatomic, strong) YTMUOfflineSong *shownSong;
 @end
 
@@ -679,7 +737,17 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.playButton = iconButton(@"play.fill", 22, LOC(@"PLAY"), self, @selector(togglePlaying));
     UIButton *nextButton = iconButton(@"forward.end.fill", 20, LOC(@"NEXT"), self, @selector(playNext));
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.coverView, labels, self.playButton, nextButton]];
+    UIStackView *songStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.coverView, labels]];
+    songStack.alignment = UIStackViewAlignmentCenter;
+    songStack.spacing = 12;
+    songStack.translatesAutoresizingMaskIntoConstraints = NO;
+    self.songView = songStack;
+    UIView *songArea = [[UIView alloc] init];
+    songArea.clipsToBounds = YES;
+    [songArea addSubview:songStack];
+    [songArea setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[songArea, self.playButton, nextButton]];
     stack.alignment = UIStackViewAlignmentCenter;
     stack.spacing = 12;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -696,6 +764,10 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:isGlass ? 9 : 12],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
         [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [songStack.topAnchor constraintEqualToAnchor:songArea.topAnchor],
+        [songStack.bottomAnchor constraintEqualToAnchor:songArea.bottomAnchor],
+        [songStack.leadingAnchor constraintEqualToAnchor:songArea.leadingAnchor],
+        [songStack.trailingAnchor constraintEqualToAnchor:songArea.trailingAnchor],
         [self.coverView.widthAnchor constraintEqualToConstant:coverSize],
         [self.coverView.heightAnchor constraintEqualToConstant:coverSize],
         [self.playButton.widthAnchor constraintEqualToConstant:44],
@@ -708,6 +780,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     ]];
 
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openPage)]];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(didPan:)];
+    pan.delegate = self;
+    [self addGestureRecognizer:pan];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshTime) name:YTMUOfflinePlayerDidProgress object:nil];
     [self refresh];
@@ -743,6 +818,63 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
 - (void)playNext {
     [[YTMUOfflinePlayer sharedInstance] playNext];
+}
+
+#pragma mark - Swiping
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
+    if (![recognizer isKindOfClass:[UIPanGestureRecognizer class]]) return [super gestureRecognizerShouldBegin:recognizer];
+    CGPoint velocity = [(UIPanGestureRecognizer *)recognizer velocityInView:self];
+    return fabs(velocity.x) > fabs(velocity.y) || velocity.y < 0;
+}
+
+// Left and right for another song, up for the page
+- (void)didPan:(UIPanGestureRecognizer *)pan {
+    CGPoint distance = [pan translationInView:self];
+    CGPoint velocity = [pan velocityInView:self];
+
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        self.isSwipingUp = fabs(velocity.y) >= fabs(velocity.x);
+    } else if (self.isSwipingUp) {
+        if (pan.state == UIGestureRecognizerStateEnded && (distance.y < -30 || velocity.y < -500)) [self openPage];
+    } else if (pan.state == UIGestureRecognizerStateChanged) {
+        self.songView.transform = CGAffineTransformMakeTranslation(distance.x, 0);
+        self.songView.alpha = 1 - 0.6 * MIN(fabs(distance.x) / 200, 1);
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        // A swipe back in the other direction cancels it
+        BOOL isFarEnough = fabs(distance.x) > 70 || fabs(velocity.x) > 500;
+        BOOL changesSong = pan.state == UIGestureRecognizerStateEnded && isFarEnough && distance.x * velocity.x >= 0;
+        if (changesSong) {
+            [self changeSongToNext:distance.x < 0];
+        } else {
+            [self returnSongView];
+        }
+    }
+}
+
+- (void)returnSongView {
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        self.songView.transform = CGAffineTransformIdentity;
+        self.songView.alpha = 1;
+    } completion:nil];
+}
+
+- (void)changeSongToNext:(BOOL)isNext {
+    CGFloat width = CGRectGetWidth(self.songView.bounds) * (isNext ? -1 : 1);
+    [UIView animateWithDuration:0.15 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        self.songView.transform = CGAffineTransformMakeTranslation(width, 0);
+        self.songView.alpha = 0;
+    } completion:^(BOOL finished) {
+        YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
+        if (isNext) {
+            [player playNext];
+        } else {
+            [player playPreviousSong];
+        }
+        // The new one comes from the other side
+        self.songView.transform = CGAffineTransformMakeTranslation(-width, 0);
+        [self returnSongView];
+    }];
 }
 
 - (void)openPage {

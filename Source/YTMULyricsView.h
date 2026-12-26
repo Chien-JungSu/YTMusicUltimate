@@ -5,6 +5,8 @@
 @interface YTMULyricsView : UIView
 @property (nonatomic, strong) YTMUOfflineSong *song; // Looks for lyrics if none are saved
 - (void)refreshTime;
+@property (nonatomic, readonly) UIScrollView *scrollView;
+@property (nonatomic, readonly) BOOL isAtTop; // Also if there are no lyrics to scroll
 
 // For a page with Liquid Glass, whose panel covers the bottom of this view
 - (void)useGlass;
