@@ -1,6 +1,5 @@
 #import "YTMUNowLyrics.h"
 #import "YTMULyrics.h"
-#import "YTMULyricsActivity.h"
 #import "YTMULyricsLineView.h"
 #import "YTMULyricsPicture.h"
 #import "YTMUOfflinePlayer.h"
@@ -26,13 +25,12 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
         [center addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
         [center addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
         [YTMULyricsPicture start];
-        [YTMULyricsActivity start];
         [self playerDidChange];
     });
 }
 
 + (NSString *)keyOfOption:(YTMULyricsOption)option {
-    return @[@"player", @"pictureInPicture", @"liveActivity"][option];
+    return @[@"player", @"pictureInPicture"][option];
 }
 
 + (BOOL)isOn:(YTMULyricsOption)option {
@@ -49,7 +47,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 }
 
 + (BOOL)isNeeded {
-    return [self isOn:YTMULyricsInPlayer] || [self isOn:YTMULyricsInPictureInPicture] || [self isOn:YTMULyricsInLiveActivity];
+    return [self isOn:YTMULyricsInPlayer] || [self isOn:YTMULyricsInPictureInPicture];
 }
 
 + (void)didChange {
@@ -111,10 +109,6 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     return line.length > 0 ? line : kPause;
 }
 
-+ (NSString *)nextLine {
-    return lyrics ? [self textAtIndex:currentIndex + 1] : @"";
-}
-
 + (BOOL)showsFurigana {
     return lyrics.isJapanese && YTMUJapanese.showsFurigana;
 }
@@ -141,11 +135,6 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     }
     view.showsFurigana = self.showsFurigana;
     [view setNeedsDisplay];
-}
-
-+ (NSTimeInterval)timeUntilNextLine {
-    if (currentIndex + 1 >= (NSInteger)lyrics.lines.count) return 0;
-    return MAX(0, lyrics.lines[currentIndex + 1].time - [YTMUOfflinePlayer sharedInstance].currentTime);
 }
 
 @end

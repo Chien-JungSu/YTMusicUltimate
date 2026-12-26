@@ -644,9 +644,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
 - (void)updateMenu {
     if (@available(iOS 14.0, *)) {
-        NSArray *titles = @[LOC(@"LYRICS_IN_PLAYER"), LOC(@"LYRICS_IN_PIP"), LOC(@"LYRICS_IN_ACTIVITY")]; // Same order as YTMULyricsOption
-        NSArray *subtitles = @[LOC(@"LYRICS_IN_PLAYER_DESC"), LOC(@"LYRICS_IN_PIP_DESC"), LOC(@"LYRICS_IN_ACTIVITY_DESC")];
-        NSArray *icons = @[@"text.bubble", @"pip.enter", @"lock.iphone"];
+        NSArray *titles = @[LOC(@"LYRICS_IN_PLAYER"), LOC(@"LYRICS_IN_PIP")]; // Same order as YTMULyricsOption
+        NSArray *subtitles = @[LOC(@"LYRICS_IN_PLAYER_DESC"), LOC(@"LYRICS_IN_PIP_DESC")];
+        NSArray *icons = @[@"text.bubble", @"pip.enter"];
 
         __weak YTMUOfflinePlayerPage *weakSelf = self;
         NSMutableArray<UIAction *> *actions = [NSMutableArray array];

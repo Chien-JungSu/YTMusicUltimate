@@ -32,9 +32,6 @@
 "LYRICS_IN_PIP_DESC" = "アプリを離れると開きます";
 "PIP_FAILED" = "ピクチャ・イン・ピクチャを開始できません";
 "COPY" = "コピー";
-"LYRICS_IN_ACTIVITY" = "ライブアクティビティの歌詞";
-"LYRICS_IN_ACTIVITY_DESC" = "ロック画面とDynamic Islandに表示";
-"LYRICS_ACTIVITY_STALE" = "アプリを開くと歌詞の表示を再開します";
 "DOWNLOAD_PLAYLIST" = "Download playlist";
 "PLAYLIST_PASTE_LINK" = "Paste a playlist link";
 "PLAYLIST_LOAD" = "Load";

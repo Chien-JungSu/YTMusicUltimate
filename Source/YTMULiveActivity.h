@@ -6,10 +6,6 @@
 + (void)updateWithValues:(NSDictionary *)values;
 + (void)finishWithValues:(NSDictionary *)values;
 + (void)endAll;
-// See YTMULyricsActivity
-+ (void)startLyricsWithStaleStatus:(NSString *)staleStatus values:(NSDictionary *)values;
-+ (void)updateLyricsWithValues:(NSDictionary *)values;
-+ (void)endLyrics;
 @end
 
 // From BackgroundTasks in iOS 26, the SDK is older

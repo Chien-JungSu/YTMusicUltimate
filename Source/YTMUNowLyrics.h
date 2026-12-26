@@ -4,8 +4,7 @@
 
 typedef NS_ENUM(NSInteger, YTMULyricsOption) {
     YTMULyricsInPlayer, // Below the cover
-    YTMULyricsInPictureInPicture,
-    YTMULyricsInLiveActivity
+    YTMULyricsInPictureInPicture
 };
 
 extern NSNotificationName const YTMUNowLyricsDidChange; // Another line, song or option
@@ -19,11 +18,9 @@ extern NSNotificationName const YTMUNowLyricsDidChange; // Another line, song or
 
 @property (class, nonatomic, readonly) BOOL isAvailable; // The song has lyrics with times
 @property (class, nonatomic, readonly) NSString *line; // ♪ where nothing is sung
-@property (class, nonatomic, readonly) NSString *nextLine; // Empty for the last one
 // Like the options on the page with the lyrics, only for Japanese ones
 @property (class, nonatomic, readonly) BOOL showsFurigana;
 @property (class, nonatomic, readonly) BOOL showsRomaji;
 @property (class, nonatomic, readonly) NSString *romaji; // Of the current line, nil if there is none
 + (void)setUpLineView:(YTMULyricsLineView *)view; // With the current line
-@property (class, nonatomic, readonly) NSTimeInterval timeUntilNextLine; // 0 if unknown
 @end

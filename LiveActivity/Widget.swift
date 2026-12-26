@@ -6,57 +6,6 @@ import WidgetKit
 struct YTMUWidgets: WidgetBundle {
     var body: some Widget {
         YTMUDownloadWidget()
-        YTMULyricsWidget()
-    }
-}
-
-// Only the lyrics, iOS shows the song itself
-struct YTMULyricsWidget: Widget {
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: YTMULyricsAttributes.self) { context in
-            LyricsLinesView(context: context)
-                .padding(16)
-                .activityBackgroundTint(Color.black.opacity(0.75))
-                .activitySystemActionForegroundColor(.white)
-        } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.bottom) {
-                    LyricsLinesView(context: context)
-                }
-            } compactLeading: {
-                Image(systemName: "quote.bubble.fill").foregroundStyle(.red)
-            } compactTrailing: {
-                Text(context.isStale ? "" : context.state.line)
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .frame(maxWidth: 90)
-            } minimal: {
-                Image(systemName: "quote.bubble.fill").foregroundStyle(.red)
-            }
-            .keylineTint(.red)
-        }
-    }
-}
-
-private struct LyricsLinesView: View {
-    let context: ActivityViewContext<YTMULyricsAttributes>
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Text(context.isStale ? context.attributes.staleStatus : context.state.line)
-                .font(.headline)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-            if !context.isStale && !context.state.next.isEmpty {
-                Text(context.state.next)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .foregroundStyle(.white)
     }
 }
 
