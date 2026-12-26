@@ -199,6 +199,7 @@
 
 "EMPTY" = "Pobrana zawartość wyświetli się tutaj";
 "REMOVE_ALL" = "Usuń wszystkie pliki audio";
+"SHARE" = "Udostępnij";
 "SHARE_ALL" = "Udostępnij wszystkie pliki audio";
 "PREPARING" = "Przygotowywanie...";
 "DELETE_MESSAGE" = "Jesteś pewien, że chcesz usunąć %@?";

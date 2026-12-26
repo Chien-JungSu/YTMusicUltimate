@@ -199,6 +199,7 @@
 
 "EMPTY" = "El contenido que descargue se mostrará aquí";
 "REMOVE_ALL" = "Eliminar todo";
+"SHARE" = "Compartir";
 "SHARE_ALL" = "Compartir todo";
 "PREPARING" = "Preparando...";
 "DELETE_MESSAGE" = "¿Estás seguro de que quieres eliminar %@?";

@@ -1058,43 +1058,43 @@ static const CGFloat kCoverSize = 44;
     return [roundedImage imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
-- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 0) {
-        UIContextualAction *shareAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+- (UIContextualAction *)swipeActionWithIcon:(NSString *)icon label:(NSString *)label color:(UIColor *)color handler:(void (^)(void))handler {
+    UIContextualActionStyle style = color ? UIContextualActionStyleNormal : UIContextualActionStyleDestructive;
+    UIContextualAction *action = [UIContextualAction contextualActionWithStyle:style title:nil handler:^(UIContextualAction *swipeAction, UIView *sourceView, void (^completionHandler)(BOOL)) {
+        handler();
+        completionHandler(YES);
+    }];
+    action.image = [UIImage systemImageNamed:icon];
+    action.image.accessibilityLabel = label;
+    if (color) action.backgroundColor = color;
+    return action;
+}
+
+// To the right for the song itself, the outermost one is first
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView leadingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section != 0) return nil;
+    return [UISwipeActionsConfiguration configurationWithActions:@[
+        [self swipeActionWithIcon:@"square.and.arrow.up" label:LOC(@"SHARE") color:[UIColor systemBlueColor] handler:^{
             [self showActivityViewControllerForIndexPath:indexPath];
-            completionHandler(YES);
-        }];
-        shareAction.image = [UIImage systemImageNamed:@"square.and.arrow.up"];
-        shareAction.backgroundColor = [UIColor systemBlueColor];
-
-        UIContextualAction *renameAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+        }],
+        [self swipeActionWithIcon:@"pencil" label:LOC(@"RENAME") color:[UIColor systemOrangeColor] handler:^{
             [self renameFileForIndexPath:indexPath];
-            completionHandler(YES);
-        }];
-        renameAction.image = [UIImage systemImageNamed:@"pencil"];
-        renameAction.backgroundColor = [UIColor systemOrangeColor];
+        }]
+    ]];
+}
 
-        UIContextualAction *deleteAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+// To the left for what takes it out of the list
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section != 0) return nil;
+    YTMUOfflineSong *song = self.audioFiles[indexPath.row];
+    return [UISwipeActionsConfiguration configurationWithActions:@[
+        [self swipeActionWithIcon:@"trash" label:LOC(@"DELETE") color:nil handler:^{
             [self deleteFileForIndexPath:indexPath];
-            completionHandler(YES);
-        }];
-        deleteAction.image = [UIImage systemImageNamed:@"trash"];
-
-        YTMUOfflineSong *song = self.audioFiles[indexPath.row];
-        UIContextualAction *moveAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+        }],
+        [self swipeActionWithIcon:@"folder" label:LOC(@"MOVE_TO_FOLDER") color:[UIColor systemIndigoColor] handler:^{
             [self moveSongs:@[song]];
-            completionHandler(YES);
-        }];
-        moveAction.image = [UIImage systemImageNamed:@"folder"];
-        moveAction.backgroundColor = [UIColor systemIndigoColor];
-
-        UISwipeActionsConfiguration *configuration = [UISwipeActionsConfiguration configurationWithActions:@[deleteAction, moveAction, renameAction, shareAction]];
-        configuration.performsFirstActionWithFullSwipe = YES;
-
-        return configuration;
-    } else {
-        return nil;
-    }
+        }]
+    ]];
 }
 
 - (void)showActivityViewControllerForIndexPath:(NSIndexPath *)indexPath {

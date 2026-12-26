@@ -204,4 +204,5 @@
 "ALL_DOWNLOADS" = "scarica tutti gli audio"; //keep it lowercase
 "DELETE" = "Cancella";
 "RENAME" = "Rinomina";
+"SHARE" = "Condividi";
 "SHARE_ALL" = "Condividi tutti gli audio";

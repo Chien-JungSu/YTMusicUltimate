@@ -199,6 +199,7 @@
 
 "EMPTY" = "İndirdiğiniz içerikler burada gözükecek";
 "REMOVE_ALL" = "Tüm sesleri kaldır";
+"SHARE" = "Paylaş";
 "SHARE_ALL" = "Tüm sesleri paylaş";
 "PREPARING" = "Hazırlanıyor...";
 "DELETE_MESSAGE" = "Bunu silmek istediğine emin misin: %@?";

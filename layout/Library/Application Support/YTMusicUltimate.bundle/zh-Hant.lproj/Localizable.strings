@@ -199,6 +199,7 @@
 
 "EMPTY" = "您下載的內容會顯示在這裡";
 "REMOVE_ALL" = "刪除所有音訊";
+"SHARE" = "分享";
 "SHARE_ALL" = "分享所有音訊";
 "PREPARING" = "準備中...";
 "DELETE_MESSAGE" = "您確定要刪除%@?";

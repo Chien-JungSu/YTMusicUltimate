@@ -199,6 +199,7 @@
 
 "EMPTY" = "Turinys kurį atsisiųsite bus rodomas čia";
 "REMOVE_ALL" = "Panaikinti visą muziką";
+"SHARE" = "Bendrinti";
 "SHARE_ALL" = "Dalintis visa muzika";
 "PREPARING" = "Ruošiama...";
 "DELETE_MESSAGE" = "Ar esate tikri, kad norite panaikinti %@?";

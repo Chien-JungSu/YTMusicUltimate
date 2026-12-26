@@ -199,6 +199,7 @@
 
 "EMPTY" = "下载的内容将显示在此处";
 "REMOVE_ALL" = "删除所有音频";
+"SHARE" = "分享";
 "SHARE_ALL" = "分享所有音频";
 "PREPARING" = "准备中...";
 "DELETE_MESSAGE" = "你确定你要删除 %@ ？";

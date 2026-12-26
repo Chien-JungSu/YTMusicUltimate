@@ -199,6 +199,7 @@
 
 "EMPTY" = "Inhalte, die du herunterlädst, werden hier angezeigt";
 "REMOVE_ALL" = "Alle Audios entfernen";
+"SHARE" = "Teilen";
 "SHARE_ALL" = "Alle Audios teilen";
 "PREPARING" = "Wird vorbereitet...";
 "DELETE_MESSAGE" = "Möchtest du %@ wirklich löschen?";
