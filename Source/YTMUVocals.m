@@ -1,142 +1,53 @@
 #import "YTMUVocals.h"
-#import "YTMUVocalsUnit.h"
+#import "YTMUVocalsStream.h"
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
 #import <MediaToolbox/MediaToolbox.h>
-#import <os/lock.h>
-#import <stdatomic.h>
-
-// Shared with the threads that load the model and process the audio
-static _Atomic float currentLevel = 1;
-static _Atomic UInt32 lastLatency; // So that the original already starts with it
-static _Atomic(const char *) failedStep; // nil if it works
-static _Atomic OSStatus failedStatus;
 
 static MTAudioProcessingTapRef currentTap;
 
-static void setFailure(const char *step, OSStatus status) {
-    failedStatus = status;
-    failedStep = step;
-}
-
-// Apple Music's model is part of iOS, in a directory of this framework or the framework itself
-static NSString *modelDirectory(void) {
-    static NSString *directory;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSString *framework = @"/System/Library/PrivateFrameworks/MediaPlaybackCore.framework";
-        NSArray<NSString *> *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:framework error:nil];
-        // This one is in iOS 17 to 26, if the names can't be read
-        for (NSString *name in [@[@"", @"czutbtg4y9"] arrayByAddingObjectsFromArray:names ?: @[]]) {
-            NSString *path = [framework stringByAppendingPathComponent:name];
-            NSDictionary *model = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"aufx-nnet-appl.plist"]];
-            // Those for speech only have one channel
-            if (!model || [model[@"NumberOfInputChannels"] integerValue] == 1 || [model[@"NumberOfOutputChannels"] integerValue] == 1) continue;
-            directory = path;
-            break;
-        }
-    });
-    return directory;
-}
-
 #pragma mark - Audio
 
-typedef struct {
-    os_unfair_lock lock; // Not for processing, which only happens while it is prepared
-    BOOL isPrepared;
-    NSUInteger generation;
-    Float64 sampleRate;
-    YTMUVocalsMixer *mixer;
-    _Atomic(YTMUVocalsUnit *) unit; // Once it is needed. Stays until the end of the song.
-} Tap;
-
-// Takes a while, so the song goes on with its vocals until it is done
-static void loadUnit(Tap *storage) {
-    os_unfair_lock_lock(&storage->lock);
-    BOOL isNeeded = storage->isPrepared && storage->mixer && !storage->unit;
-    NSUInteger generation = storage->generation;
-    Float64 sampleRate = storage->sampleRate;
-    os_unfair_lock_unlock(&storage->lock);
-    if (!isNeeded) return;
-
-    YTMUVocalsError error;
-    YTMUVocalsUnit *unit = YTMUVocalsUnitCreate(sampleRate, modelDirectory().fileSystemRepresentation, &error);
-    if (!unit) return setFailure(error.step, error.status);
-    lastLatency = YTMUVocalsUnitGetLatency(unit);
-
-    os_unfair_lock_lock(&storage->lock);
-    if (storage->isPrepared && storage->generation == generation && !storage->unit) {
-        storage->unit = unit;
-        unit = NULL;
-    }
-    os_unfair_lock_unlock(&storage->lock);
-    YTMUVocalsUnitFree(unit);
-}
-
 static void initTap(MTAudioProcessingTapRef tap, void *context, void **storageOut) {
-    Tap *storage = calloc(1, sizeof(Tap));
-    if (storage) storage->lock = OS_UNFAIR_LOCK_INIT;
-    *storageOut = storage;
+    *storageOut = YTMUVocalsStreamCreate();
 }
 
 static void finalizeTap(MTAudioProcessingTapRef tap) {
-    free(MTAudioProcessingTapGetStorage(tap));
-}
-
-static void unprepareTap(MTAudioProcessingTapRef tap) {
-    Tap *storage = MTAudioProcessingTapGetStorage(tap);
-    if (!storage) return;
-    os_unfair_lock_lock(&storage->lock);
-    storage->isPrepared = NO;
-    storage->generation++;
-    YTMUVocalsUnit *unit = atomic_exchange(&storage->unit, NULL);
-    YTMUVocalsMixer *mixer = storage->mixer;
-    storage->mixer = NULL;
-    os_unfair_lock_unlock(&storage->lock);
-    YTMUVocalsUnitFree(unit);
-    YTMUVocalsMixerFree(mixer);
+    YTMUVocalsStreamFree(MTAudioProcessingTapGetStorage(tap));
 }
 
 static void prepareTap(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const AudioStreamBasicDescription *format) {
-    Tap *storage = MTAudioProcessingTapGetStorage(tap);
-    if (!storage) return;
-    unprepareTap(tap);
-    YTMUVocalsMixer *mixer = YTMUVocalsMixerCreate(format, lastLatency);
-    if (!mixer) return setFailure("audio", kAudioUnitErr_FormatNotSupported);
-    os_unfair_lock_lock(&storage->lock);
-    storage->mixer = mixer;
-    storage->sampleRate = format->mSampleRate;
-    storage->isPrepared = YES;
-    os_unfair_lock_unlock(&storage->lock);
-    if (currentLevel < 1) loadUnit(storage); // Otherwise the song would start with its vocals
+    YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+    if (stream) YTMUVocalsStreamPrepare(stream, format);
+}
+
+static void unprepareTap(MTAudioProcessingTapRef tap) {
+    YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+    if (stream) YTMUVocalsStreamUnprepare(stream);
 }
 
 static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioProcessingTapFlags flags, AudioBufferList *buffers, CMItemCount *framesOut, MTAudioProcessingTapFlags *flagsOut) {
     if (MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, NULL, framesOut) != noErr) return;
-    Tap *storage = MTAudioProcessingTapGetStorage(tap);
-    if (!storage || !storage->mixer || *framesOut <= 0) return;
-
-    if ((flags | *flagsOut) & kMTAudioProcessingTapFlag_StartOfStream) YTMUVocalsMixerReset(storage->mixer);
-    float level = currentLevel;
-    // The square sounds more even
-    OSStatus status = YTMUVocalsMixerProcess(storage->mixer, storage->unit, buffers, (UInt32)*framesOut, level * level);
-    if (status != noErr) setFailure("render", status);
+    YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+    if (!stream || *framesOut <= 0) return;
+    if ((flags | *flagsOut) & kMTAudioProcessingTapFlag_StartOfStream) YTMUVocalsStreamReset(stream);
+    YTMUVocalsStreamProcess(stream, buffers, (UInt32)*framesOut);
 }
 
 @implementation YTMUVocals
 
 + (BOOL)isAvailable {
-    if (@available(iOS 16.0, *)) return modelDirectory() != nil;
+    if (@available(iOS 16.0, *)) return YTMUVocalsModelDirectory() != NULL;
     return NO;
 }
 
 + (float)level {
-    return currentLevel;
+    return YTMUVocalsGetLevel();
 }
 
 + (void)setLevel:(float)level {
     BOOL wasOn = self.isOn;
-    currentLevel = MIN(MAX(level, 0), 1);
+    YTMUVocalsSetLevel(level);
     if (wasOn || !self.isOn || !currentTap) return;
 
     static dispatch_queue_t queue;
@@ -146,20 +57,20 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     });
     MTAudioProcessingTapRef tap = (MTAudioProcessingTapRef)CFRetain(currentTap);
     dispatch_async(queue, ^{
-        Tap *storage = MTAudioProcessingTapGetStorage(tap);
-        if (storage) loadUnit(storage);
+        YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+        if (stream && YTMUVocalsStreamNeedsModel(stream)) YTMUVocalsStreamLoadModel(stream);
         CFRelease(tap);
     });
 }
 
 + (BOOL)isOn {
-    return currentLevel < 1;
+    return YTMUVocalsGetLevel() < 1;
 }
 
 + (void)setItem:(AVPlayerItem *)item {
     if (currentTap) CFRelease(currentTap);
     currentTap = NULL;
-    setFailure(NULL, noErr);
+    YTMUVocalsSetFailure(NULL, noErr);
     // Adding it while the song plays would interrupt it, so this can't wait. The file is on the device.
     AVAssetTrack *track = item && self.isAvailable ? [item.asset tracksWithMediaType:AVMediaTypeAudio].firstObject : nil;
     if (!track) return;
@@ -174,7 +85,7 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     };
     MTAudioProcessingTapRef tap = NULL;
     OSStatus status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap);
-    if (status != noErr || !tap) return setFailure("tap", status);
+    if (status != noErr || !tap) return YTMUVocalsSetFailure("tap", status);
     currentTap = tap;
 
     AVMutableAudioMixInputParameters *parameters = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
@@ -185,8 +96,8 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 }
 
 + (NSString *)failure {
-    const char *step = failedStep;
-    return self.isOn && step ? [NSString stringWithFormat:@"%@ (%s %d)", LOC(@"VOCALS_FAILED"), step, (int)failedStatus] : nil;
+    YTMUVocalsError error = YTMUVocalsGetFailure();
+    return self.isOn && error.step ? [NSString stringWithFormat:@"%@ (%s %d)", LOC(@"VOCALS_FAILED"), error.step, (int)error.status] : nil;
 }
 
 @end
@@ -257,7 +168,7 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 
 - (void)refresh {
     if (!_slider.isTracking && _slider.value != YTMUVocals.level) _slider.value = YTMUVocals.level;
-    NSString *text = YTMUVocals.failure ?: LOC(@"VOCALS");
+    NSString *text = YTMUVocals.failure ?: (self.status ? self.status() : LOC(@"VOCALS"));
     if (![_label.text isEqualToString:text]) _label.text = text;
 }
 

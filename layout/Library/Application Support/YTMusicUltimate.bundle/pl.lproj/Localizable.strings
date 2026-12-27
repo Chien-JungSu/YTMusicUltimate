@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Wokal";
 "VOCALS_FAILED" = "Nie można ściszyć wokalu w tym utworze";
+"ONLINE_VOCALS" = "Ściszanie wokalu online";
+"ONLINE_VOCALS_DESC" = "Eksperymentalne. Dodaje mikrofon do odtwarzacza i odtwarza utwory online w inny sposób. Uruchom ponownie aplikację, aby zastosować";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

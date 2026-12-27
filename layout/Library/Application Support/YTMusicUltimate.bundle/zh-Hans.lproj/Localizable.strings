@@ -53,6 +53,8 @@
 "SHUFFLE" = "随机播放";
 "VOCALS" = "人声";
 "VOCALS_FAILED" = "无法降低这首歌的人声";
+"ONLINE_VOCALS" = "在线降低人声";
+"ONLINE_VOCALS_DESC" = "实验功能。在播放器加入麦克风按钮，并改用另一种方式播放在线歌曲。重新启动 App 后生效";
 "REPEAT" = "重复播放";
 "UP_NEXT" = "接下来播放";
 "SORT" = "排序";

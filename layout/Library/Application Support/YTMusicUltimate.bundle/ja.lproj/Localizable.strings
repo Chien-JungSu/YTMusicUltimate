@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "ボーカル";
 "VOCALS_FAILED" = "この曲のボーカルは下げられません";
+"ONLINE_VOCALS" = "オンラインでボーカルを下げる";
+"ONLINE_VOCALS_DESC" = "試験的な機能です。プレーヤーにマイクボタンを追加し、オンラインの曲を別の方法で再生します。適用するにはアプリを再起動してください";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

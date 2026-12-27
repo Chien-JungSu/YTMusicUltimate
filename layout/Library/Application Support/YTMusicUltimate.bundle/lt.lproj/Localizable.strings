@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Vokalas";
 "VOCALS_FAILED" = "Šios dainos vokalo pritildyti negalima";
+"ONLINE_VOCALS" = "Pritildyti vokalą internete";
+"ONLINE_VOCALS_DESC" = "Eksperimentinė funkcija. Prideda mikrofoną prie grotuvo ir kitaip leidžia dainas internetu. Paleiskite programėlę iš naujo, kad pritaikytumėte";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

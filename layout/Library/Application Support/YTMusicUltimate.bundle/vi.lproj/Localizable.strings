@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Giọng hát";
 "VOCALS_FAILED" = "Không thể giảm giọng hát của bài hát này";
+"ONLINE_VOCALS" = "Giảm giọng hát trực tuyến";
+"ONLINE_VOCALS_DESC" = "Thử nghiệm. Thêm micrô vào trình phát và phát bài hát trực tuyến theo cách khác. Khởi động lại ứng dụng để áp dụng";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Voci";
 "VOCALS_FAILED" = "Non è possibile abbassare le voci di questo brano";
+"ONLINE_VOCALS" = "Abbassa le voci online";
+"ONLINE_VOCALS_DESC" = "Sperimentale. Aggiunge un microfono al player e riproduce i brani online in un altro modo. Riavvia l'app per applicare";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

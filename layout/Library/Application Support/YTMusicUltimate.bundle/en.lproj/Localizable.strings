@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Vocals";
 "VOCALS_FAILED" = "The vocals of this song can't be lowered";
+"ONLINE_VOCALS" = "Lower the vocals online";
+"ONLINE_VOCALS_DESC" = "Experimental. Adds a microphone to the player and plays online songs in another way. Restart the app to apply";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

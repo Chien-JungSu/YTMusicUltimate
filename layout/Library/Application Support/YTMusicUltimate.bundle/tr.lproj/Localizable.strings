@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Vokal";
 "VOCALS_FAILED" = "Bu şarkının vokali kısılamıyor";
+"ONLINE_VOCALS" = "Çevrimiçi vokali kıs";
+"ONLINE_VOCALS_DESC" = "Deneysel. Oynatıcıya bir mikrofon ekler ve çevrimiçi şarkıları başka bir yolla çalar. Uygulamak için uygulamayı yeniden başlatın";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";
