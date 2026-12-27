@@ -12,6 +12,11 @@
     self.minimumFontSize = 9;
     self.color = [UIColor colorWithWhite:1.0 alpha:0.9];
     self.isAccessibilityElement = YES;
+    // On covers of any color
+    self.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.layer.shadowOffset = CGSizeZero;
+    self.layer.shadowRadius = 4;
+    self.layer.shadowOpacity = 0.8;
     return self;
 }
 

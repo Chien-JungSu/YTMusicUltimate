@@ -40,11 +40,6 @@ static void update(void) {
         captionView = [[YTMUCaptionView alloc] init];
         captionView.userInteractionEnabled = NO;
         captionView.alpha = 0;
-        // On covers of any color
-        captionView.layer.shadowColor = [UIColor blackColor].CGColor;
-        captionView.layer.shadowOffset = CGSizeZero;
-        captionView.layer.shadowRadius = 4;
-        captionView.layer.shadowOpacity = 0.8;
     }
     if (container.subviews.lastObject != captionView) [container addSubview:captionView];
 
