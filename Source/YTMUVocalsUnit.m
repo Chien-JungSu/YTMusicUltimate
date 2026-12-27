@@ -184,8 +184,6 @@ YTMUVocalsMixer *YTMUVocalsMixerCreate(const AudioStreamBasicDescription *format
     mixer->channels = format->mChannelsPerFrame;
     mixer->fadeFrames = (UInt32)fmax(1, format->mSampleRate * 0.05);
     mixer->warmUpFrames = (UInt32)(format->mSampleRate * 0.15);
-    mixer->delay = delay < kDelayCapacity - kMaxFrames ? delay : kDelayCapacity - kMaxFrames;
-    mixer->isFresh = true;
     for (UInt32 i = 0; i < kChannels; i++) {
         mixer->history[i] = calloc(kDelayCapacity, sizeof(float));
         mixer->input[i] = calloc(kMaxFrames, sizeof(float));
@@ -195,6 +193,7 @@ YTMUVocalsMixer *YTMUVocalsMixerCreate(const AudioStreamBasicDescription *format
             return NULL;
         }
     }
+    YTMUVocalsMixerReset(mixer, delay);
     return mixer;
 }
 
@@ -208,7 +207,8 @@ void YTMUVocalsMixerFree(YTMUVocalsMixer *mixer) {
     free(mixer);
 }
 
-void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer) {
+void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer, UInt32 delay) {
+    mixer->delay = delay < kDelayCapacity - kMaxFrames ? delay : kDelayCapacity - kMaxFrames;
     for (UInt32 i = 0; i < kChannels; i++) {
         memset(mixer->history[i], 0, kDelayCapacity * sizeof(float));
     }

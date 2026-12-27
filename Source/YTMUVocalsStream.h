@@ -20,6 +20,12 @@ void YTMUVocalsStreamReset(YTMUVocalsStream *stream);
 // Changes the buffers in place
 void YTMUVocalsStreamProcess(YTMUVocalsStream *stream, AudioBufferList *buffers, UInt32 frames);
 
+// How much later the audio comes out, whether the vocals are lowered or not
+UInt32 YTMUVocalsStreamGetDelay(const YTMUVocalsStream *stream); // In frames
+// The model tells it after it was loaded. This does that once for each version of iOS, in the background,
+// so that the delay is already known when the first song starts.
+void YTMUVocalsMeasureDelay(void);
+
 // 1 is the original, 0 has no vocals
 float YTMUVocalsGetLevel(void);
 void YTMUVocalsSetLevel(float level);

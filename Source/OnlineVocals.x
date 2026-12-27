@@ -9,8 +9,9 @@
 // The app usually gives the compressed audio to iOS. It has another way to play songs, which decodes them
 // itself and can process the result, but doesn't use it. This is turned on here with an own processor.
 static const NSUInteger kSliceFrames = 4096;
-static const double kLead = 1; // Seconds that are processed before they are heard
-static const double kMaxLead = 10;
+static const double kLead = 0.25; // Seconds that are processed before they are heard, at least
+static const double kMaxPause = 0.5;
+static const uint64_t kLoopInterval = 50 * NSEC_PER_MSEC;
 static const CGFloat kButtonSize = 44;
 
 // For the status
@@ -30,7 +31,9 @@ typedef struct {
 - (BOOL)configureWithFormat:(YTMUAudioFormat)format; // For each song. It isn't used if this returns NO.
 - (BOOL)isActiveForSampleBuffer:(id)sampleBuffer;
 - (long long)latencyFrames;
+// Returns how many frames it has put out. The app moves them to the right time if they were less before.
 - (long long)processInput:(const float *)input frameCount:(long long)frameCount output:(float *)output forSampleBuffer:(id)sampleBuffer;
+// The remaining frames, at the end of a song
 - (long long)drainToOutput:(float *)output capacity:(long long)capacity;
 - (void)reset;
 @end
@@ -39,6 +42,8 @@ typedef struct {
     YTMUVocalsStream *_stream;
     YTMUAudioFormat _format;
     float *_samples[2];
+    long long _heldFrames; // Which went in, but not out
+    long long _framesToDrop; // That come out before the song
     _Atomic bool _isLoading;
 }
 
@@ -71,7 +76,10 @@ typedef struct {
         .mChannelsPerFrame = format.channelCount,
         .mBitsPerChannel = 32
     };
-    return YTMUVocalsStreamPrepare(_stream, &description);
+    if (!YTMUVocalsStreamPrepare(_stream, &description)) return NO;
+    _framesToDrop = YTMUVocalsStreamGetDelay(_stream);
+    _heldFrames = 0;
+    return YES;
 }
 
 // Always, because a change would interrupt the song
@@ -80,7 +88,7 @@ typedef struct {
 }
 
 - (long long)latencyFrames {
-    return 0;
+    return _stream ? YTMUVocalsStreamGetDelay(_stream) : 0;
 }
 
 - (void)loadModelIfNeeded {
@@ -91,10 +99,8 @@ typedef struct {
     });
 }
 
-- (long long)processInput:(const float *)input frameCount:(long long)frameCount output:(float *)output forSampleBuffer:(id)sampleBuffer {
-    CFTimeInterval start = CACurrentMediaTime();
-    [self loadModelIfNeeded];
-
+// Without an input, there is silence
+- (long long)processInput:(const float *)input frameCount:(long long)frameCount output:(float *)output {
     NSUInteger channels = _format.channelCount;
     struct {
         AudioBufferList list;
@@ -102,30 +108,43 @@ typedef struct {
     } buffers = {.list.mNumberBuffers = (UInt32)channels};
     AudioBuffer *list = buffers.list.mBuffers;
 
+    long long written = 0;
     for (long long offset = 0; offset < frameCount;) {
         NSUInteger frames = MIN((NSUInteger)(frameCount - offset), kSliceFrames);
         for (NSUInteger channel = 0; channel < channels; channel++) {
-            const float *source = input + offset * channels + channel;
             float *samples = _samples[channel];
-            for (NSUInteger i = 0; i < frames; i++) samples[i] = source[i * channels];
+            for (NSUInteger i = 0; i < frames; i++) samples[i] = input ? input[(offset + i) * channels + channel] : 0;
             list[channel] = (AudioBuffer){.mNumberChannels = 1, .mDataByteSize = (UInt32)(frames * sizeof(float)), .mData = samples};
         }
         YTMUVocalsStreamProcess(_stream, &buffers.list, (UInt32)frames);
+
+        NSUInteger dropped = MIN((NSUInteger)_framesToDrop, frames);
         for (NSUInteger channel = 0; channel < channels; channel++) {
-            float *destination = output + offset * channels + channel;
-            const float *samples = _samples[channel];
-            for (NSUInteger i = 0; i < frames; i++) destination[i * channels] = samples[i];
+            float *destination = output + written * channels + channel;
+            const float *samples = _samples[channel] + dropped;
+            for (NSUInteger i = 0; i < frames - dropped; i++) destination[i * channels] = samples[i];
         }
+        _framesToDrop -= dropped;
+        written += frames - dropped;
         offset += frames;
     }
+    return written;
+}
 
+- (long long)processInput:(const float *)input frameCount:(long long)frameCount output:(float *)output forSampleBuffer:(id)sampleBuffer {
+    CFTimeInterval start = CACurrentMediaTime();
+    [self loadModelIfNeeded];
+    long long written = [self processInput:input frameCount:frameCount output:output];
+    _heldFrames += frameCount - written;
     lastProcessTime = CACurrentMediaTime();
     if (frameCount > 0) currentLoad = currentLoad * 0.95 + (lastProcessTime - start) * _format.sampleRate / frameCount * 0.05;
-    return frameCount;
+    return written;
 }
 
 - (long long)drainToOutput:(float *)output capacity:(long long)capacity {
-    return 0;
+    long long frames = MIN(_heldFrames, capacity);
+    _heldFrames = 0;
+    return [self processInput:NULL frameCount:frames output:output];
 }
 
 - (void)reset {
@@ -137,6 +156,44 @@ typedef struct {
 @interface HAMSBARAudioRenderer : NSObject
 - (AVSampleBufferAudioRenderer *)underlyingRenderer;
 @end
+
+@interface HAMPlayerInternal : NSObject
+@end
+
+typedef struct {
+    uint64_t interval, leeway;
+} YTMULoopTimer;
+
+static NSHashTable<HAMPlayerInternal *> *players; // Only used with a lock
+
+// The app gives new audio to iOS each time its timer fires. More often, less audio is needed in advance.
+static void updateLoopTimer(HAMPlayerInternal *player) {
+    static ptrdiff_t offset;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        Ivar ivar = class_getInstanceVariable([player class], "_configuration");
+        if (ivar) offset = ivar_getOffset(ivar);
+    });
+    dispatch_source_t timer = [player valueForKey:@"_playerTimer"];
+    if (offset == 0 || !timer) return;
+    YTMULoopTimer usual;
+    memcpy(&usual, (const char *)(__bridge const void *)player + offset, sizeof(usual));
+    if (usual.interval <= kLoopInterval) return;
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, isInBackground ? usual.interval : kLoopInterval, isInBackground ? usual.leeway : kLoopInterval / 5);
+}
+
+static void updateLoopTimers(void) {
+    NSArray<HAMPlayerInternal *> *all;
+    @synchronized (players) {
+        all = players.allObjects;
+    }
+    for (HAMPlayerInternal *player in all) {
+        dispatch_queue_t queue = [player valueForKey:@"_playerQueue"]; // Where the app ends the timer
+        if (queue) dispatch_async(queue, ^{
+            updateLoopTimer(player);
+        });
+    }
+}
 
 // Seconds that iOS already has, or NAN while it doesn't play
 static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
@@ -157,7 +214,7 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 }
 
 static NSString *statusText(void) {
-    if (CACurrentMediaTime() - lastProcessTime > kMaxLead) return [NSString stringWithFormat:@"%@ · –", LOC(@"VOCALS")];
+    if (CACurrentMediaTime() - lastProcessTime > 5) return [NSString stringWithFormat:@"%@ · –", LOC(@"VOCALS")];
     return [NSString stringWithFormat:@"%.1f kHz · %.0f %% · %.1f s", currentRate / 1000, currentLoad * 100, currentLead];
 }
 
@@ -183,16 +240,28 @@ static NSString *statusText(void) {
 - (BOOL)readyForMoreMediaData {
     static double lastTime, longestPause;
     BOOL isReady = %orig;
-    double now = CACurrentMediaTime();
-    double pause = now - lastTime;
-    lastTime = now;
-    if (pause < kMaxLead) longestPause = MAX(pause, longestPause * 0.999);
-
     double lead = leadOfRenderer(self);
-    if (isnan(lead)) return isReady;
+    if (isnan(lead) || isInBackground) {
+        lastTime = 0;
+        return isReady;
+    }
+
+    double now = CACurrentMediaTime();
+    double pause = lastTime > 0 ? now - lastTime : 0;
+    lastTime = now;
+    longestPause = MIN(MAX(pause, longestPause * 0.999), kMaxPause);
     currentLead = lead;
-    if (isInBackground) return isReady;
-    return isReady && lead < MIN(kLead + 2 * longestPause, kMaxLead);
+    return isReady && lead < kLead + 2 * longestPause;
+}
+%end
+
+%hook HAMPlayerInternal
+- (void)prepare {
+    %orig;
+    @synchronized (players) {
+        [players addObject:self];
+    }
+    updateLoopTimer(self);
 }
 %end
 %end
@@ -307,15 +376,20 @@ static void hideVocalsView(void) {
 
 %ctor {
     NSDictionary *settings = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
-    if (![settings[@"YTMUltimateIsEnabled"] boolValue] || ![settings[@"onlineVocals"] boolValue] || !YTMUVocals.isAvailable) return;
+    if (![settings[@"YTMUltimateIsEnabled"] boolValue] || !YTMUVocals.isAvailable) return;
+    YTMUVocalsMeasureDelay();
+    if (![settings[@"onlineVocals"] boolValue]) return;
+    players = [NSHashTable weakObjectsHashTable];
     %init(OnlineVocals);
     %init(OnlineVocalsPlayer);
 
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
         isInBackground = true;
+        updateLoopTimers();
     }];
     [center addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
         isInBackground = false;
+        updateLoopTimers();
     }];
 }

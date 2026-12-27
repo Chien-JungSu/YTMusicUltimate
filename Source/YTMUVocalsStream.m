@@ -4,7 +4,6 @@
 #import <stdatomic.h>
 
 static _Atomic float currentLevel = 1;
-static _Atomic UInt32 lastLatency; // So that the original already starts with it
 static _Atomic(const char *) failedStep;
 static _Atomic OSStatus failedStatus;
 
@@ -45,12 +44,53 @@ const char *YTMUVocalsModelDirectory(void) {
     return directory.fileSystemRepresentation;
 }
 
+#pragma mark - Delay
+
+// In frames, for each sample rate
+static NSString *const kDelaysKey = @"YTMUVocalsDelays";
+static NSString *const kSystemKey = @"system";
+
+static NSDictionary *savedDelays(void) {
+    NSDictionary *delays = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kDelaysKey];
+    return [delays[kSystemKey] isEqual:[NSProcessInfo processInfo].operatingSystemVersionString] ? delays : nil;
+}
+
+static NSString *keyOfRate(Float64 sampleRate) {
+    return [NSString stringWithFormat:@"%.0f", sampleRate];
+}
+
+static void saveDelay(Float64 sampleRate, UInt32 delay) {
+    @synchronized (kDelaysKey) {
+        NSDictionary *saved = savedDelays();
+        if ([saved[keyOfRate(sampleRate)] isEqual:@(delay)]) return;
+        NSMutableDictionary *delays = [NSMutableDictionary dictionaryWithDictionary:saved];
+        delays[kSystemKey] = [NSProcessInfo processInfo].operatingSystemVersionString;
+        delays[keyOfRate(sampleRate)] = @(delay);
+        [[NSUserDefaults standardUserDefaults] setObject:delays forKey:kDelaysKey];
+    }
+}
+
+void YTMUVocalsMeasureDelay(void) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        for (NSNumber *sampleRate in @[@44100, @48000]) {
+            if (savedDelays()[keyOfRate(sampleRate.doubleValue)] || !YTMUVocalsModelDirectory()) continue;
+            YTMUVocalsError error;
+            YTMUVocalsUnit *unit = YTMUVocalsUnitCreate(sampleRate.doubleValue, YTMUVocalsModelDirectory(), &error);
+            if (unit) saveDelay(sampleRate.doubleValue, YTMUVocalsUnitGetLatency(unit));
+            YTMUVocalsUnitFree(unit);
+        }
+    });
+}
+
+#pragma mark - Stream
+
 struct YTMUVocalsStream {
     os_unfair_lock lock; // Not for processing, which only happens while it is prepared
     BOOL isPrepared;
     NSUInteger generation;
     Float64 sampleRate;
     UInt32 channels;
+    _Atomic UInt32 delay;
     YTMUVocalsMixer *mixer;
     _Atomic(YTMUVocalsUnit *) unit; // Once it is needed. Stays while it is prepared.
     _Atomic bool didFail;
@@ -82,10 +122,11 @@ void YTMUVocalsStreamUnprepare(YTMUVocalsStream *stream) {
 
 bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDescription *format) {
     if (stream->isPrepared && stream->sampleRate == format->mSampleRate && stream->channels == format->mChannelsPerFrame) {
-        YTMUVocalsMixerReset(stream->mixer);
+        YTMUVocalsStreamReset(stream);
     } else {
         YTMUVocalsStreamUnprepare(stream);
-        YTMUVocalsMixer *mixer = YTMUVocalsMixerCreate(format, lastLatency);
+        stream->delay = [savedDelays()[keyOfRate(format->mSampleRate)] unsignedIntValue];
+        YTMUVocalsMixer *mixer = YTMUVocalsMixerCreate(format, stream->delay);
         if (!mixer) {
             YTMUVocalsSetFailure("audio", kAudioUnitErr_FormatNotSupported);
             return false;
@@ -98,7 +139,10 @@ bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDes
         os_unfair_lock_unlock(&stream->lock);
     }
     stream->didFail = false;
-    if (YTMUVocalsStreamNeedsModel(stream)) YTMUVocalsStreamLoadModel(stream);
+    if (YTMUVocalsStreamNeedsModel(stream)) {
+        YTMUVocalsStreamLoadModel(stream);
+        YTMUVocalsStreamReset(stream); // The delay may have changed
+    }
     return true;
 }
 
@@ -120,10 +164,12 @@ void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream) {
         stream->didFail = true;
         return YTMUVocalsSetFailure(error.step, error.status);
     }
-    lastLatency = YTMUVocalsUnitGetLatency(unit);
+    UInt32 delay = YTMUVocalsUnitGetLatency(unit);
+    saveDelay(sampleRate, delay);
 
     os_unfair_lock_lock(&stream->lock);
     if (stream->isPrepared && stream->generation == generation && !stream->unit) {
+        stream->delay = delay;
         stream->unit = unit;
         unit = NULL;
     }
@@ -132,7 +178,11 @@ void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream) {
 }
 
 void YTMUVocalsStreamReset(YTMUVocalsStream *stream) {
-    if (stream->mixer) YTMUVocalsMixerReset(stream->mixer);
+    if (stream->mixer) YTMUVocalsMixerReset(stream->mixer, stream->delay);
+}
+
+UInt32 YTMUVocalsStreamGetDelay(const YTMUVocalsStream *stream) {
+    return stream->delay;
 }
 
 void YTMUVocalsStreamProcess(YTMUVocalsStream *stream, AudioBufferList *buffers, UInt32 frames) {

@@ -18,12 +18,12 @@ UInt32 YTMUVocalsUnitGetLatency(const YTMUVocalsUnit *unit); // In frames
 // Changes between the original and the result of the model without a gap
 typedef struct YTMUVocalsMixer YTMUVocalsMixer;
 bool YTMUVocalsMixerSupports(const AudioStreamBasicDescription *format);
-// The original is delayed as much as the result will be, 0 if that isn't known yet
+// The original is delayed as much as the result will be, otherwise a part would be repeated or missing
 YTMUVocalsMixer *YTMUVocalsMixerCreate(const AudioStreamBasicDescription *format, UInt32 delay);
 void YTMUVocalsMixerFree(YTMUVocalsMixer *mixer);
 
 // After something was skipped, for example by seeking
-void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer);
+void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer, UInt32 delay);
 // A level of 1 is the original, which needs no unit and doesn't calculate anything. 0 has no vocals. The
 // buffers are changed in place. The original goes on if it fails, the unit isn't used again then.
 OSStatus YTMUVocalsMixerProcess(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level);
