@@ -70,7 +70,22 @@ jobs:
           fi
 
       - name: Install Dependencies
-        run: brew install make ldid
+        timeout-minutes: 15
+        # Homebrew has to compile ldid and OpenSSL on Intel, which takes long and may exhaust the machine
+        env:
+          LDID_URL: https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7
+        run: |
+          brew install make
+          if [ "$(uname -m)" = arm64 ]; then
+            name=ldid_macosx_arm64 hash=5dff8e6b8d9dc3ff7226276c81e09930865f15381f54cb55b98b196a94c5ca50
+          else
+            name=ldid_macosx_x86_64 hash=9d46e0feedf96e399edfca09872802ba21e729f79c01927ad25ea2b0a35bca23
+          fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/bin/ldid" "$LDID_URL/$name"
+          echo "$hash  $RUNNER_TEMP/bin/ldid" | shasum -a 256 -c -
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/bin" >> $GITHUB_PATH
 
       - name: Set PATH environment variables
         run: |
