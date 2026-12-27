@@ -15,6 +15,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - **Discord activity**: shows the song that plays, online or downloaded, with its cover and progress on your Discord profile. Off by default, and only in builds with the Discord Social SDK (see the [README](README.md#discord-activity-optional)). The SDK is not part of this repository.
 
 ### Changed
+- The cover of the offline player moves with the finger when swiping to another song, like in the mini player.
 - Messages at the bottom are as wide as the floating tab bar.
 - The small text on the page for playlist downloads is brighter, on a darker background.
 
