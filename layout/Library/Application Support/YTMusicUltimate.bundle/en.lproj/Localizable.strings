@@ -51,6 +51,8 @@
 "NEXT" = "Next";
 "PREVIOUS" = "Previous";
 "SHUFFLE" = "Shuffle";
+"VOCALS" = "Vocals";
+"VOCALS_FAILED" = "The vocals of this song can't be lowered";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

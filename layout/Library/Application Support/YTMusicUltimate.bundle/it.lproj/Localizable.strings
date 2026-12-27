@@ -51,6 +51,8 @@
 "NEXT" = "Next";
 "PREVIOUS" = "Previous";
 "SHUFFLE" = "Shuffle";
+"VOCALS" = "Voci";
+"VOCALS_FAILED" = "Non è possibile abbassare le voci di questo brano";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

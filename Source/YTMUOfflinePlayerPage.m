@@ -7,6 +7,7 @@
 #import "YTMUGlass.h"
 #import "YTMUPlayerIcons.h"
 #import "YTMUOfflineBar.h"
+#import "YTMUVocals.h"
 #import "Headers/Localization.h"
 
 static UIButton *iconButton(NSString *icon, CGFloat size, NSString *label, id target, SEL action) {
@@ -200,6 +201,8 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) UILabel *elapsedLabel;
 @property (nonatomic, strong) YTMULyricsView *lyricsView;
 @property (nonatomic, strong) UIButton *lyricsButton;
+@property (nonatomic, strong) UIButton *vocalsButton;
+@property (nonatomic, strong) YTMUVocalsView *vocalsView; // Above the panel, once it was opened
 @property (nonatomic, strong) UIButton *queueButton; // A line at the bottom to pull up
 @property (nonatomic) BOOL isPullingUp;
 @property (nonatomic, copy) NSString *shownCaption;
@@ -212,13 +215,13 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) UIButton *repeatButton;
 @property (nonatomic, strong) YTMUOfflineSong *shownSong;
 @property (nonatomic) BOOL hasCover;
+@property (nonatomic, strong) UIStackView *info; // The names and the buttons next to them
 @property (nonatomic, weak) UIView *miniPlayer; // Shrinks into it
 
 // Only with Liquid Glass
 @property (nonatomic, strong) UIImageView *backgroundView; // The cover, blurred
 @property (nonatomic, strong) UIVisualEffectView *panel; // Only visible as glass above the lyrics
 @property (nonatomic, strong) UIImageView *smallCoverView;
-@property (nonatomic, strong) UIStackView *info;
 @property (nonatomic, strong) NSLayoutConstraint *playButtonSize;
 @property (nonatomic, strong) NSNumber *panelShowsLyrics;
 @end
@@ -338,9 +341,13 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
     names.axis = UILayoutConstraintAxisVertical;
     names.spacing = 6;
-    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.lyricsButton]];
+    self.vocalsButton = iconButton(@"music.mic", 20, LOC(@"VOCALS"), self, @selector(toggleVocals));
+    self.vocalsButton.hidden = !YTMUVocals.isAvailable;
+    UIStackView *info = [[UIStackView alloc] initWithArrangedSubviews:@[names, self.vocalsButton, self.lyricsButton]];
     info.alignment = UIStackViewAlignmentCenter;
     info.spacing = 12;
+    [info setCustomSpacing:0 afterView:self.vocalsButton];
+    self.info = info;
 
     self.slider = [[UISlider alloc] init];
     self.slider.minimumTrackTintColor = [UIColor whiteColor];
@@ -367,13 +374,14 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     // In line with the texts and the slider
     self.shuffleButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
     self.repeatButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
+    self.vocalsButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
     self.lyricsButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
 
     UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[self.shuffleButton, previousButton, self.playButton, nextButton, self.repeatButton]];
     controls.distribution = UIStackViewDistributionEqualSpacing;
     controls.alignment = UIStackViewAlignmentCenter;
 
-    for (UIButton *button in @[closeButton, self.menuButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
+    for (UIButton *button in @[closeButton, self.menuButton, self.vocalsButton, self.lyricsButton, self.shuffleButton, previousButton, nextButton, self.repeatButton]) {
         [button.widthAnchor constraintEqualToConstant:44].active = YES;
         [button.heightAnchor constraintEqualToConstant:44].active = YES;
     }
@@ -387,7 +395,6 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.coverView.translatesAutoresizingMaskIntoConstraints = NO;
 
     if (isGlass) {
-        self.info = info;
         [self setUpGlassWithHeader:header coverArea:coverArea times:times controls:controls];
         [self setUpGesturesAndRefresh];
         return;
@@ -615,6 +622,8 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.lyricsButton.alpha = showsLyrics ? 1.0 : 0.4;
     self.lyricsButton.accessibilityTraits = UIAccessibilityTraitButton | (showsLyrics ? UIAccessibilityTraitSelected : 0);
 
+    [self refreshVocals];
+
     [self.shuffleButton setImage:[YTMUPlayerIcons shuffleIconActive:player.isShuffled] forState:UIControlStateNormal];
     self.shuffleButton.tintColor = player.isShuffled ? YTMUPlayerIcons.activeColor : [UIColor whiteColor];
     self.shuffleButton.accessibilityTraits = UIAccessibilityTraitButton | (player.isShuffled ? UIAccessibilityTraitSelected : 0);
@@ -665,8 +674,16 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     }
 }
 
+- (void)refreshVocals {
+    BOOL isOn = YTMUVocals.isOn;
+    self.vocalsButton.tintColor = isOn ? YTMUPlayerIcons.activeColor : [UIColor whiteColor];
+    self.vocalsButton.alpha = isOn || (self.vocalsView && !self.vocalsView.hidden) ? 1.0 : 0.4;
+    self.vocalsButton.accessibilityTraits = UIAccessibilityTraitButton | (isOn ? UIAccessibilityTraitSelected : 0);
+}
+
 - (void)refreshTime {
     [self.lyricsView refreshTime];
+    if (!self.vocalsView.hidden) [self.vocalsView refresh];
     if (self.slider.isTracking) return;
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
     NSTimeInterval duration = player.duration;
@@ -714,6 +731,33 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 - (void)toggleLyrics {
     showsLyrics = !showsLyrics;
     [self refresh];
+}
+
+- (void)toggleVocals {
+    if (!self.vocalsView) {
+        self.vocalsView = [[YTMUVocalsView alloc] init];
+        self.vocalsView.hidden = YES;
+        __weak YTMUOfflinePlayerPage *weakSelf = self;
+        self.vocalsView.didChange = ^{
+            [weakSelf refreshVocals];
+        };
+        self.vocalsView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:self.vocalsView];
+        UIView *below = self.panel ?: self.info;
+        [NSLayoutConstraint activateConstraints:@[
+            [self.vocalsView.leadingAnchor constraintEqualToAnchor:below.leadingAnchor],
+            [self.vocalsView.trailingAnchor constraintEqualToAnchor:below.trailingAnchor],
+            [self.vocalsView.bottomAnchor constraintEqualToAnchor:below.topAnchor constant:-8]
+        ]];
+        [self.view layoutIfNeeded];
+    }
+
+    BOOL isShown = self.vocalsView.hidden;
+    if (isShown) [self.vocalsView refresh];
+    [UIView transitionWithView:self.vocalsView duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+        self.vocalsView.hidden = !isShown;
+    } completion:nil];
+    [self refreshVocals];
 }
 
 - (void)showQueue {
@@ -766,7 +810,8 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     if (velocity.y < 0 && !self.lyricsView.hidden && CGRectContainsPoint(self.lyricsView.bounds, [pan locationInView:self.lyricsView])) {
         isOnLyrics = !self.panel || !CGRectContainsPoint(self.panel.bounds, [pan locationInView:self.panel]);
     }
-    return !isOnSlider && !isOnLyrics && fabs(velocity.y) > fabs(velocity.x);
+    BOOL isOnVocals = self.vocalsView && !self.vocalsView.hidden && CGRectContainsPoint(self.vocalsView.bounds, [pan locationInView:self.vocalsView]);
+    return !isOnSlider && !isOnVocals && !isOnLyrics && fabs(velocity.y) > fabs(velocity.x);
 }
 
 - (void)didPan:(UIPanGestureRecognizer *)pan {

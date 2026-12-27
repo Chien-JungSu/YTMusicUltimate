@@ -51,6 +51,8 @@
 "NEXT" = "Next";
 "PREVIOUS" = "Previous";
 "SHUFFLE" = "Shuffle";
+"VOCALS" = "ボーカル";
+"VOCALS_FAILED" = "この曲のボーカルは下げられません";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

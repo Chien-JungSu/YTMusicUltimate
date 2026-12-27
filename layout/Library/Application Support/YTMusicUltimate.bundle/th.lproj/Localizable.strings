@@ -51,6 +51,8 @@
 "NEXT" = "Next";
 "PREVIOUS" = "Previous";
 "SHUFFLE" = "Shuffle";
+"VOCALS" = "เสียงร้อง";
+"VOCALS_FAILED" = "ลดเสียงร้องของเพลงนี้ไม่ได้";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

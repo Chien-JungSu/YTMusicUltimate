@@ -51,6 +51,8 @@
 "NEXT" = "Next";
 "PREVIOUS" = "Previous";
 "SHUFFLE" = "Shuffle";
+"VOCALS" = "Vokal";
+"VOCALS_FAILED" = "Bu şarkının vokali kısılamıyor";
 "REPEAT" = "Repeat";
 "UP_NEXT" = "Up next";
 "SORT" = "Sort";

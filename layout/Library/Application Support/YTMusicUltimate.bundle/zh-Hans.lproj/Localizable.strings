@@ -51,6 +51,8 @@
 "NEXT" = "下一首";
 "PREVIOUS" = "上一首";
 "SHUFFLE" = "随机播放";
+"VOCALS" = "人声";
+"VOCALS_FAILED" = "无法降低这首歌的人声";
 "REPEAT" = "重复播放";
 "UP_NEXT" = "接下来播放";
 "SORT" = "排序";

@@ -3,6 +3,7 @@
 #import "YTMUAutoDownloader.h"
 #import "YTMUPlaylistDownloader.h"
 #import "YTMUOfflineMode.h"
+#import "YTMUVocals.h"
 
 NSString *const YTMUOfflinePlayerDidChange = @"YTMUOfflinePlayerDidChange";
 NSString *const YTMUOfflinePlayerDidProgress = @"YTMUOfflinePlayerDidProgress";
@@ -330,7 +331,9 @@ static void saveSetting(NSString *key, NSInteger value) {
 
 - (void)loadCurrentSong {
     self.pendingTime = 0;
-    [self.player replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithURL:self.currentSong.audioURL]];
+    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:self.currentSong.audioURL];
+    [YTMUVocals setItem:item];
+    [self.player replaceCurrentItemWithPlayerItem:item];
 
     UIImage *cover = [self.currentSong loadCover];
     self.artwork = nil;
@@ -536,6 +539,7 @@ static void saveSetting(NSString *key, NSInteger value) {
 - (void)didProgress {
     AVPlayerItem *item = self.player.currentItem;
     if (item.status == AVPlayerItemStatusReadyToPlay && self.currentTime > 0) self.failuresInARow = 0;
+    [YTMUVocals didProgress];
 
     // The duration is not known yet when a song starts
     NSNumber *shownDuration = [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo[MPMediaItemPropertyPlaybackDuration];

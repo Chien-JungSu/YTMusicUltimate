@@ -8,6 +8,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-27
 
 ### Added
+- **Lower the vocals** (experimental, iOS 16 and later): the microphone in the offline player opens a slider for how loud the vocals of downloaded songs are. It uses the voice isolation of iOS on the device, and is off after each launch.
 - **Discord activity**: shows the song that plays, online or downloaded, with its cover and progress on your Discord profile. Off by default, and only in builds with the Discord Social SDK (see the [README](README.md#discord-activity-optional)). The SDK is not part of this repository.
 
 ### Changed
