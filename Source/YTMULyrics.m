@@ -495,6 +495,7 @@ static NSDictionary *bestResultForCover(NSString *title, NSTimeInterval duration
 - (instancetype)initWithText:(NSString *)text {
     self = [super init];
     if (!self) return nil;
+    text = [YTMUJapanese withUsualKanji:text];
 
     NSRegularExpression *timeTag = [NSRegularExpression regularExpressionWithPattern:@"\\G\\s*\\[(\\d+):(\\d+(?:\\.\\d+)?)\\]" options:0 error:nil];
     NSMutableArray<YTMULyricsLine *> *syncedLines = [NSMutableArray array];

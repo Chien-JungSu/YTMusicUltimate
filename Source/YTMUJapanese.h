@@ -25,6 +25,7 @@ extern NSNotificationName const YTMUJapaneseDidChange;
 // Chosen on the page with the lyrics, for everything that shows them
 @property (class, nonatomic) BOOL showsFurigana;
 @property (class, nonatomic) BOOL showsRomaji;
++ (NSString *)withUsualKanji:(NSString *)text; // For ones that only look the same
 + (BOOL)isJapanese:(NSString *)text; // Of a whole song, a single line may have only kanji
 + (BOOL)isRomanized:(NSString *)text; // Japanese that is written only in romaji
 + (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)line readings:(NSDictionary<NSString *, NSString *> *)readings;

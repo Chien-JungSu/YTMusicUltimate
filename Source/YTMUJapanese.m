@@ -232,6 +232,24 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return [[romaji stringByTrimmingCharactersInSet:whitespace] caseInsensitiveCompare:text] == NSOrderedSame ? nil : romaji;
 }
 
+// Some lyrics have the symbols for parts of kanji in place of the kanji, which look the same: ⽌ and 止
++ (NSString *)withUsualKanji:(NSString *)text {
+    static NSRegularExpression *lookalikes;
+    static NSDictionary<NSString *, NSString *> *others; // Unicode doesn't have them as compatible
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        lookalikes = [NSRegularExpression regularExpressionWithPattern:@"[\\u2e80-\\u2fd5\\uf900-\\ufaff]" options:0 error:nil];
+        others = pairs(@"⺠:民 ⻁:虎 ⻄:西 ⻆:角 ⻑:長 ⻘:青 ⻝:食 ⻣:骨 ⻤:鬼 ⻨:麦 ⻩:黄 ⻫:斉 ⻭:歯 ⻯:竜 ⻲:亀");
+    });
+    NSMutableString *result = [text mutableCopy];
+    NSArray<NSTextCheckingResult *> *matches = [lookalikes matchesInString:text options:0 range:NSMakeRange(0, text.length)];
+    for (NSTextCheckingResult *match in matches.reverseObjectEnumerator) {
+        NSString *character = [text substringWithRange:match.range];
+        [result replaceCharactersInRange:match.range withString:others[character] ?: character.precomposedStringWithCompatibilityMapping];
+    }
+    return result;
+}
+
 + (BOOL)isJapanese:(NSString *)text {
     NSUInteger count = 0;
     for (NSUInteger i = 0; i < text.length && count < 5; i++) {
@@ -552,6 +570,24 @@ static NSString *romajiOfReading(NSString *reading) {
     return result;
 }
 
+// Whether only quotes are between the っ before the index and what it doubles, 「ぎゅっ」て. After an exclamation
+// there may be any other word.
+static BOOL doublesAfterQuotes(NSArray<YTMUJapaneseWord *> *words, NSUInteger index) {
+    static NSCharacterSet *others;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        others = [NSCharacterSet characterSetWithCharactersInString:@"「」『』｢｣《》〈〉【】（）()“”\"‘’' 　"].invertedSet;
+    });
+    BOOL hasQuote = NO;
+    for (; index < words.count; index++) {
+        NSString *text = words[index].text;
+        if (words[index].reading) return hasQuote && [@"てとたち" containsString:[text substringToIndex:1]];
+        if ([text rangeOfCharacterFromSet:others].location != NSNotFound) return NO;
+        if ([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length > 0) hasQuote = YES;
+    }
+    return NO;
+}
+
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words {
     static NSSet *particles, *endings, *afterDa;
     static NSDictionary *spoken, *marks;
@@ -571,19 +607,22 @@ static NSString *romajiOfReading(NSString *reading) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     YTMUJapaneseWord *previous;
     NSMutableString *reading = [NSMutableString string];
-    for (YTMUJapaneseWord *word in words) {
+    for (NSUInteger index = 0; index < words.count; index++) {
+        YTMUJapaneseWord *word = words[index];
         if (word.reading) {
             BOOL isEnding = previous.reading && ![particles containsObject:previous.text] && [endings containsObject:word.text];
             BOOL followsN = previous.hasKanji && [previous.text hasSuffix:@"ん"] && [@[@"で", @"だ", @"だら"] containsObject:word.text];
             BOOL isDakara = ([reading isEqualToString:@"だ"] && [afterDa containsObject:word.text]) || ([reading isEqualToString:@"だけ"] && [word.text isEqualToString:@"ど"]);
             BOOL isCounter = [@[@"ひと", @"ふた"] containsObject:reading] && [word.text isEqualToString:@"つ"]; // ひとつ
-            if (reading.length > 0 && !isEnding && !followsN && !isDakara && !isCounter && ![reading hasSuffix:@"っ"]) {
+            BOOL isSmallTsu = [word.text isEqualToString:@"っ"]; // Divided from its word
+            if (reading.length > 0 && !isEnding && !followsN && !isDakara && !isCounter && !isSmallTsu && ![reading hasSuffix:@"っ"]) {
                 [parts addObject:romajiOfReading(reading)];
                 [reading setString:@""];
             }
             [reading appendString:spoken[word.text] ?: word.reading];
         } else {
-            if (reading.length > 0) [parts addObject:romajiOfReading(reading)];
+            BOOL isDoubled = [reading hasSuffix:@"っ"] && doublesAfterQuotes(words, index);
+            if (reading.length > 0) [parts addObject:[romajiOfReading(reading) stringByAppendingString:isDoubled ? @"t" : @""]];
             [reading setString:@""];
             // Several marks in a row are one word, like ？」
             NSMutableString *text = [NSMutableString string];
