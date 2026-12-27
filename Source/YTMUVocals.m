@@ -104,9 +104,13 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 
 #pragma mark - Slider
 
+@interface YTMUVocalsView () <UIGestureRecognizerDelegate>
+@end
+
 @implementation YTMUVocalsView {
     UISlider *_slider;
     UILabel *_label;
+    UITapGestureRecognizer *_outsideTap; // Of the superview
 }
 
 - (UIImageView *)iconNamed:(NSString *)name {
@@ -166,9 +170,40 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     return self;
 }
 
+- (void)didMoveToSuperview {
+    [super didMoveToSuperview];
+    if (!_outsideTap) {
+        _outsideTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapSuperview)];
+        _outsideTap.delegate = self;
+    }
+    if (_outsideTap.view == self.superview) return;
+    [_outsideTap.view removeGestureRecognizer:_outsideTap];
+    [self.superview addGestureRecognizer:_outsideTap];
+}
+
+- (void)didTapSuperview {
+    if (self.didTapOutside) self.didTapOutside();
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    if (self.hidden || [touch.view isDescendantOfView:self]) return NO;
+    // Some buttons of the app are no controls, but all of them are below the slider
+    BOOL isBelow = [touch locationInView:self].y > CGRectGetMaxY(self.bounds);
+    Class nodeView = NSClassFromString(@"_ASDisplayView");
+    for (UIView *view = touch.view; view && view != self.superview; view = view.superview) {
+        if ([view isKindOfClass:[UIControl class]] || (isBelow && nodeView && [view isKindOfClass:nodeView])) return NO;
+    }
+    return YES;
+}
+
+// The tap does nothing else, like on the cover
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
+    return !self.hidden && [other isKindOfClass:[UITapGestureRecognizer class]];
+}
+
 - (void)refresh {
     if (!_slider.isTracking && _slider.value != YTMUVocals.level) _slider.value = YTMUVocals.level;
-    NSString *text = YTMUVocals.failure ?: (self.status ? self.status() : LOC(@"VOCALS"));
+    NSString *text = YTMUVocals.failure ?: LOC(@"VOCALS");
     if (![_label.text isEqualToString:text]) _label.text = text;
 }
 

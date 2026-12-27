@@ -14,8 +14,6 @@ static const double kMaxPause = 0.5;
 static const uint64_t kLoopInterval = 50 * NSEC_PER_MSEC;
 static const CGFloat kButtonSize = 44;
 
-// For the status
-static _Atomic double lastProcessTime, currentRate, currentLoad, currentLead;
 static _Atomic bool isInBackground;
 
 #pragma mark - Audio
@@ -64,7 +62,6 @@ typedef struct {
 - (BOOL)configureWithFormat:(YTMUAudioFormat)format {
     if (!_stream || !_samples[0] || !_samples[1]) return NO;
     _format = format;
-    currentRate = format.sampleRate;
     YTMUVocalsSetFailure(NULL, noErr);
     AudioStreamBasicDescription description = {
         .mSampleRate = format.sampleRate,
@@ -132,12 +129,9 @@ typedef struct {
 }
 
 - (long long)processInput:(const float *)input frameCount:(long long)frameCount output:(float *)output forSampleBuffer:(id)sampleBuffer {
-    CFTimeInterval start = CACurrentMediaTime();
     [self loadModelIfNeeded];
     long long written = [self processInput:input frameCount:frameCount output:output];
     _heldFrames += frameCount - written;
-    lastProcessTime = CACurrentMediaTime();
-    if (frameCount > 0) currentLoad = currentLoad * 0.95 + (lastProcessTime - start) * _format.sampleRate / frameCount * 0.05;
     return written;
 }
 
@@ -213,11 +207,6 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
     return lead >= 0 && lead < 60 ? lead : NAN; // Otherwise it is about to change its time
 }
 
-static NSString *statusText(void) {
-    if (CACurrentMediaTime() - lastProcessTime > 5) return [NSString stringWithFormat:@"%@ · –", LOC(@"VOCALS")];
-    return [NSString stringWithFormat:@"%.1f kHz · %.0f %% · %.1f s", currentRate / 1000, currentLoad * 100, currentLead];
-}
-
 %group OnlineVocals
 %hook YTHotConfigIosClientGlobalConfigImpl
 - (BOOL)hamplayerEnableSampleBufferAudioTrackRenderer {
@@ -250,7 +239,6 @@ static NSString *statusText(void) {
     double pause = lastTime > 0 ? now - lastTime : 0;
     lastTime = now;
     longestPause = MIN(MAX(pause, longestPause * 0.999), kMaxPause);
-    currentLead = lead;
     return isReady && lead < kLead + 2 * longestPause;
 }
 %end
@@ -350,11 +338,11 @@ static void hideVocalsView(void) {
     if (!watchView) return;
     if (!vocalsView) {
         vocalsView = [[YTMUVocalsView alloc] init];
-        vocalsView.status = ^{
-            return statusText();
-        };
         vocalsView.didChange = ^{
             refreshButton(vocalsOwner);
+        };
+        vocalsView.didTapOutside = ^{
+            hideVocalsView();
         };
     }
     vocalsOwner = self;

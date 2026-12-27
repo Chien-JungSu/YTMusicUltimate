@@ -16,6 +16,6 @@
 // A slider for the level
 @interface YTMUVocalsView : UIView
 @property (nonatomic, copy) void (^didChange)(void);
-@property (nonatomic, copy) NSString *(^status)(void); // Shown instead of the name
+@property (nonatomic, copy) void (^didTapOutside)(void); // Not on buttons
 - (void)refresh;
 @end

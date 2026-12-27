@@ -190,11 +190,89 @@ static const CGFloat kQueueCoverSize = 48;
 
 @end
 
+#pragma mark - Cover
+
+// Either a square, or behind the top of the page. Then it fades out at its bottom.
+@interface YTMUCoverView : UIImageView
+@property (nonatomic) BOOL isWide;
+@end
+
+@interface YTMUGradientView : UIView
+@property (nonatomic, readonly) CAGradientLayer *layer;
+@end
+
+@implementation YTMUGradientView
+@dynamic layer;
+
++ (Class)layerClass {
+    return [CAGradientLayer class];
+}
+@end
+
+@implementation YTMUCoverView {
+    YTMUGradientView *_shade; // For the texts at the top
+    UIView *_fade;
+    YTMUGradientView *_fadeGradient;
+    UIView *_fadeFill; // Hides the gradient, whose colors wouldn't be animated
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    _shade = [[YTMUGradientView alloc] init];
+    _shade.layer.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.55].CGColor, (id)[UIColor colorWithWhite:0 alpha:0].CGColor];
+    _shade.alpha = 0;
+    [self addSubview:_shade];
+
+    _fade = [[UIView alloc] init];
+    _fadeGradient = [[YTMUGradientView alloc] init];
+    _fadeGradient.layer.colors = @[(id)[UIColor blackColor].CGColor, (id)[UIColor colorWithWhite:0 alpha:0].CGColor];
+    _fadeGradient.layer.locations = @[@0.7, @1];
+    _fadeFill = [[UIView alloc] init];
+    _fadeFill.backgroundColor = [UIColor blackColor];
+    [_fade addSubview:_fadeGradient];
+    [_fade addSubview:_fadeFill];
+    self.maskView = _fade;
+    return self;
+}
+
+- (void)setIsWide:(BOOL)isWide {
+    _isWide = isWide;
+    _shade.alpha = isWide ? 1 : 0;
+    _fadeFill.alpha = isWide ? 0 : 1;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect bounds = self.bounds;
+    _shade.frame = CGRectMake(0, 0, CGRectGetWidth(bounds), MIN(160, CGRectGetHeight(bounds)));
+    _fade.frame = _fadeGradient.frame = _fadeFill.frame = bounds;
+}
+
+@end
+
+// The wide cover is larger than its area
+@interface YTMUCoverArea : UIView
+@end
+
+@implementation YTMUCoverArea
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    for (UIView *view in self.subviews) {
+        if (!view.hidden && [view pointInside:[self convertPoint:point toView:view] withEvent:event]) return YES;
+    }
+    return NO;
+}
+
+@end
+
 #pragma mark - Page
 
 @interface YTMUOfflinePlayerPage () <UIGestureRecognizerDelegate>
 @property (nonatomic, strong) CAGradientLayer *gradient;
-@property (nonatomic, strong) UIImageView *coverView;
+@property (nonatomic, strong) YTMUCoverView *coverView;
+@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *squareCover;
+@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *wideCover;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *artistLabel;
 @property (nonatomic, strong) UISlider *slider;
@@ -229,6 +307,7 @@ static const CGFloat kQueueCoverSize = 48;
 static const CGFloat kPullDistance = 24;
 
 static BOOL showsLyrics; // Stays for the next time the page is opened
+static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
 
 @implementation YTMUOfflinePlayerPage
 
@@ -311,7 +390,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, headerLabel, self.menuButton]];
 
-    self.coverView = [[UIImageView alloc] init];
+    self.coverView = [[YTMUCoverView alloc] init];
     self.coverView.contentMode = UIViewContentModeScaleAspectFill;
     self.coverView.tintColor = dimmed;
     self.coverView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.1];
@@ -319,7 +398,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.coverView.clipsToBounds = YES;
     self.coverView.userInteractionEnabled = YES;
 
-    UIView *coverArea = [[UIView alloc] init];
+    UIView *coverArea = [[YTMUCoverArea alloc] init];
     [coverArea addSubview:self.coverView];
     self.lyricsView = [[YTMULyricsView alloc] init];
     self.lyricsView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -396,6 +475,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     if (isGlass) {
         [self setUpGlassWithHeader:header coverArea:coverArea times:times controls:controls];
+        [self setUpCoverInArea:coverArea];
         [self setUpGesturesAndRefresh];
         return;
     }
@@ -410,14 +490,14 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     [stack setCustomSpacing:0 afterView:self.slider];
     [stack setCustomSpacing:20 afterView:times];
     [self.view addSubview:stack];
+    [stack sendSubviewToBack:coverArea]; // The wide cover is behind the header
 
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [coverArea setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
 
     UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *stackWidth = [stack.widthAnchor constraintEqualToAnchor:safeArea.widthAnchor constant:-48];
-    NSLayoutConstraint *coverWidth = [self.coverView.widthAnchor constraintEqualToAnchor:coverArea.widthAnchor];
-    stackWidth.priority = coverWidth.priority = UILayoutPriorityDefaultHigh;
+    stackWidth.priority = UILayoutPriorityDefaultHigh;
 
     [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
@@ -427,13 +507,6 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [stack.widthAnchor constraintLessThanOrEqualToAnchor:safeArea.widthAnchor constant:-48],
         stackWidth,
 
-        coverWidth,
-        [self.coverView.widthAnchor constraintLessThanOrEqualToAnchor:coverArea.widthAnchor],
-        [self.coverView.heightAnchor constraintEqualToAnchor:self.coverView.widthAnchor],
-        [self.coverView.heightAnchor constraintLessThanOrEqualToAnchor:coverArea.heightAnchor],
-        [self.coverView.centerXAnchor constraintEqualToAnchor:coverArea.centerXAnchor],
-        [self.coverView.centerYAnchor constraintEqualToAnchor:coverArea.centerYAnchor],
-
         [self.lyricsView.topAnchor constraintEqualToAnchor:coverArea.topAnchor],
         [self.lyricsView.bottomAnchor constraintEqualToAnchor:coverArea.bottomAnchor],
         [self.lyricsView.leadingAnchor constraintEqualToAnchor:coverArea.leadingAnchor],
@@ -442,7 +515,55 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [self.playButton.widthAnchor constraintEqualToConstant:72],
         [self.playButton.heightAnchor constraintEqualToConstant:72]
     ]];
+    [self setUpCoverInArea:coverArea];
     [self setUpGesturesAndRefresh];
+}
+
+- (void)setUpCoverInArea:(UIView *)coverArea {
+    UIView *cover = self.coverView;
+    NSLayoutConstraint *width = [cover.widthAnchor constraintEqualToAnchor:coverArea.widthAnchor];
+    width.priority = UILayoutPriorityDefaultHigh;
+    self.squareCover = @[
+        width,
+        [cover.widthAnchor constraintLessThanOrEqualToAnchor:coverArea.widthAnchor],
+        [cover.heightAnchor constraintEqualToAnchor:cover.widthAnchor],
+        [cover.heightAnchor constraintLessThanOrEqualToAnchor:coverArea.heightAnchor],
+        [cover.centerXAnchor constraintEqualToAnchor:coverArea.centerXAnchor],
+        [cover.centerYAnchor constraintEqualToAnchor:coverArea.centerYAnchor]
+    ];
+    self.wideCover = @[
+        [cover.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [cover.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [cover.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [cover.bottomAnchor constraintEqualToAnchor:self.info.topAnchor]
+    ];
+    [NSLayoutConstraint activateConstraints:self.squareCover];
+}
+
+- (void)updateCoverAnimated:(BOOL)isAnimated {
+    BOOL isWide = self.hasCover && [[NSUserDefaults standardUserDefaults] boolForKey:kWideCoverKey];
+    if (self.coverView.isWide == isWide) return;
+
+    void (^changes)(void) = ^{
+        [NSLayoutConstraint deactivateConstraints:isWide ? self.squareCover : self.wideCover];
+        [NSLayoutConstraint activateConstraints:isWide ? self.wideCover : self.squareCover];
+        self.coverView.isWide = isWide;
+        self.coverView.layer.cornerRadius = isWide ? 0 : YTMUGlass.isEnabled ? 24 : 8;
+        [self.view layoutIfNeeded];
+    };
+    if (isAnimated) {
+        [self.view layoutIfNeeded];
+        [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:changes completion:nil];
+    } else {
+        changes();
+    }
+}
+
+- (void)toggleCover {
+    if (!self.hasCover) return;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:![defaults boolForKey:kWideCoverKey] forKey:kWideCoverKey];
+    [self updateCoverAnimated:YES];
 }
 
 - (void)setUpGesturesAndRefresh {
@@ -458,6 +579,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
     [self.coverView addGestureRecognizer:swipeLeft];
     [self.coverView addGestureRecognizer:swipeRight];
+    [self.coverView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleCover)]];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshTime) name:YTMUOfflinePlayerDidProgress object:nil];
@@ -511,8 +633,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
 
     UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *panelWidth = [self.panel.widthAnchor constraintEqualToAnchor:safeArea.widthAnchor constant:-24];
-    NSLayoutConstraint *coverWidth = [self.coverView.widthAnchor constraintEqualToAnchor:coverArea.widthAnchor];
-    panelWidth.priority = coverWidth.priority = UILayoutPriorityDefaultHigh;
+    panelWidth.priority = UILayoutPriorityDefaultHigh;
     self.playButtonSize = [self.playButton.heightAnchor constraintEqualToConstant:72];
     UIView *content = self.panel.contentView;
 
@@ -525,13 +646,6 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         [coverArea.bottomAnchor constraintEqualToAnchor:self.panel.topAnchor constant:-8],
         [coverArea.leadingAnchor constraintEqualToAnchor:self.panel.leadingAnchor constant:14],
         [coverArea.trailingAnchor constraintEqualToAnchor:self.panel.trailingAnchor constant:-14],
-
-        coverWidth,
-        [self.coverView.widthAnchor constraintLessThanOrEqualToAnchor:coverArea.widthAnchor],
-        [self.coverView.heightAnchor constraintEqualToAnchor:self.coverView.widthAnchor],
-        [self.coverView.heightAnchor constraintLessThanOrEqualToAnchor:coverArea.heightAnchor],
-        [self.coverView.centerXAnchor constraintEqualToAnchor:coverArea.centerXAnchor],
-        [self.coverView.centerYAnchor constraintEqualToAnchor:coverArea.centerYAnchor],
 
         [self.lyricsView.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:4],
         [self.lyricsView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
@@ -614,6 +728,7 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
     self.playButton.accessibilityLabel = player.isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
 
     [self updatePanel];
+    [self updateCoverAnimated:NO];
 
     // Only looks for lyrics once they are shown
     self.coverView.hidden = showsLyrics;
@@ -740,6 +855,9 @@ static BOOL showsLyrics; // Stays for the next time the page is opened
         __weak YTMUOfflinePlayerPage *weakSelf = self;
         self.vocalsView.didChange = ^{
             [weakSelf refreshVocals];
+        };
+        self.vocalsView.didTapOutside = ^{
+            [weakSelf toggleVocals];
         };
         self.vocalsView.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:self.vocalsView];
