@@ -521,6 +521,10 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     return source;
 }
 
+- (NSURL *)coverURL {
+    return self.song.coverURL;
+}
+
 - (NSTimeInterval)duration {
     return self.song ? durationOfFile(self.song.audioURL) : self.videoDuration;
 }

@@ -1,6 +1,7 @@
 #import "YTMULyricsView.h"
 #import "YTMULyrics.h"
 #import "YTMULyricsLineView.h"
+#import "YTMULyricsCard.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUNowLyrics.h"
@@ -13,6 +14,7 @@ static const CGFloat kOptionsHeight = 32;
 static const CGFloat kLineMargin = 11;
 static const CGFloat kFadeHeight = 28;
 static const CGFloat kGlassOptionSize = 44;
+static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 @interface YTMUJapaneseLyricsCell : UITableViewCell
 @property (nonatomic, strong) YTMULyricsLineView *lineView;
@@ -37,6 +39,29 @@ static const CGFloat kGlassOptionSize = 44;
 
 @end
 
+// Of lines that are chosen for sharing
+@interface YTMUSelectedLineBackground : UIView
+@end
+
+@implementation YTMUSelectedLineBackground
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    UIView *box = [[UIView alloc] init];
+    box.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.22];
+    box.layer.cornerRadius = 10;
+    [self addSubview:box];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.subviews.firstObject.frame = CGRectInset(self.bounds, 4, 2);
+}
+
+@end
+
 @interface YTMULyricsView () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UILabel *statusLabel;
@@ -50,7 +75,7 @@ static const CGFloat kGlassOptionSize = 44;
 @property (nonatomic, strong) NSLayoutConstraint *tableTop;
 @property (nonatomic, strong) NSLayoutConstraint *statusCenter;
 @property (nonatomic, strong) UIStackView *glassOptions; // The buttons with their own glass each, instead of the options
-@property (nonatomic, copy) NSArray<UIView *> *japaneseGlassOptions; // The search is there for all lyrics
+@property (nonatomic, copy) NSArray<UIView *> *japaneseGlassOptions; // The others are there for all lyrics
 @property (nonatomic, strong) UIView *toast;
 @property (nonatomic, strong) NSLayoutConstraint *glassOptionsBottom;
 @property (nonatomic, strong) UIView *fadingView; // Contains the table
@@ -59,6 +84,10 @@ static const CGFloat kGlassOptionSize = 44;
 @property (nonatomic, strong) YTMULyricsLineView *measuringView;
 @property (nonatomic) CGFloat measuredWidth;
 @property (nonatomic, strong) NSDate *scrollDate; // When the user last scrolled
+@property (nonatomic, strong) NSMutableIndexSet *selectedLines; // For sharing, nil while none are chosen
+@property (nonatomic, strong) UIStackView *selectionBar;
+@property (nonatomic, strong) UIButton *shareButton;
+@property (nonatomic, strong) NSLayoutConstraint *selectionBarBottom;
 @end
 
 @implementation YTMULyricsView
@@ -158,15 +187,12 @@ static const CGFloat kGlassOptionSize = 44;
     self.glassOptions.spacing = 12;
     self.glassOptions.translatesAutoresizingMaskIntoConstraints = NO;
     // Next to them instead of below the last line, where it ends up behind them
-    UIButton *searchButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [searchButton setImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
-    searchButton.tintColor = [UIColor whiteColor];
-    searchButton.accessibilityLabel = LOC(@"CHOOSE_LYRICS");
-    [searchButton addTarget:self action:@selector(chooseLyrics) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *shareButton = [self glassOptionWithIcon:@"square.and.arrow.up" label:LOC(@"SHARE_LYRICS") action:@selector(chooseLinesToShare)];
+    UIButton *searchButton = [self glassOptionWithIcon:@"magnifyingglass" label:LOC(@"CHOOSE_LYRICS") action:@selector(chooseLyrics)];
     self.changeButton = nil;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, kGlassOptionSize + 20)]; // The last line can be scrolled above them
 
-    for (UIButton *button in @[searchButton, self.furiganaButton, self.romajiButton]) {
+    for (UIButton *button in @[shareButton, searchButton, self.furiganaButton, self.romajiButton]) {
         button.layer.cornerRadius = kGlassOptionSize / 2;
         button.contentEdgeInsets = UIEdgeInsetsZero;
         button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
@@ -174,7 +200,7 @@ static const CGFloat kGlassOptionSize = 44;
         [button.heightAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
         [self.glassOptions addArrangedSubview:[YTMUGlass viewAround:button insets:UIEdgeInsetsZero]];
     }
-    self.japaneseGlassOptions = [self.glassOptions.arrangedSubviews subarrayWithRange:NSMakeRange(1, 2)];
+    self.japaneseGlassOptions = [self.glassOptions.arrangedSubviews subarrayWithRange:NSMakeRange(2, 2)];
     [self updateGlassOptions];
     [self addSubview:self.glassOptions];
     self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
@@ -186,8 +212,17 @@ static const CGFloat kGlassOptionSize = 44;
     [self updateOption:self.romajiButton isOn:YTMUJapanese.showsRomaji];
 }
 
+- (UIButton *)glassOptionWithIcon:(NSString *)icon label:(NSString *)label action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setImage:[UIImage systemImageNamed:icon withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    button.tintColor = [UIColor whiteColor];
+    button.accessibilityLabel = label;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
 - (void)updateGlassOptions {
-    self.glassOptions.hidden = !self.lyrics || self.tableView.hidden;
+    self.glassOptions.hidden = !self.lyrics || self.tableView.hidden || self.selectedLines;
     for (UIView *view in self.japaneseGlassOptions) view.hidden = !self.lyrics.isJapanese;
 }
 
@@ -197,6 +232,7 @@ static const CGFloat kGlassOptionSize = 44;
     self.tableView.contentInset = UIEdgeInsetsMake(kFadeHeight, 0, bottomInset, 0);
     self.statusCenter.constant = -bottomInset / 2;
     self.glassOptionsBottom.constant = -bottomInset - 10;
+    self.selectionBarBottom.constant = -bottomInset - 10;
 }
 
 - (UIButton *)buttonWithFrame:(CGRect)frame {
@@ -301,22 +337,26 @@ static const CGFloat kGlassOptionSize = 44;
     if ([self showsFurigana] || [self showsRomaji]) [self.tableView reloadData];
 }
 
+// Corrects the readings of a Japanese line, or chooses it for sharing
 - (void)didHoldLine:(UILongPressGestureRecognizer *)recognizer {
-    if (recognizer.state != UIGestureRecognizerStateBegan || !self.lyrics.isJapanese) return;
+    if (recognizer.state != UIGestureRecognizerStateBegan || self.selectedLines) return;
     NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:[recognizer locationInView:self.tableView]];
     if (!indexPath) return;
 
     NSMutableArray<YTMUJapaneseWord *> *words = [NSMutableArray array];
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
-    for (YTMUJapaneseWord *word in [self wordsOfLine:indexPath.row]) {
+    for (YTMUJapaneseWord *word in self.lyrics.isJapanese ? [self wordsOfLine:indexPath.row] : @[]) {
         if (!word.hasKanji) continue;
         [words addObject:word];
         [titles addObject:[NSString stringWithFormat:@"%@（%@）", word.text, word.reading ?: @"?"]];
     }
-    if (words.count == 0) return;
+    if (words.count == 0) return [self startSelectionAtLine:indexPath.row];
 
+    YTMULyrics *lyrics = self.lyrics;
+    [titles addObject:LOC(@"SHARE_LYRICS")];
     [YTMUFolderPicker chooseFrom:titles title:LOC(@"EDIT_READING") completion:^(NSUInteger index) {
-        [self editReadingOfWord:words[index]];
+        if (index < words.count) [self editReadingOfWord:words[index]];
+        else if (self.lyrics == lyrics) [self startSelectionAtLine:indexPath.row];
     }];
 }
 
@@ -345,6 +385,131 @@ static const CGFloat kGlassOptionSize = 44;
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMUJapaneseDidChange object:nil];
 }
 
+#pragma mark - Sharing
+
+- (void)chooseLinesToShare {
+    [self startSelectionAtLine:self.lyrics.isSynced ? self.currentLine : -1];
+    if (self.selectedLines.count == 0) [self showToast:LOC(@"SHARE_LYRICS_HINT")];
+}
+
+- (BOOL)canSelectLine:(NSInteger)line {
+    if (line < 0 || line >= (NSInteger)self.lyrics.lines.count) return NO;
+    return [self.lyrics.lines[line].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length > 0;
+}
+
+- (void)startSelectionAtLine:(NSInteger)line {
+    if (!self.lyrics || self.tableView.hidden) return;
+    self.selectedLines = [NSMutableIndexSet indexSet];
+    if ([self canSelectLine:line]) [self.selectedLines addIndex:line];
+    [self setUpSelectionBar];
+    [self updateSelection];
+}
+
+- (void)endSelection {
+    if (!self.selectedLines) return;
+    self.selectedLines = nil;
+    self.scrollDate = nil;
+    self.currentLine = -1; // Scrolls back to it
+    [self updateSelection];
+    [self refreshTime];
+}
+
+- (void)setHidden:(BOOL)hidden {
+    [super setHidden:hidden];
+    if (hidden) [self endSelection];
+}
+
+- (void)toggleLine:(NSInteger)line {
+    if (![self canSelectLine:line]) return;
+    if ([self.selectedLines containsIndex:line]) {
+        [self.selectedLines removeIndex:line];
+    } else if (self.selectedLines.count >= kMaxSelected) {
+        [self showToast:[NSString stringWithFormat:LOC(@"SHARE_LYRICS_LIMIT"), (long)kMaxSelected]];
+        return;
+    } else {
+        [self.selectedLines addIndex:line];
+    }
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    [self updateSelection];
+}
+
+- (void)updateSelection {
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        [self setColorOfCell:[self.tableView cellForRowAtIndexPath:indexPath] line:indexPath.row];
+    }
+    [self updateGlassOptions];
+    self.selectionBar.hidden = !self.selectedLines;
+
+    NSUInteger count = self.selectedLines.count;
+    NSString *title = count > 0 ? [NSString stringWithFormat:@"%@ (%ld)", LOC(@"SHARE_LYRICS"), (long)count] : LOC(@"SHARE_LYRICS");
+    if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:@"square.and.arrow.up" ofButton:self.shareButton];
+    else [self.shareButton setTitle:title forState:UIControlStateNormal];
+    self.shareButton.enabled = count > 0;
+}
+
+- (void)setUpSelectionBar {
+    if (self.selectionBar) return;
+    UIButton *closeButton = [YTMUGlass buttonWithTitle:nil icon:@"xmark" size:16 isProminent:NO] ?: [self selectionButtonWithIcon:@"xmark" isProminent:NO];
+    closeButton.accessibilityLabel = LOC(@"CANCEL");
+    [closeButton addTarget:self action:@selector(endSelection) forControlEvents:UIControlEventTouchUpInside];
+    self.shareButton = [YTMUGlass buttonWithTitle:LOC(@"SHARE_LYRICS") icon:@"square.and.arrow.up" size:16 isProminent:YES] ?: [self selectionButtonWithIcon:nil isProminent:YES];
+    [self.shareButton addTarget:self action:@selector(shareSelectedLines) forControlEvents:UIControlEventTouchUpInside];
+
+    self.selectionBar = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, self.shareButton]];
+    self.selectionBar.spacing = 12;
+    self.selectionBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:self.selectionBar];
+    self.selectionBarBottom = [self.selectionBar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-self.bottomInset - 10];
+    [NSLayoutConstraint activateConstraints:@[
+        [closeButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [self.selectionBar.heightAnchor constraintEqualToConstant:kGlassOptionSize],
+        [self.selectionBar.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        self.selectionBarBottom
+    ]];
+}
+
+// Without Liquid Glass
+- (UIButton *)selectionButtonWithIcon:(NSString *)icon isProminent:(BOOL)isProminent {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.backgroundColor = isProminent ? [UIColor whiteColor] : [UIColor colorWithWhite:0.2 alpha:0.95];
+    button.tintColor = isProminent ? [UIColor blackColor] : [UIColor whiteColor];
+    button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    button.layer.cornerRadius = kGlassOptionSize / 2;
+    if (icon) [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
+    else button.contentEdgeInsets = UIEdgeInsetsMake(0, 20, 0, 20);
+    return button;
+}
+
+// With the readings that are shown
+- (void)shareSelectedLines {
+    YTMULyricsSource *source = self.isForApp ? YTMUNowLyrics.sourceOfApp : self.song ? [YTMULyricsSource sourceForSong:self.song] : nil;
+    if (!source || self.selectedLines.count == 0) return;
+
+    NSMutableArray<YTMULyricsLineView *> *lines = [NSMutableArray array];
+    [self.selectedLines enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
+        YTMULyricsLineView *line = [[YTMULyricsLineView alloc] init];
+        if ([self showsReadingsOfLine:index]) [self setUpLineView:line line:index];
+        else [line setText:self.lyrics.lines[index].text];
+        [lines addObject:line];
+    }];
+
+    UIViewController *controller = self.window.rootViewController;
+    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
+    YTMULyricsCard *card = [[YTMULyricsCard alloc] initWithLines:lines title:source.title artist:source.artist];
+    __weak YTMULyricsView *weakSelf = self;
+    card.didShare = ^{
+        [weakSelf endSelection];
+    };
+    if (source.coverURL) {
+        [card loadCoverFromURL:source.coverURL];
+    } else if (self.isForApp) {
+        [[YTMUAutoDownloader sharedInstance] getOpenSong:^(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration) {
+            if (coverURL) [card loadCoverFromURL:[NSURL URLWithString:coverURL]];
+        }];
+    }
+    [controller presentViewController:card animated:YES completion:nil];
+}
+
 #pragma mark - Lyrics
 
 - (void)setSong:(YTMUOfflineSong *)song {
@@ -366,6 +531,7 @@ static const CGFloat kGlassOptionSize = 44;
 }
 
 - (void)showStatus:(NSString *)status {
+    [self endSelection];
     self.statusLabel.text = status;
     self.statusLabel.superview.hidden = NO;
     self.tableView.hidden = YES;
@@ -374,6 +540,7 @@ static const CGFloat kGlassOptionSize = 44;
 }
 
 - (void)showLyrics:(YTMULyrics *)lyrics {
+    [self endSelection]; // Of the former lyrics
     self.lyrics = lyrics;
     self.currentLine = -1;
     self.scrollDate = nil;
@@ -397,6 +564,7 @@ static const CGFloat kGlassOptionSize = 44;
     NSInteger line = [self.lyrics lineIndexAtTime:time + 0.25];
     if (line == self.currentLine) return;
     self.currentLine = line;
+    if (self.selectedLines) return;
 
     for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
         UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
@@ -412,6 +580,9 @@ static const CGFloat kGlassOptionSize = 44;
 }
 
 - (void)setColorOfCell:(UITableViewCell *)cell line:(NSInteger)line {
+    BOOL isSelected = [self.selectedLines containsIndex:line];
+    if (isSelected != (cell.backgroundView != nil)) cell.backgroundView = isSelected ? [[YTMUSelectedLineBackground alloc] init] : nil;
+    cell.accessibilityTraits = isSelected ? UIAccessibilityTraitSelected : UIAccessibilityTraitNone;
     if ([cell isKindOfClass:[YTMUJapaneseLyricsCell class]]) {
         ((YTMUJapaneseLyricsCell *)cell).lineView.color = [self colorOfLine:line];
     } else {
@@ -420,6 +591,7 @@ static const CGFloat kGlassOptionSize = 44;
 }
 
 - (UIColor *)colorOfLine:(NSInteger)line {
+    if (self.selectedLines) return [UIColor colorWithWhite:1.0 alpha:[self.selectedLines containsIndex:line] ? 1.0 : 0.45];
     if (!self.lyrics.isSynced || line == self.currentLine) return [UIColor whiteColor];
     return [UIColor colorWithWhite:1.0 alpha:line < self.currentLine ? 0.6 : 0.35];
 }
@@ -551,6 +723,7 @@ static const CGFloat kGlassOptionSize = 44;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.selectedLines) return [self toggleLine:indexPath.row];
     if (!self.lyrics.isSynced) return;
     self.scrollDate = nil;
     NSTimeInterval time = self.lyrics.lines[indexPath.row].time;

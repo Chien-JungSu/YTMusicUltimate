@@ -92,6 +92,9 @@
 "READING_ALL_SONGS" = "In all songs";
 "READING_INVALID" = "Write the reading in kana or romaji";
 "READING_HINT" = "Hold a line to correct a reading";
+"SHARE_LYRICS" = "歌詞を共有";
+"SHARE_LYRICS_HINT" = "共有する行をタップしてください";
+"SHARE_LYRICS_LIMIT" = "選択できるのは%ld行までです";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";

@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 + (instancetype)sourceForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration;
 @property (nonatomic, copy, readonly) NSString *artist;
 @property (nonatomic, copy, readonly) NSString *title;
+@property (nonatomic, readonly) NSURL *coverURL; // Of a saved song
 @end
 
 // Lyrics are saved beside the song as "Artist - Title.lrc". They come from YouTube Music, or from

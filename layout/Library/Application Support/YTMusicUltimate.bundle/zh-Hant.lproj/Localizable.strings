@@ -92,6 +92,9 @@
 "READING_ALL_SONGS" = "套用到所有歌曲";
 "READING_INVALID" = "請用假名或羅馬拼音輸入讀音";
 "READING_HINT" = "讀音不對時，長按該行即可修改";
+"SHARE_LYRICS" = "分享歌詞";
+"SHARE_LYRICS_HINT" = "點選要分享的歌詞";
+"SHARE_LYRICS_LIMIT" = "最多選 %ld 行";
 "SEARCH_SONGS" = "搜尋歌曲或歌手";
 "NO_RESULTS" = "沒有符合的歌曲";
 "CHANGE_COVER" = "更換封面";

@@ -122,10 +122,10 @@ static const NSTimeInterval kInterval = 0.25;
     static const void *kPageKey = &kPageKey;
     YTMUOnlineLyricsPage *page = objc_getAssociatedObject(self, kPageKey);
 
-    // PAmusic_watch_lyrics_panel
+    // PAmusic_watch_lyrics_panel or music_offline_lyrics_panel, but not the lyrics_sharing_panel_…
     YTEngagementPanelIdentifier *identifier = self.panelIdentifier;
     NSString *name = identifier.tag ?: identifier.identifierString;
-    if (![name.lowercaseString containsString:@"lyrics"]) {
+    if (![name hasSuffix:@"_lyrics_panel"]) {
         if (!page) return;
         [page remove];
         objc_setAssociatedObject(self, kPageKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
