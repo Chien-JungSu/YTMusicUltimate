@@ -129,7 +129,7 @@
             @{@"title": LOC(@"THEME_SETTINGS"), @"image": @"paintbrush"},
             @{@"title": LOC(@"NAVBAR_SETTINGS"), @"image": @"sidebar.trailing"},
             @{@"title": LOC(@"TABBAR_SETTINGS"), @"image": @"dock.rectangle"},
-            @{@"title": @"Discord", @"image": @"headphones"} // Only in builds with its SDK
+            @{@"title": @"Discord", @"image": @"discord@3x", @"isOwnImage": @YES} // Only in builds with its SDK
         ];
 
         NSDictionary *settingData = settingsData[indexPath.row];
@@ -137,7 +137,12 @@
         cell.textLabel.text = settingData[@"title"];
         cell.detailTextLabel.numberOfLines = 0;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        cell.imageView.image = [UIImage systemImageNamed:settingData[@"image"]];
+        if (settingData[@"isOwnImage"]) {
+            UIImage *image = [UIImage imageWithContentsOfFile:[NSBundle.ytmu_defaultBundle pathForResource:settingData[@"image"] ofType:@"png" inDirectory:@"icons"]];
+            cell.imageView.image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]; // In the color of the others
+        } else {
+            cell.imageView.image = [UIImage systemImageNamed:settingData[@"image"]];
+        }
 
         return cell;
     }
