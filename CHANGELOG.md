@@ -1,0 +1,55 @@
+# Changelog
+
+This is a modified version of [YTMusicUltimate](https://github.com/dayanch96/YTMusicUltimate) by Ginsu and Dayanch96.
+It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUltimate/commit/e5530b1), 2026-08-19) and is not affiliated with or supported by its authors.
+
+This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
+
+## 2026-12-27
+
+### Fixed
+- Kanji that are written with look-alike radical symbols in some lyrics (⽌ instead of 止) now have readings.
+- Romaji keeps the double consonant of a small っ that is followed by a quotation mark: 「ぎゅっ」て is "gyut" te.
+- No more error message although the lyrics are shown in Picture in Picture.
+
+## 2026-12-26
+
+### Added
+- **Liquid Glass** (iOS 26 and later): messages, dialogs, hints, menus, sheets, search fields, switches and the progress box of the app, both mini players and a floating tab bar.
+- **Offline mode**: can be turned on in the downloads and uses no data. Without a connection, the other tabs are disabled.
+- **Search field** at the top of the online playlists.
+- **Current line of the lyrics** in the offline player and in Picture in Picture. Both are off by default.
+- Swipes in the offline player to change the song, close the player and open the queue.
+- Covers in the queue and the total duration of folders.
+- The offline player remembers the last song and position. When the connection is lost, the current song continues from its downloaded file if there is one.
+- A tap on the open downloads tab scrolls to the top.
+
+### Changed
+- The offline player is arranged like the app's own player, and both mini players have the same size.
+- Swipe a downloaded song to the right to share or rename it, and to the left to delete or move it.
+- The other actions for downloads are in a "⋯" menu, and the search for other lyrics is next to the あ and Aa buttons.
+- Furigana and romaji are used wherever lyrics are shown.
+
+### Fixed
+- The option to hide the Library/Downloads button removes it completely.
+- Crashes after turning on offline mode and while opening Picture in Picture.
+- Readings with long vowels, such as 大きな (おおきな), and words that belong together in romaji, such as dakara and dakedo.
+
+## 2026-12-25
+
+### Added
+- **Playlist downloads** with the playlist's own download button or by link. They continue in the background and show their progress on a full page, and in a Live Activity.
+- **Automatic downloads** of songs while they are played, and a switch for downloads over mobile data.
+- **Offline player** with a queue, shuffle, repeat and a mini player.
+- **Folders** for downloaded songs with their own covers, a search, and the size of songs and folders.
+- **Offline lyrics**: from YouTube Music if it has them, otherwise from [LRCLIB](https://lrclib.net). Also finds songs with romanized or translated titles and covers.
+- **Furigana and romaji** for Japanese lyrics. Hold a line to correct a reading.
+- The build can use an Intel machine.
+
+### Fixed
+- Crashes after a download and in SponsorBlock on YouTube Music 9.51.
+
+## 2026-12-24
+
+### Fixed
+- Crash when downloading on YouTube Music 9.23 and later, by [aminsaedi](https://github.com/aminsaedi) ([#466](https://github.com/dayanch96/YTMusicUltimate/pull/466) of the original).
