@@ -8,10 +8,10 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-27
 
 ### Added
-- **Lower the vocals** (iOS 16.2 and later): the microphone in the offline player opens a slider for how loud the vocals of downloaded songs are. It uses the model that Apple Music has for this in iOS, on the device, and is off after each launch.
-- **Lower the vocals of online songs** (experimental, off by default): the same slider in the app's player, for songs that aren't downloaded. Can be turned on in the player options.
-- A tap on the cover of the offline player makes it as large as in the app's player, up to the top of the screen.
-- After a launch, online songs continue where they were stopped. The app only did this for podcasts.
+- **Lower the vocals** (iOS 16.2 and later): the microphone in the offline player opens a slider for how loud the vocals of downloaded songs are. It uses the model that Apple Music has for this in iOS, on the device, and is off after each launch. A tap next to the slider closes it.
+- **Lower the vocals of online songs** (experimental, off by default): the same slider in the app's player, where changes are heard after about half a second. It can be turned on in the player options and needs a restart, because all online songs are then played in another way.
+- **Continue online songs**: after a launch, the last song goes on where it was stopped. The app only did this for podcasts.
+- **Large cover** in the offline player: a tap on the cover extends it to the top of the screen, like in the app's player. Another tap makes it a square again.
 - **Discord activity**: shows the song that plays, online or downloaded, with its cover and progress on your Discord profile. Off by default, and only in builds with the Discord Social SDK (see the [README](README.md#discord-activity-optional)). The SDK is not part of this repository.
 
 ### Changed
