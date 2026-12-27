@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "Nhận thông tin về các cập nhật mới";
 "DISCORD" = "Tham gia Discord";
 "DISCORD_DESC" = "Báo lỗi và gửi yêu cầu tính năng";
+"DISCORD_ACTIVITY" = "Hoạt động Discord";
+"DISCORD_ACTIVITY_DESC" = "Hiển thị bài hát bạn đang nghe trên hồ sơ Discord";
+"DISCORD_LOG_IN" = "Đăng nhập Discord";
+"DISCORD_LOG_OUT" = "Đăng xuất Discord";
+"DISCORD_LOGGING_IN" = "Đang chờ Discord…";
+"DISCORD_LOGGED_OUT" = "Chưa đăng nhập";
+"DISCORD_LOGGED_IN" = "Đã đăng nhập";
+"DISCORD_LOGIN_ENDED" = "Discord đã kết thúc phiên đăng nhập. Hãy đăng nhập lại.";
+"DISCORD_CONNECTED" = "Đã kết nối";
+"DISCORD_CONNECTING" = "Đang kết nối…";
+"DISCORD_WAITING" = "Kết nối khi có bài hát đang phát";
 "SOURCE_CODE" = "Mã nguồn";
 "SOURCE_CODE_DESC" = "Xem mã nguồn";
 

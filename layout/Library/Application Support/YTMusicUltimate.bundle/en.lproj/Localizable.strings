@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "Follow me for updates";
 "DISCORD" = "Join the Discord";
 "DISCORD_DESC" = "Report bugs and request features";
+"DISCORD_ACTIVITY" = "Discord activity";
+"DISCORD_ACTIVITY_DESC" = "Shows the song you are listening to on your Discord profile while it plays";
+"DISCORD_LOG_IN" = "Log in to Discord";
+"DISCORD_LOG_OUT" = "Log out of Discord";
+"DISCORD_LOGGING_IN" = "Waiting for Discord…";
+"DISCORD_LOGGED_OUT" = "Not logged in";
+"DISCORD_LOGGED_IN" = "Logged in";
+"DISCORD_LOGIN_ENDED" = "Discord ended the login. Log in again.";
+"DISCORD_CONNECTED" = "Connected";
+"DISCORD_CONNECTING" = "Connecting…";
+"DISCORD_WAITING" = "Connects as soon as a song plays";
 "SOURCE_CODE" = "Source code";
 "SOURCE_CODE_DESC" = "Take a look at the code";
 

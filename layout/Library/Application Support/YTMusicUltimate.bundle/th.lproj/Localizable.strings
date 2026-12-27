@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "ติดตามฉันเพื่อรับอัปเดต";
 "DISCORD" = "เข้าร่วม Discord";
 "DISCORD_DESC" = "รายงานบั๊กและขอฟีเจอร์";
+"DISCORD_ACTIVITY" = "กิจกรรม Discord";
+"DISCORD_ACTIVITY_DESC" = "แสดงเพลงที่คุณกำลังฟังบนโปรไฟล์ Discord";
+"DISCORD_LOG_IN" = "เข้าสู่ระบบ Discord";
+"DISCORD_LOG_OUT" = "ออกจากระบบ Discord";
+"DISCORD_LOGGING_IN" = "กำลังรอ Discord…";
+"DISCORD_LOGGED_OUT" = "ยังไม่ได้เข้าสู่ระบบ";
+"DISCORD_LOGGED_IN" = "เข้าสู่ระบบแล้ว";
+"DISCORD_LOGIN_ENDED" = "Discord สิ้นสุดการเข้าสู่ระบบแล้ว โปรดเข้าสู่ระบบอีกครั้ง";
+"DISCORD_CONNECTED" = "เชื่อมต่อแล้ว";
+"DISCORD_CONNECTING" = "กำลังเชื่อมต่อ…";
+"DISCORD_WAITING" = "จะเชื่อมต่อเมื่อเล่นเพลง";
 "SOURCE_CODE" = "ซอร์สโค้ด";
 "SOURCE_CODE_DESC" = "ดูโค้ดของโปรเจกต์";
 

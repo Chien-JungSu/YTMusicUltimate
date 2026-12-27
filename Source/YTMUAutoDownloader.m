@@ -182,6 +182,18 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     return [YTMUOfflineLibrary songForName:[name stringByReplacingOccurrencesOfString:@"/" withString:@""]];
 }
 
+- (void)getPlayingSong:(void (^)(NSString *, NSString *, NSString *, NSTimeInterval, NSTimeInterval))handler {
+    NSString *videoID = self.playerVC.contentVideoID;
+    if (videoID.length == 0 || self.isMuting || !self.isAppPlaying || ![self.playerVC.currentVideoID isEqualToString:videoID]) return;
+
+    YTIVideoDetails *details = YTMUPlayerResponse(self.playerVC).playerData.videoDetails;
+    if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) return;
+    if (details.title.length == 0) return;
+    BOOL isLive = [details respondsToSelector:@selector(isLive)] && details.isLive;
+    NSString *coverURL = [(YTIThumbnailDetails_Thumbnail *)details.thumbnail.thumbnailsArray.lastObject URL];
+    handler(details.title, details.author, coverURL, self.appTime, isLive ? 0 : self.playerVC.currentVideoTotalMediaTime);
+}
+
 - (BOOL)mutedStateForState:(BOOL)muted {
     return self.isMuting ? YES : muted;
 }

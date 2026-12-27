@@ -36,6 +36,8 @@
 @property (nonatomic, readonly) BOOL isAppPlaying;
 @property (nonatomic, readonly) NSTimeInterval appTime;
 - (YTMUOfflineSong *)savedSongOfApp; // nil if it isn't saved
+// Not called if the app is paused, silent or plays an ad. The duration is 0 for live streams.
+- (void)getPlayingSong:(void (^)(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration))handler;
 
 - (BOOL)isVideoDownloaded:(NSString *)videoID;
 - (void)settingsDidChange;

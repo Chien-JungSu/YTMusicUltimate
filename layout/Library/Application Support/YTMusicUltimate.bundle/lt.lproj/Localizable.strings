@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "Sekite mane dėl atnaujinimų";
 "DISCORD" = "Prisijungti prie \"Discord\"";
 "DISCORD_DESC" = "Pranešti apie klaidas ir papildomų funkcijų užklausas";
+"DISCORD_ACTIVITY" = "„Discord“ veikla";
+"DISCORD_ACTIVITY_DESC" = "Rodo jūsų „Discord“ profilyje dainą, kurios klausotės";
+"DISCORD_LOG_IN" = "Prisijungti prie „Discord“";
+"DISCORD_LOG_OUT" = "Atsijungti nuo „Discord“";
+"DISCORD_LOGGING_IN" = "Laukiama „Discord“…";
+"DISCORD_LOGGED_OUT" = "Neprisijungta";
+"DISCORD_LOGGED_IN" = "Prisijungta";
+"DISCORD_LOGIN_ENDED" = "„Discord“ nutraukė prisijungimą. Prisijunkite dar kartą.";
+"DISCORD_CONNECTED" = "Prijungta";
+"DISCORD_CONNECTING" = "Jungiamasi…";
+"DISCORD_WAITING" = "Prisijungia, kai groja daina";
 "SOURCE_CODE" = "Šaltinio kodas";
 "SOURCE_CODE_DESC" = "Peržiūrėkite kodą";
 

@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "Güncellemeler için beni takip edin";
 "DISCORD" = "Discord'a Katılın";
 "DISCORD_DESC" = "Hataları bildirin ve özellikler talep edin";
+"DISCORD_ACTIVITY" = "Discord etkinliği";
+"DISCORD_ACTIVITY_DESC" = "Dinlediğiniz şarkıyı Discord profilinizde gösterir";
+"DISCORD_LOG_IN" = "Discord'a giriş yap";
+"DISCORD_LOG_OUT" = "Discord'dan çıkış yap";
+"DISCORD_LOGGING_IN" = "Discord bekleniyor…";
+"DISCORD_LOGGED_OUT" = "Giriş yapılmadı";
+"DISCORD_LOGGED_IN" = "Giriş yapıldı";
+"DISCORD_LOGIN_ENDED" = "Discord oturumu sonlandırdı. Tekrar giriş yapın.";
+"DISCORD_CONNECTED" = "Bağlandı";
+"DISCORD_CONNECTING" = "Bağlanıyor…";
+"DISCORD_WAITING" = "Bir şarkı çalınca bağlanır";
 "SOURCE_CODE" = "Kaynak kodu";
 "SOURCE_CODE_DESC" = "Koda bir göz atın";
 

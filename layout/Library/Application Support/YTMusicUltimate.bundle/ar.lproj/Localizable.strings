@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "تابعني للحصول على التحديثات";
 "DISCORD" = "انضم الينا في ديسكورد";
 "DISCORD_DESC" = "الإبلاغ عن الأخطاء وطلب الميزات";
+"DISCORD_ACTIVITY" = "نشاط ديسكورد";
+"DISCORD_ACTIVITY_DESC" = "يعرض الأغنية التي تستمع إليها في ملفك الشخصي على ديسكورد";
+"DISCORD_LOG_IN" = "تسجيل الدخول إلى ديسكورد";
+"DISCORD_LOG_OUT" = "تسجيل الخروج من ديسكورد";
+"DISCORD_LOGGING_IN" = "في انتظار ديسكورد…";
+"DISCORD_LOGGED_OUT" = "لم يتم تسجيل الدخول";
+"DISCORD_LOGGED_IN" = "تم تسجيل الدخول";
+"DISCORD_LOGIN_ENDED" = "أنهى ديسكورد تسجيل الدخول. سجّل الدخول مرة أخرى.";
+"DISCORD_CONNECTED" = "متصل";
+"DISCORD_CONNECTING" = "جارٍ الاتصال…";
+"DISCORD_WAITING" = "يتصل عند تشغيل أغنية";
 "SOURCE_CODE" = "مشروع مفتوح المصدر";
 "SOURCE_CODE_DESC" = "ألق نظرة على الكود";
 

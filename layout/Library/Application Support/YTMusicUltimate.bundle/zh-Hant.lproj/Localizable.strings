@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "跟隨我獲得更新資訊";
 "DISCORD" = "加入Discord";
 "DISCORD_DESC" = "回報問題和請求新功能";
+"DISCORD_ACTIVITY" = "Discord 動態";
+"DISCORD_ACTIVITY_DESC" = "播放歌曲時，在你的 Discord 個人檔案上顯示正在聽的歌";
+"DISCORD_LOG_IN" = "登入 Discord";
+"DISCORD_LOG_OUT" = "登出 Discord";
+"DISCORD_LOGGING_IN" = "正在等待 Discord⋯";
+"DISCORD_LOGGED_OUT" = "尚未登入";
+"DISCORD_LOGGED_IN" = "已登入";
+"DISCORD_LOGIN_ENDED" = "Discord 的登入已失效，請重新登入。";
+"DISCORD_CONNECTED" = "已連線";
+"DISCORD_CONNECTING" = "正在連線⋯";
+"DISCORD_WAITING" = "開始播放歌曲時會自動連線";
 "SOURCE_CODE" = "原始碼";
 "SOURCE_CODE_DESC" = "查看原始碼";
 

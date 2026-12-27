@@ -7,6 +7,9 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ## 2026-12-27
 
+### Added
+- **Discord activity**: shows the song that plays, online or downloaded, with its cover and progress on your Discord profile. Off by default, and only in builds with the Discord Social SDK (see the [README](README.md#discord-activity-optional)). The SDK is not part of this repository.
+
 ### Changed
 - Messages at the bottom are as wide as the floating tab bar.
 - The small text on the page for playlist downloads is brighter, on a darker background.

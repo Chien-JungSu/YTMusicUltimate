@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "Obserwuj mnie by być na bieżąco";
 "DISCORD" = "Dołącz do Discorda";
 "DISCORD_DESC" = "Reportuj problemy i daj znać co chciałbyś dodać/poprawić";
+"DISCORD_ACTIVITY" = "Aktywność na Discordzie";
+"DISCORD_ACTIVITY_DESC" = "Pokazuje na Twoim profilu Discord utwór, którego słuchasz";
+"DISCORD_LOG_IN" = "Zaloguj się do Discorda";
+"DISCORD_LOG_OUT" = "Wyloguj się z Discorda";
+"DISCORD_LOGGING_IN" = "Oczekiwanie na Discorda…";
+"DISCORD_LOGGED_OUT" = "Nie zalogowano";
+"DISCORD_LOGGED_IN" = "Zalogowano";
+"DISCORD_LOGIN_ENDED" = "Discord zakończył sesję. Zaloguj się ponownie.";
+"DISCORD_CONNECTED" = "Połączono";
+"DISCORD_CONNECTING" = "Łączenie…";
+"DISCORD_WAITING" = "Łączy się, gdy odtwarzany jest utwór";
 "SOURCE_CODE" = "Kod źródłowy";
 "SOURCE_CODE_DESC" = "Zerknij na kod";
 

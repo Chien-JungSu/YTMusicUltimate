@@ -20,6 +20,12 @@ on:
         required: true
         type: string
 
+      discord_sdk_url:
+        description: "URL to the Discord Social SDK for C++ (Optional, for the Discord activity)"
+        default: ""
+        required: false
+        type: string
+
       runner:
         description: "Machine (try the Intel one if none is available)"
         default: "macos-latest"
@@ -107,6 +113,12 @@ jobs:
 
       - name: Add Live Activity
         run: main/LiveActivity/build.sh ytm.ipa "${{ inputs.bundle_id }}"
+
+      - name: Add Discord SDK
+        if: inputs.discord_sdk_url != ''
+        env:
+          DISCORD_SDK_URL: ${{ inputs.discord_sdk_url }}
+        run: main/Discord/add.sh ytm.ipa "$DISCORD_SDK_URL"
 
       - name: Build Tweak for Sideloading
         run: |

@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "获取更新消息";
 "DISCORD" = "加入Discord";
 "DISCORD_DESC" = "反馈问题和请求新功能";
+"DISCORD_ACTIVITY" = "Discord 动态";
+"DISCORD_ACTIVITY_DESC" = "播放歌曲时，在你的 Discord 个人资料上显示正在听的歌";
+"DISCORD_LOG_IN" = "登录 Discord";
+"DISCORD_LOG_OUT" = "退出 Discord";
+"DISCORD_LOGGING_IN" = "正在等待 Discord…";
+"DISCORD_LOGGED_OUT" = "尚未登录";
+"DISCORD_LOGGED_IN" = "已登录";
+"DISCORD_LOGIN_ENDED" = "Discord 的登录已失效，请重新登录。";
+"DISCORD_CONNECTED" = "已连接";
+"DISCORD_CONNECTING" = "正在连接…";
+"DISCORD_WAITING" = "开始播放歌曲时会自动连接";
 "SOURCE_CODE" = "开源代码";
 "SOURCE_CODE_DESC" = "查看开源代码";
 

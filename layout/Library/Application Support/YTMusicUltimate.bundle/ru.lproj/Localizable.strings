@@ -172,6 +172,17 @@
 "TWITTER_DESC" = "Подпишитесь, чтобы быть в курсе новостей";
 "DISCORD" = "Наш Discord";
 "DISCORD_DESC" = "Место для отчета об ошибках и запросе функций";
+"DISCORD_ACTIVITY" = "Активность Discord";
+"DISCORD_ACTIVITY_DESC" = "Показывает в профиле Discord песню, которую вы слушаете";
+"DISCORD_LOG_IN" = "Войти в Discord";
+"DISCORD_LOG_OUT" = "Выйти из Discord";
+"DISCORD_LOGGING_IN" = "Ожидание Discord…";
+"DISCORD_LOGGED_OUT" = "Вход не выполнен";
+"DISCORD_LOGGED_IN" = "Вход выполнен";
+"DISCORD_LOGIN_ENDED" = "Discord завершил сеанс. Войдите снова.";
+"DISCORD_CONNECTED" = "Подключено";
+"DISCORD_CONNECTING" = "Подключение…";
+"DISCORD_WAITING" = "Подключится, когда начнёт играть песня";
 "SOURCE_CODE" = "Исходный код";
 "SOURCE_CODE_DESC" = "Можете взглянуть на исходник";
 

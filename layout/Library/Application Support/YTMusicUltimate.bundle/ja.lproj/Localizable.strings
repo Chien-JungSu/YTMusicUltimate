@@ -171,6 +171,17 @@
 "TWITTER_DESC" = "更新情報を入手する";
 "DISCORD" = "Discordサーバーに参加";
 "DISCORD_DESC" = "バグの報告と機能のリクエスト";
+"DISCORD_ACTIVITY" = "Discordアクティビティ";
+"DISCORD_ACTIVITY_DESC" = "再生中の曲をDiscordのプロフィールに表示します";
+"DISCORD_LOG_IN" = "Discordにログイン";
+"DISCORD_LOG_OUT" = "Discordからログアウト";
+"DISCORD_LOGGING_IN" = "Discordを待っています…";
+"DISCORD_LOGGED_OUT" = "ログインしていません";
+"DISCORD_LOGGED_IN" = "ログイン済み";
+"DISCORD_LOGIN_ENDED" = "Discordのログインが無効になりました。もう一度ログインしてください。";
+"DISCORD_CONNECTED" = "接続済み";
+"DISCORD_CONNECTING" = "接続中…";
+"DISCORD_WAITING" = "曲を再生すると接続します";
 "SOURCE_CODE" = "ソースコード";
 "SOURCE_CODE_DESC" = "コードを表示する";
 
