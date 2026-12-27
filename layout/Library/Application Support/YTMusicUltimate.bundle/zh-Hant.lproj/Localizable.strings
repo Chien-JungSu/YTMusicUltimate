@@ -27,7 +27,7 @@
 "BACK_ONLINE" = "已恢復連線";
 "MORE" = "更多";
 "LYRICS_IN_PLAYER" = "播放器逐句歌詞";
-"LYRICS_IN_PLAYER_DESC" = "在封面下方顯示目前這句";
+"LYRICS_IN_PLAYER_DESC" = "在歌名上方顯示目前這句";
 "LYRICS_IN_PIP" = "子母畫面歌詞";
 "LYRICS_IN_PIP_DESC" = "離開 App 時自動開啟";
 "PIP_FAILED" = "無法開啟子母畫面";

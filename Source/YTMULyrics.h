@@ -31,6 +31,11 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 // Finds and saves the best match, but never Japanese lyrics that are written only in romaji
 + (void)fetchForSong:(YTMUOfflineSong *)song completion:(void (^)(YTMULyricsResult result))completion;
 
+// The same for a song that isn't saved. Its lyrics are only kept until iOS needs the space. Only the last
+// request matters, the completion of others may not be called.
++ (instancetype)cachedForVideoID:(NSString *)videoID; // nil if there are none
++ (void)fetchForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration completion:(void (^)(YTMULyricsResult result))completion;
+
 // For choosing them by hand. Also searches with other titles of the song if there are none. The results are nil without a connection.
 + (void)search:(NSString *)query forSong:(YTMUOfflineSong *)song completion:(void (^)(NSArray<NSDictionary *> *results))completion;
 + (NSString *)descriptionOfResult:(NSDictionary *)result;

@@ -27,7 +27,7 @@
 "BACK_ONLINE" = "Back online";
 "MORE" = "More";
 "LYRICS_IN_PLAYER" = "Lyrics in the player";
-"LYRICS_IN_PLAYER_DESC" = "Shows the current line below the cover";
+"LYRICS_IN_PLAYER_DESC" = "Shows the current line above the title";
 "LYRICS_IN_PIP" = "Picture in Picture lyrics";
 "LYRICS_IN_PIP_DESC" = "Opens when you leave the app";
 "PIP_FAILED" = "Couldn't start Picture in Picture";

@@ -3,16 +3,17 @@
 @class YTMULyricsLineView;
 
 typedef NS_ENUM(NSInteger, YTMULyricsOption) {
-    YTMULyricsInPlayer, // Below the cover
+    YTMULyricsInPlayer, // Of both players, between the cover and the title
     YTMULyricsInPictureInPicture
 };
 
 extern NSNotificationName const YTMUNowLyricsDidChange; // Another line, song or option
 
-// The line of the saved song that is sung right now, for everything except the page with all lyrics. The
+// The line that is sung right now, of the offline player or else of the app's own one, for everything except the page with all lyrics. The
 // options are off by default, nothing is loaded without them. All methods must be called on the main thread.
 @interface YTMUNowLyrics : NSObject
 + (void)start;
++ (void)updateForApp; // Regularly while the app's player shows the line. It only has it with YTMULyricsInPlayer.
 + (BOOL)isOn:(YTMULyricsOption)option;
 + (void)setOption:(YTMULyricsOption)option isOn:(BOOL)isOn;
 

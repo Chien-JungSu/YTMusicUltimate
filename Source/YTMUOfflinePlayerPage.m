@@ -1,6 +1,6 @@
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUOfflinePlayer.h"
-#import "YTMULyricsLineView.h"
+#import "YTMUCaptionView.h"
 #import "YTMULyricsPicture.h"
 #import "YTMULyricsView.h"
 #import "YTMUNowLyrics.h"
@@ -390,9 +390,8 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) YTMUVocalsView *vocalsView; // Above the panel, once it was opened
 @property (nonatomic, strong) UIButton *queueButton; // A line at the bottom to pull up
 @property (nonatomic) BOOL isPullingUp;
-@property (nonatomic, copy) NSString *shownCaption;
 @property (nonatomic, strong) UIButton *menuButton;
-@property (nonatomic, strong) YTMULyricsLineView *captionView; // The current line of the lyrics
+@property (nonatomic, strong) YTMUCaptionView *captionView; // The current line of the lyrics
 @property (nonatomic, strong) NSLayoutConstraint *captionHeight;
 @property (nonatomic, strong) UILabel *durationLabel;
 @property (nonatomic, strong) UIButton *shuffleButton;
@@ -524,11 +523,7 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
 
     self.lyricsButton = iconButton(@"quote.bubble", 20, LOC(@"LYRICS"), self, @selector(toggleLyrics));
     self.queueButton = [self handleButton];
-    self.captionView = [[YTMULyricsLineView alloc] init];
-    self.captionView.fontSize = 17;
-    self.captionView.minimumFontSize = 9;
-    self.captionView.color = [UIColor colorWithWhite:1.0 alpha:0.9];
-    self.captionView.isAccessibilityElement = YES;
+    self.captionView = [[YTMUCaptionView alloc] init];
     self.captionHeight = [self.captionView.heightAnchor constraintEqualToConstant:22];
     self.captionHeight.active = YES;
     UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[self.titleLabel, self.artistLabel]];
@@ -889,15 +884,8 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
     self.captionView.hidden = showsLyrics || ![YTMUNowLyrics isOn:YTMULyricsInPlayer] || !YTMUNowLyrics.isAvailable;
     if (self.captionView.hidden) return;
 
-    // The same for all lines, so that nothing else moves
-    self.captionHeight.constant = [self.captionView rowHeightWithFurigana:YTMUNowLyrics.showsFurigana romaji:YTMUNowLyrics.showsRomaji] + 1;
-    NSString *state = [NSString stringWithFormat:@"%@\n%@\n%d", YTMUNowLyrics.line, YTMUNowLyrics.romaji, YTMUNowLyrics.showsFurigana];
-    if ([state isEqualToString:self.shownCaption]) return;
-    self.shownCaption = state;
-    self.captionView.accessibilityLabel = YTMUNowLyrics.line;
-    [UIView transitionWithView:self.captionView duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
-        [YTMUNowLyrics setUpLineView:self.captionView];
-    } completion:nil];
+    self.captionHeight.constant = self.captionView.rowHeight;
+    [self.captionView refresh];
 }
 
 - (void)updateMenu {

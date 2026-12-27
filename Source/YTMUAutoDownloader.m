@@ -182,9 +182,17 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     return [YTMUOfflineLibrary songForName:[name stringByReplacingOccurrencesOfString:@"/" withString:@""]];
 }
 
+- (NSString *)appVideoID {
+    return self.playerVC.contentVideoID;
+}
+
 - (void)getPlayingSong:(void (^)(NSString *, NSString *, NSString *, NSTimeInterval, NSTimeInterval))handler {
+    if (self.isAppPlaying) [self getOpenSong:handler];
+}
+
+- (void)getOpenSong:(void (^)(NSString *, NSString *, NSString *, NSTimeInterval, NSTimeInterval))handler {
     NSString *videoID = self.playerVC.contentVideoID;
-    if (videoID.length == 0 || self.isMuting || !self.isAppPlaying || ![self.playerVC.currentVideoID isEqualToString:videoID]) return;
+    if (videoID.length == 0 || self.isMuting || ![self.playerVC.currentVideoID isEqualToString:videoID]) return;
 
     YTIVideoDetails *details = YTMUPlayerResponse(self.playerVC).playerData.videoDetails;
     if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) return;

@@ -1,6 +1,7 @@
 #import "YTMUVocals.h"
 #import "YTMUVocalsStream.h"
 #import "YTMUPlayerIcons.h"
+#import "YTMUOnlineLyrics.h"
 #import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
@@ -282,7 +283,7 @@ static void layoutVocalsView(void) {
     if (!container || !header.superview) return;
     CGRect frame = [header.superview convertRect:header.frame toView:container];
     CGFloat height = [vocalsView systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height;
-    vocalsView.frame = CGRectMake(CGRectGetMinX(frame), CGRectGetMinY(frame) - 8 - height, CGRectGetWidth(frame), height);
+    vocalsView.frame = CGRectMake(CGRectGetMinX(frame), CGRectGetMinY(frame) - YTMUOnlineLyrics.height - 8 - height, CGRectGetWidth(frame), height);
 }
 
 static void hideVocalsView(void) {
@@ -326,7 +327,9 @@ static void hideVocalsView(void) {
 
 - (void)setMediaTime:(double)time {
     %orig;
-    if (vocalsOwner == self && !vocalsView.hidden) [vocalsView refresh];
+    if (vocalsOwner != self || vocalsView.hidden) return;
+    [vocalsView refresh];
+    layoutVocalsView(); // The lyrics below may have appeared
 }
 
 %new

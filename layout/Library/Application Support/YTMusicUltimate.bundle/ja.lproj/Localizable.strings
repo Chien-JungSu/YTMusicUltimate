@@ -27,7 +27,7 @@
 "BACK_ONLINE" = "オンラインに戻りました";
 "MORE" = "その他";
 "LYRICS_IN_PLAYER" = "プレーヤーの歌詞";
-"LYRICS_IN_PLAYER_DESC" = "カバーの下に現在の行を表示";
+"LYRICS_IN_PLAYER_DESC" = "曲名の上に現在の行を表示";
 "LYRICS_IN_PIP" = "ピクチャインピクチャの歌詞";
 "LYRICS_IN_PIP_DESC" = "アプリを離れると開きます";
 "PIP_FAILED" = "ピクチャ・イン・ピクチャを開始できません";

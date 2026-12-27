@@ -27,7 +27,7 @@
 "BACK_ONLINE" = "已恢复连接";
 "MORE" = "更多";
 "LYRICS_IN_PLAYER" = "播放器逐句歌词";
-"LYRICS_IN_PLAYER_DESC" = "在封面下方显示当前这句";
+"LYRICS_IN_PLAYER_DESC" = "在歌名上方显示当前这句";
 "LYRICS_IN_PIP" = "画中画歌词";
 "LYRICS_IN_PIP_DESC" = "离开 App 时自动开启";
 "PIP_FAILED" = "无法打开画中画";

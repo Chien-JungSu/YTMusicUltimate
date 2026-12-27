@@ -644,6 +644,28 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     return isfinite(duration) ? duration : 0;
 }
 
+// The best of all sources. Without a videoID, a video of the song is searched.
+static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *title, NSTimeInterval duration, BOOL *failed) {
+    NSDictionary<NSString *, NSString *> *original;
+    if (!videoID) original = youTubeSong(artist, title, duration);
+    NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
+    if (youTube && isRomanized(youTube)) youTube = nil;
+    if (stringValue(youTube, @"syncedLyrics").length > 0) return youTube;
+
+    BOOL isSynced = NO;
+    NSDictionary *otherResult = bestResult(artist, nil, title, duration, &isSynced, failed);
+    if (!*failed && !isSynced) {
+        if (videoID) original = youTubeSong(artist, title, duration);
+        if (original && ![tokens(original[@"title"]) isEqualToSet:tokens(title)]) {
+            NSDictionary *originalResult = bestResult(original[@"artist"], artist, original[@"title"], duration, &isSynced, failed);
+            if (originalResult && (isSynced || !otherResult)) otherResult = originalResult;
+        }
+        if (!youTube && !otherResult && !*failed) otherResult = bestResultForCover(title, duration, failed);
+        if (!youTube && !otherResult && !*failed && original) otherResult = bestResultForCover(original[@"title"], duration, failed);
+    }
+    return isSynced || !youTube ? otherResult : youTube;
+}
+
 + (void)fetchForSong:(YTMUOfflineSong *)song completion:(void (^)(YTMULyricsResult))completion {
     // The song may be moved while this runs
     NSURL *audioURL = song.audioURL;
@@ -653,27 +675,7 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     dispatch_async([self requestQueue], ^{
         NSTimeInterval duration = durationOfFile(audioURL);
         BOOL failed = NO;
-        NSDictionary<NSString *, NSString *> *original;
-        if (!videoID) original = youTubeSong(artist, title, duration);
-        NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
-        if (youTube && isRomanized(youTube)) youTube = nil;
-
-        NSDictionary *result = youTube;
-        if (stringValue(youTube, @"syncedLyrics").length == 0) {
-            BOOL isSynced = NO;
-            NSDictionary *otherResult = bestResult(artist, nil, title, duration, &isSynced, &failed);
-
-            if (!failed && !isSynced) {
-                if (videoID) original = youTubeSong(artist, title, duration);
-                if (original && ![tokens(original[@"title"]) isEqualToSet:tokens(title)]) {
-                    NSDictionary *originalResult = bestResult(original[@"artist"], artist, original[@"title"], duration, &isSynced, &failed);
-                    if (originalResult && (isSynced || !otherResult)) otherResult = originalResult;
-                }
-                if (!youTube && !otherResult && !failed) otherResult = bestResultForCover(title, duration, &failed);
-                if (!youTube && !otherResult && !failed && original) otherResult = bestResultForCover(original[@"title"], duration, &failed);
-            }
-            if (isSynced || !youTube) result = otherResult;
-        }
+        NSDictionary *result = bestOfAll(videoID, artist, title, duration, &failed);
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (![self shouldFetchForSong:song]) { // Chosen by hand in the meantime
@@ -684,6 +686,41 @@ static NSTimeInterval durationOfFile(NSURL *url) {
                 if (!failed && !result) [self keepLyricsOfSong:song];
                 completion(failed ? YTMULyricsFailed : YTMULyricsNotFound);
             }
+        });
+    });
+}
+
+#pragma mark - Without a saved song
+
++ (NSURL *)cacheURLForVideoID:(NSString *)videoID {
+    NSURL *caches = [[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    return [[caches URLByAppendingPathComponent:@"YTMULyrics"] URLByAppendingPathComponent:[videoID stringByAppendingPathExtension:@"lrc"]];
+}
+
++ (instancetype)cachedForVideoID:(NSString *)videoID {
+    NSString *text = [NSString stringWithContentsOfURL:[self cacheURLForVideoID:videoID] encoding:NSUTF8StringEncoding error:nil];
+    return text.length > 0 ? [[self alloc] initWithText:text] : nil;
+}
+
++ (void)fetchForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration completion:(void (^)(YTMULyricsResult))completion {
+    static NSString *lastVideoID;
+    @synchronized (self) {
+        lastVideoID = videoID;
+    }
+    dispatch_async([self requestQueue], ^{
+        @synchronized (self) {
+            if (![lastVideoID isEqualToString:videoID]) return; // Skipped while others were requested
+        }
+        BOOL failed = NO;
+        NSDictionary *result = bestOfAll(videoID, artist ?: @"", title, duration, &failed);
+        NSString *text = result ? textOfResult(result, duration) : nil;
+        if (text.length > 0) {
+            NSURL *url = [self cacheURLForVideoID:videoID];
+            [[NSFileManager defaultManager] createDirectoryAtURL:url.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+            [text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(text.length > 0 ? YTMULyricsFound : failed ? YTMULyricsFailed : YTMULyricsNotFound);
         });
     });
 }
