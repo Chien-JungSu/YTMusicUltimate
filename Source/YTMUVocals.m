@@ -16,8 +16,10 @@ typedef NS_ENUM(int, YTMUVocalsState) {
 static _Atomic float currentLevel = 1;
 static _Atomic float currentLoad; // How much of the time is spent, playback stutters at 1
 static _Atomic int currentState;
-static _Atomic bool currentHighQuality, currentDirect;
+static _Atomic int currentModel;
+static _Atomic bool currentDirect;
 static _Atomic bool allowsHighQuality = true;
+static _Atomic double currentRate;
 static _Atomic(const char *) failedStep;
 static _Atomic int failedStatus;
 
@@ -40,6 +42,26 @@ static void setFailure(const char *step, OSStatus status) {
     currentState = YTMUVocalsFailed;
 }
 
+// Apple Music's model is part of iOS, in a directory of this framework or the framework itself
+static NSString *musicDirectory(void) {
+    static NSString *directory;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *framework = @"/System/Library/PrivateFrameworks/MediaPlaybackCore.framework";
+        NSArray<NSString *> *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:framework error:nil];
+        // The one of iOS 17 to 26, if the names can't be read
+        for (NSString *name in [@[@"", @"czutbtg4y9"] arrayByAddingObjectsFromArray:names ?: @[]]) {
+            NSString *path = [framework stringByAppendingPathComponent:name];
+            NSDictionary *model = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"aufx-nnet-appl.plist"]];
+            // Those for speech only have one channel
+            if (!model || [model[@"NumberOfInputChannels"] integerValue] == 1 || [model[@"NumberOfOutputChannels"] integerValue] == 1) continue;
+            directory = path;
+            break;
+        }
+    });
+    return directory;
+}
+
 static void initTap(MTAudioProcessingTapRef tap, void *context, void **storage) {
     *storage = calloc(1, sizeof(Tap));
 }
@@ -59,14 +81,21 @@ static void prepareTap(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const
     Tap *storage = MTAudioProcessingTapGetStorage(tap);
     if (!storage) return;
     unprepareTap(tap);
-    YTMUVocalsError error;
-    storage->unit = YTMUVocalsUnitCreate(format, (UInt32)maxFrames, allowsHighQuality, &error);
+    YTMUVocalsError error = {NULL, noErr}, firstError = {NULL, noErr};
+    for (YTMUVocalsModel model = YTMUVocalsModelMusic; model <= YTMUVocalsModelVoice && !storage->unit; model++) {
+        if (model == YTMUVocalsModelVoiceHigh && !allowsHighQuality) continue;
+        storage->unit = YTMUVocalsUnitCreate(format, (UInt32)maxFrames, model, musicDirectory().fileSystemRepresentation, &error);
+        if (!storage->unit && !firstError.step) firstError = error;
+        currentModel = model;
+    }
+    currentRate = format->mSampleRate;
     storage->sampleRate = format->mSampleRate;
     storage->load = 0;
     storage->count = 0;
     currentLoad = 0;
-    if (!storage->unit) return setFailure(error.step, error.status);
-    currentHighQuality = YTMUVocalsUnitHasHighQuality(storage->unit);
+    failedStep = firstError.step;
+    failedStatus = firstError.status;
+    if (!storage->unit) return setFailure(firstError.step, firstError.status);
     currentDirect = YTMUVocalsUnitIsDirect(storage->unit);
     currentState = YTMUVocalsRunning;
 }
@@ -78,7 +107,8 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 
     if ((flags | *flagsOut) & kMTAudioProcessingTapFlag_StartOfStream) YTMUVocalsUnitReset(storage->unit);
     CFTimeInterval start = CACurrentMediaTime();
-    OSStatus status = YTMUVocalsUnitProcess(storage->unit, buffers, (UInt32)*framesOut, currentLevel);
+    float level = currentLevel;
+    OSStatus status = YTMUVocalsUnitProcess(storage->unit, buffers, (UInt32)*framesOut, level * level); // Sounds more even
     if (status != noErr) {
         // The song goes on as it is. The unit is freed later, that could take too long here.
         if (currentState != YTMUVocalsFailed) setFailure("render", status);
@@ -158,7 +188,7 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 
 // The better model may be too much for an older or a hot device
 + (void)didProgress {
-    if (!self.isOn || currentState != YTMUVocalsRunning || !currentHighQuality || currentLoad < kHighLoad) return;
+    if (!self.isOn || currentState != YTMUVocalsRunning || currentModel != YTMUVocalsModelVoiceHigh || currentLoad < kHighLoad) return;
     allowsHighQuality = false;
     currentLoad = 0;
     playedItem.audioMix = nil;
@@ -172,7 +202,10 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
         return [NSString stringWithFormat:@"%@ (%s %d)", LOC(@"VOCALS_FAILED"), step ?: "", failedStatus];
     }
     if (currentState != YTMUVocalsRunning) return nil;
-    return [NSString stringWithFormat:@"%@ · %@ · %.0f %%", currentHighQuality ? @"HQ" : @"SQ", currentDirect ? @"direct" : @"subtract", currentLoad * 100];
+    NSString *load = [NSString stringWithFormat:@"%.1f kHz · %.0f %%", currentRate / 1000, currentLoad * 100];
+    if (currentModel == YTMUVocalsModelMusic) return [NSString stringWithFormat:@"Sing · %@", load];
+    const char *step = failedStep; // Why it isn't the first model
+    return [NSString stringWithFormat:@"%@ · %@ · %@ (%s %d)", currentModel == YTMUVocalsModelVoiceHigh ? @"HQ" : @"SQ", currentDirect ? @"direct" : @"subtract", load, step ?: "", failedStatus];
 }
 
 @end

@@ -11,13 +11,19 @@ static const AudioUnitParameterID kModelParameter = 1;
 static const float kHighQualityModel = 0;
 static const float kStandardModel = 1;
 
+// What Apple Music sets to use its own model, which is trained with songs
+static const AudioUnitParameterID kUsesTuningParameter = 0x17626;
+static const AudioUnitParameterID kTuningParameter = 0x17627;
+static const AudioUnitPropertyID kModelFileProperty = 30000;
+static const AudioUnitPropertyID kModelDirectoryProperty = 40000;
+static const AudioUnitPropertyID kDereverbFileProperty = 50000;
+
 enum { kMaxChannels = 2, kMaxFrames = 4096 };
 
 struct YTMUVocalsUnit {
     AudioUnit unit;
-    bool hasHighQuality;
     bool isDirect;
-    float minimumMix;
+    float directMix; // The one without vocals, if direct
     float mix; // The last one that was set
     float level; // At the end of the last buffer, only if subtracted
     UInt32 channels;
@@ -65,7 +71,27 @@ static OSStatus setMix(YTMUVocalsUnit *unit, float mix) {
     return status;
 }
 
-static YTMUVocalsUnit *createUnit(const AudioStreamBasicDescription *format, UInt32 maxFrames, bool isHighQuality, YTMUVocalsError *error) {
+static OSStatus setString(AudioUnit unit, AudioUnitPropertyID property, const char *directory, const char *file) {
+    CFStringRef string = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s%s"), directory, file);
+    if (!string) return kAudioUnitErr_InvalidPropertyValue;
+    OSStatus status = AudioUnitSetProperty(unit, property, kAudioUnitScope_Global, 0, &string, sizeof(string));
+    CFRelease(string);
+    return status;
+}
+
+YTMUVocalsUnit *YTMUVocalsUnitCreate(const AudioStreamBasicDescription *format, UInt32 maxFrames, YTMUVocalsModel model, const char *directory, YTMUVocalsError *error) {
+    bool isMusic = model == YTMUVocalsModelMusic;
+    bool isFloat = format->mFormatID == kAudioFormatLinearPCM && (format->mFormatFlags & kAudioFormatFlagIsFloat) && format->mBitsPerChannel == 32;
+    bool isSeparate = (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) || format->mChannelsPerFrame == 1;
+    if (!isFloat || !isSeparate || format->mChannelsPerFrame < (isMusic ? 2 : 1) || format->mChannelsPerFrame > kMaxChannels || maxFrames == 0) {
+        *error = (YTMUVocalsError){"audio", kAudioUnitErr_FormatNotSupported};
+        return NULL;
+    }
+    if (isMusic && !directory) {
+        *error = (YTMUVocalsError){"no model", 0};
+        return NULL;
+    }
+
     AudioComponentDescription description = {.componentType = kAudioUnitType_Effect, .componentSubType = kSoundIsolation, .componentManufacturer = kAudioUnitManufacturer_Apple};
     AudioComponent component = AudioComponentFindNext(NULL, &description);
     if (!component) {
@@ -80,7 +106,6 @@ static YTMUVocalsUnit *createUnit(const AudioStreamBasicDescription *format, UIn
     }
     unit->channels = format->mChannelsPerFrame;
     unit->maxFrames = maxFrames < kMaxFrames ? maxFrames : kMaxFrames;
-    unit->hasHighQuality = isHighQuality;
     unit->mix = NAN;
     unit->level = 1;
 
@@ -92,24 +117,38 @@ static YTMUVocalsUnit *createUnit(const AudioStreamBasicDescription *format, UIn
 
     TRY("open", AudioComponentInstanceNew(component, &unit->unit));
 
-    float model = isHighQuality ? kHighQualityModel : kStandardModel;
-    TRY("model range", getRange(unit->unit, kModelParameter, &minimum, &maximum));
-    if (model < minimum || model > maximum) {
-        *error = (YTMUVocalsError){"model", kAudioUnitErr_InvalidParameterValue};
-        goto failed;
+    float value = model == YTMUVocalsModelVoiceHigh ? kHighQualityModel : kStandardModel;
+    if (isMusic) {
+        // The result of this model is the music and not the voice
+        unit->isDirect = true;
+        unit->directMix = 100;
+    } else {
+        TRY("model range", getRange(unit->unit, kModelParameter, &minimum, &maximum));
+        if (value < minimum || value > maximum) {
+            *error = (YTMUVocalsError){"model", kAudioUnitErr_InvalidParameterValue};
+            goto failed;
+        }
+        TRY("mix range", getRange(unit->unit, kMixParameter, &minimum, &maximum));
+        unit->isDirect = minimum < -1;
+        unit->directMix = minimum;
     }
-    TRY("mix range", getRange(unit->unit, kMixParameter, &minimum, &maximum));
-    unit->isDirect = minimum < -1;
-    unit->minimumMix = minimum;
 
     for (int scope = 0; scope < 2; scope++) {
         TRY("format", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_StreamFormat, scope == 0 ? kAudioUnitScope_Input : kAudioUnitScope_Output, 0, format, sizeof(*format)));
     }
     TRY("frames", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &unit->maxFrames, sizeof(unit->maxFrames)));
     TRY("input", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback)));
-    TRY("model", AudioUnitSetParameter(unit->unit, kModelParameter, kAudioUnitScope_Global, 0, model, 0));
-    TRY("mix", setMix(unit, unit->isDirect ? 0 : maximum));
+    if (isMusic) {
+        TRY("model file", setString(unit->unit, kModelFileProperty, directory, "/aufx-nnet-appl.plist"));
+        TRY("model directory", setString(unit->unit, kModelDirectoryProperty, directory, ""));
+        TRY("dereverb", setString(unit->unit, kDereverbFileProperty, "", "")); // Off
+        TRY("tuning", AudioUnitSetParameter(unit->unit, kUsesTuningParameter, kAudioUnitScope_Global, 0, 1, 0));
+        TRY("tuning", AudioUnitSetParameter(unit->unit, kTuningParameter, kAudioUnitScope_Global, 0, 0, 0));
+    } else {
+        TRY("model", AudioUnitSetParameter(unit->unit, kModelParameter, kAudioUnitScope_Global, 0, value, 0));
+    }
     TRY("start", AudioUnitInitialize(unit->unit));
+    TRY("mix", setMix(unit, unit->isDirect ? 0 : maximum));
 
     if (!unit->isDirect) {
         size = sizeof(latency);
@@ -137,17 +176,6 @@ static YTMUVocalsUnit *createUnit(const AudioStreamBasicDescription *format, UIn
 failed:
     YTMUVocalsUnitFree(unit);
     return NULL;
-}
-
-YTMUVocalsUnit *YTMUVocalsUnitCreate(const AudioStreamBasicDescription *format, UInt32 maxFrames, bool allowsHighQuality, YTMUVocalsError *error) {
-    bool isFloat = format->mFormatID == kAudioFormatLinearPCM && (format->mFormatFlags & kAudioFormatFlagIsFloat) && format->mBitsPerChannel == 32;
-    bool isSeparate = (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) || format->mChannelsPerFrame == 1;
-    if (!isFloat || !isSeparate || format->mChannelsPerFrame < 1 || format->mChannelsPerFrame > kMaxChannels || maxFrames == 0) {
-        *error = (YTMUVocalsError){"audio", kAudioUnitErr_FormatNotSupported};
-        return NULL;
-    }
-    YTMUVocalsUnit *unit = allowsHighQuality ? createUnit(format, maxFrames, true, error) : NULL;
-    return unit ?: createUnit(format, maxFrames, false, error);
 }
 
 void YTMUVocalsUnitFree(YTMUVocalsUnit *unit) {
@@ -195,7 +223,7 @@ static void subtract(YTMUVocalsUnit *unit, UInt32 frames, float level) {
 
 static OSStatus processSlice(YTMUVocalsUnit *unit, UInt32 frames, float level) {
     if (unit->isDirect) {
-        OSStatus status = setMix(unit, unit->minimumMix * (1 - level));
+        OSStatus status = setMix(unit, unit->directMix * (1 - level));
         if (status != noErr) return status;
     }
 
@@ -245,10 +273,6 @@ OSStatus YTMUVocalsUnitProcess(YTMUVocalsUnit *unit, AudioBufferList *buffers, U
         offset += count;
     }
     return noErr;
-}
-
-bool YTMUVocalsUnitHasHighQuality(const YTMUVocalsUnit *unit) {
-    return unit->hasHighQuality;
 }
 
 bool YTMUVocalsUnitIsDirect(const YTMUVocalsUnit *unit) {

@@ -9,8 +9,14 @@ typedef struct {
     OSStatus status;
 } YTMUVocalsError;
 
+typedef enum {
+    YTMUVocalsModelMusic, // Of Apple Music, needs its directory and stereo
+    YTMUVocalsModelVoiceHigh, // For speech, these leave a lot of the vocals
+    YTMUVocalsModelVoice
+} YTMUVocalsModel;
+
 // Loads the model, so this takes a while. Only for 32 bit floats with separate buffers for the channels.
-YTMUVocalsUnit *YTMUVocalsUnitCreate(const AudioStreamBasicDescription *format, UInt32 maxFrames, bool allowsHighQuality, YTMUVocalsError *error);
+YTMUVocalsUnit *YTMUVocalsUnitCreate(const AudioStreamBasicDescription *format, UInt32 maxFrames, YTMUVocalsModel model, const char *directory, YTMUVocalsError *error);
 void YTMUVocalsUnitFree(YTMUVocalsUnit *unit);
 
 // After something was skipped, for example by seeking
@@ -19,6 +25,5 @@ void YTMUVocalsUnitReset(YTMUVocalsUnit *unit);
 // it fails. Everything comes out a bit later than it goes in.
 OSStatus YTMUVocalsUnitProcess(YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level);
 
-bool YTMUVocalsUnitHasHighQuality(const YTMUVocalsUnit *unit);
 // Whether iOS lowers the vocals itself, otherwise they are isolated and subtracted
 bool YTMUVocalsUnitIsDirect(const YTMUVocalsUnit *unit);
