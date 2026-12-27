@@ -1,7 +1,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 
-// Lowers the vocals of audio with the voice isolation of iOS. Plain C, because it is used while audio plays.
-typedef struct YTMUVocalsUnit YTMUVocalsUnit;
+// Lowers the vocals of songs with the model that Apple Music has for this in iOS. Plain C, because it is
+// used while audio plays. All formats are 32 bit floats with separate buffers for one or two channels.
 
 // A step that failed, and why
 typedef struct {
@@ -9,21 +9,21 @@ typedef struct {
     OSStatus status;
 } YTMUVocalsError;
 
-typedef enum {
-    YTMUVocalsModelMusic, // Of Apple Music, needs its directory and stereo
-    YTMUVocalsModelVoiceHigh, // For speech, these leave a lot of the vocals
-    YTMUVocalsModelVoice
-} YTMUVocalsModel;
-
-// Loads the model, so this takes a while. Only for 32 bit floats with separate buffers for the channels.
-YTMUVocalsUnit *YTMUVocalsUnitCreate(const AudioStreamBasicDescription *format, UInt32 maxFrames, YTMUVocalsModel model, const char *directory, YTMUVocalsError *error);
+// The model, which is loaded by creating this. That takes a while.
+typedef struct YTMUVocalsUnit YTMUVocalsUnit;
+YTMUVocalsUnit *YTMUVocalsUnitCreate(Float64 sampleRate, const char *directory, YTMUVocalsError *error);
 void YTMUVocalsUnitFree(YTMUVocalsUnit *unit);
+UInt32 YTMUVocalsUnitGetLatency(const YTMUVocalsUnit *unit); // In frames
+
+// Changes between the original and the result of the model without a gap
+typedef struct YTMUVocalsMixer YTMUVocalsMixer;
+bool YTMUVocalsMixerSupports(const AudioStreamBasicDescription *format);
+// The original is delayed as much as the result will be, 0 if that isn't known yet
+YTMUVocalsMixer *YTMUVocalsMixerCreate(const AudioStreamBasicDescription *format, UInt32 delay);
+void YTMUVocalsMixerFree(YTMUVocalsMixer *mixer);
 
 // After something was skipped, for example by seeking
-void YTMUVocalsUnitReset(YTMUVocalsUnit *unit);
-// A level of 1 is the original and 0 has no vocals. The buffers are changed in place, and stay as they are if
-// it fails. Everything comes out a bit later than it goes in.
-OSStatus YTMUVocalsUnitProcess(YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level);
-
-// Whether iOS lowers the vocals itself, otherwise they are isolated and subtracted
-bool YTMUVocalsUnitIsDirect(const YTMUVocalsUnit *unit);
+void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer);
+// A level of 1 is the original, which needs no unit and doesn't calculate anything. 0 has no vocals. The
+// buffers are changed in place. The original goes on if it fails, the unit isn't used again then.
+OSStatus YTMUVocalsMixerProcess(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level);

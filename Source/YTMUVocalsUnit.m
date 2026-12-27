@@ -3,45 +3,42 @@
 #import <stdlib.h>
 #import <string.h>
 
-// AUSoundIsolation is available since iOS 16. Newer versions have more values than the SDK knows, so their
-// ranges are read first.
+// AUSoundIsolation is available since iOS 16. It is for speech, these are what Apple Music sets to use its
+// own model, which is trained with songs and has two channels.
 static const OSType kSoundIsolation = 'vois';
-static const AudioUnitParameterID kMixParameter = 0; // 100 is only the voice, negative values lower it
-static const AudioUnitParameterID kModelParameter = 1;
-static const float kHighQualityModel = 0;
-static const float kStandardModel = 1;
-
-// What Apple Music sets to use its own model, which is trained with songs
+static const AudioUnitParameterID kMixParameter = 0; // 0 is the original, 100 has no vocals
 static const AudioUnitParameterID kUsesTuningParameter = 0x17626;
 static const AudioUnitParameterID kTuningParameter = 0x17627;
 static const AudioUnitPropertyID kModelFileProperty = 30000;
 static const AudioUnitPropertyID kModelDirectoryProperty = 40000;
 static const AudioUnitPropertyID kDereverbFileProperty = 50000;
 
-enum { kMaxChannels = 2, kMaxFrames = 4096 };
+enum {
+    kChannels = 2,
+    kMaxFrames = 4096, // Processed at once
+    kDelayCapacity = 1 << 16 // Frames, a power of two
+};
+
+typedef struct {
+    AudioBufferList list;
+    AudioBuffer second;
+} StereoBuffers;
+
+#pragma mark - Unit
 
 struct YTMUVocalsUnit {
     AudioUnit unit;
-    bool isDirect;
-    float directMix; // The one without vocals, if direct
     float mix; // The last one that was set
-    float level; // At the end of the last buffer, only if subtracted
-    UInt32 channels;
-    UInt32 maxFrames;
+    UInt32 latency;
     Float64 sampleTime;
-    float *input[kMaxChannels];
-    float *output[kMaxChannels];
-    // The original, as late as the vocals. Only if subtracted.
-    float *delay[kMaxChannels];
-    UInt32 delayFrames;
-    UInt32 delayPosition;
+    float *input[kChannels]; // Only while it renders
 };
 
 static OSStatus provideInput(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time, UInt32 bus, UInt32 frames, AudioBufferList *buffers) {
     YTMUVocalsUnit *unit = context;
-    if (frames > unit->maxFrames) return kAudioUnitErr_TooManyFramesToProcess;
+    if (frames > kMaxFrames) return kAudioUnitErr_TooManyFramesToProcess;
     for (UInt32 i = 0; i < buffers->mNumberBuffers; i++) {
-        float *input = unit->input[i < unit->channels ? i : 0];
+        float *input = unit->input[i < kChannels ? i : 0];
         AudioBuffer *buffer = &buffers->mBuffers[i];
         if (buffer->mData) {
             memcpy(buffer->mData, input, frames * sizeof(float));
@@ -53,24 +50,6 @@ static OSStatus provideInput(void *context, AudioUnitRenderActionFlags *flags, c
     return noErr;
 }
 
-static OSStatus getRange(AudioUnit unit, AudioUnitParameterID parameter, float *minimum, float *maximum) {
-    AudioUnitParameterInfo info = {0};
-    UInt32 size = sizeof(info);
-    OSStatus status = AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, parameter, &info, &size);
-    if (status != noErr) return status;
-    if ((info.flags & kAudioUnitParameterFlag_CFNameRelease) && info.cfNameString) CFRelease(info.cfNameString);
-    *minimum = info.minValue;
-    *maximum = info.maxValue;
-    return noErr;
-}
-
-static OSStatus setMix(YTMUVocalsUnit *unit, float mix) {
-    if (mix == unit->mix) return noErr;
-    OSStatus status = AudioUnitSetParameter(unit->unit, kMixParameter, kAudioUnitScope_Global, 0, mix, 0);
-    if (status == noErr) unit->mix = mix;
-    return status;
-}
-
 static OSStatus setString(AudioUnit unit, AudioUnitPropertyID property, const char *directory, const char *file) {
     CFStringRef string = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s%s"), directory, file);
     if (!string) return kAudioUnitErr_InvalidPropertyValue;
@@ -79,96 +58,48 @@ static OSStatus setString(AudioUnit unit, AudioUnitPropertyID property, const ch
     return status;
 }
 
-YTMUVocalsUnit *YTMUVocalsUnitCreate(const AudioStreamBasicDescription *format, UInt32 maxFrames, YTMUVocalsModel model, const char *directory, YTMUVocalsError *error) {
-    bool isMusic = model == YTMUVocalsModelMusic;
-    bool isFloat = format->mFormatID == kAudioFormatLinearPCM && (format->mFormatFlags & kAudioFormatFlagIsFloat) && format->mBitsPerChannel == 32;
-    bool isSeparate = (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) || format->mChannelsPerFrame == 1;
-    if (!isFloat || !isSeparate || format->mChannelsPerFrame < (isMusic ? 2 : 1) || format->mChannelsPerFrame > kMaxChannels || maxFrames == 0) {
-        *error = (YTMUVocalsError){"audio", kAudioUnitErr_FormatNotSupported};
-        return NULL;
-    }
-    if (isMusic && !directory) {
-        *error = (YTMUVocalsError){"no model", 0};
-        return NULL;
-    }
-
+YTMUVocalsUnit *YTMUVocalsUnitCreate(Float64 sampleRate, const char *directory, YTMUVocalsError *error) {
     AudioComponentDescription description = {.componentType = kAudioUnitType_Effect, .componentSubType = kSoundIsolation, .componentManufacturer = kAudioUnitManufacturer_Apple};
     AudioComponent component = AudioComponentFindNext(NULL, &description);
-    if (!component) {
-        *error = (YTMUVocalsError){"component", kAudioUnitErr_InvalidElement};
-        return NULL;
-    }
-
-    YTMUVocalsUnit *unit = calloc(1, sizeof(YTMUVocalsUnit));
+    YTMUVocalsUnit *unit = component && directory ? calloc(1, sizeof(YTMUVocalsUnit)) : NULL;
     if (!unit) {
-        *error = (YTMUVocalsError){"memory", -1};
+        *error = (YTMUVocalsError){component ? "model" : "component", kAudioUnitErr_InvalidElement};
         return NULL;
     }
-    unit->channels = format->mChannelsPerFrame;
-    unit->maxFrames = maxFrames < kMaxFrames ? maxFrames : kMaxFrames;
     unit->mix = NAN;
-    unit->level = 1;
 
-    float minimum = 0, maximum = 0;
-    UInt32 size = 0;
-    Float64 latency = 0;
+    AudioStreamBasicDescription format = {
+        .mSampleRate = sampleRate,
+        .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved,
+        .mBytesPerPacket = sizeof(float),
+        .mFramesPerPacket = 1,
+        .mBytesPerFrame = sizeof(float),
+        .mChannelsPerFrame = kChannels,
+        .mBitsPerChannel = 32
+    };
+    UInt32 maxFrames = kMaxFrames;
     AURenderCallbackStruct callback = {provideInput, unit};
+    Float64 latency = 0;
+    UInt32 size = sizeof(latency);
     #define TRY(name, call) do { OSStatus result = (call); if (result != noErr) { *error = (YTMUVocalsError){name, result}; goto failed; } } while (0)
 
     TRY("open", AudioComponentInstanceNew(component, &unit->unit));
-
-    float value = model == YTMUVocalsModelVoiceHigh ? kHighQualityModel : kStandardModel;
-    if (isMusic) {
-        // The result of this model is the music and not the voice
-        unit->isDirect = true;
-        unit->directMix = 100;
-    } else {
-        TRY("model range", getRange(unit->unit, kModelParameter, &minimum, &maximum));
-        if (value < minimum || value > maximum) {
-            *error = (YTMUVocalsError){"model", kAudioUnitErr_InvalidParameterValue};
-            goto failed;
-        }
-        TRY("mix range", getRange(unit->unit, kMixParameter, &minimum, &maximum));
-        unit->isDirect = minimum < -1;
-        unit->directMix = minimum;
-    }
-
-    for (int scope = 0; scope < 2; scope++) {
-        TRY("format", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_StreamFormat, scope == 0 ? kAudioUnitScope_Input : kAudioUnitScope_Output, 0, format, sizeof(*format)));
-    }
-    TRY("frames", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &unit->maxFrames, sizeof(unit->maxFrames)));
+    TRY("input format", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format, sizeof(format)));
+    TRY("output format", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &format, sizeof(format)));
+    TRY("frames", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &maxFrames, sizeof(maxFrames)));
     TRY("input", AudioUnitSetProperty(unit->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback)));
-    if (isMusic) {
-        TRY("model file", setString(unit->unit, kModelFileProperty, directory, "/aufx-nnet-appl.plist"));
-        TRY("model directory", setString(unit->unit, kModelDirectoryProperty, directory, ""));
-        TRY("dereverb", setString(unit->unit, kDereverbFileProperty, "", "")); // Off
-        TRY("tuning", AudioUnitSetParameter(unit->unit, kUsesTuningParameter, kAudioUnitScope_Global, 0, 1, 0));
-        TRY("tuning", AudioUnitSetParameter(unit->unit, kTuningParameter, kAudioUnitScope_Global, 0, 0, 0));
-    } else {
-        TRY("model", AudioUnitSetParameter(unit->unit, kModelParameter, kAudioUnitScope_Global, 0, value, 0));
-    }
+    TRY("model file", setString(unit->unit, kModelFileProperty, directory, "/aufx-nnet-appl.plist"));
+    TRY("model directory", setString(unit->unit, kModelDirectoryProperty, directory, ""));
+    TRY("dereverb", setString(unit->unit, kDereverbFileProperty, "", "")); // Off
+    TRY("tuning", AudioUnitSetParameter(unit->unit, kUsesTuningParameter, kAudioUnitScope_Global, 0, 1, 0));
+    TRY("tuning", AudioUnitSetParameter(unit->unit, kTuningParameter, kAudioUnitScope_Global, 0, 0, 0));
     TRY("start", AudioUnitInitialize(unit->unit));
-    TRY("mix", setMix(unit, unit->isDirect ? 0 : maximum));
-
-    if (!unit->isDirect) {
-        size = sizeof(latency);
-        TRY("latency", AudioUnitGetProperty(unit->unit, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &latency, &size));
-        if (!(latency >= 0 && latency < 5)) {
-            *error = (YTMUVocalsError){"latency", kAudioUnitErr_InvalidPropertyValue};
-            goto failed;
-        }
-        unit->delayFrames = (UInt32)lround(latency * format->mSampleRate);
-    }
     #undef TRY
 
-    for (UInt32 i = 0; i < unit->channels; i++) {
-        unit->input[i] = calloc(unit->maxFrames, sizeof(float));
-        unit->output[i] = calloc(unit->maxFrames, sizeof(float));
-        unit->delay[i] = calloc(unit->delayFrames + 1, sizeof(float));
-        if (!unit->input[i] || !unit->output[i] || !unit->delay[i]) {
-            *error = (YTMUVocalsError){"memory", -1};
-            goto failed;
-        }
+    // Only makes the change to the original smoother
+    if (AudioUnitGetProperty(unit->unit, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &latency, &size) == noErr && latency > 0) {
+        unit->latency = (UInt32)fmin(round(latency * sampleRate), kDelayCapacity - kMaxFrames);
     }
     *error = (YTMUVocalsError){NULL, noErr};
     return unit;
@@ -184,97 +115,181 @@ void YTMUVocalsUnitFree(YTMUVocalsUnit *unit) {
         AudioUnitUninitialize(unit->unit);
         AudioComponentInstanceDispose(unit->unit);
     }
-    for (UInt32 i = 0; i < kMaxChannels; i++) {
-        free(unit->input[i]);
-        free(unit->output[i]);
-        free(unit->delay[i]);
-    }
     free(unit);
 }
 
-void YTMUVocalsUnitReset(YTMUVocalsUnit *unit) {
-    AudioUnitReset(unit->unit, kAudioUnitScope_Global, 0);
-    for (UInt32 i = 0; i < unit->channels; i++) {
-        memset(unit->delay[i], 0, (unit->delayFrames + 1) * sizeof(float));
-    }
-    unit->delayPosition = 0;
+UInt32 YTMUVocalsUnitGetLatency(const YTMUVocalsUnit *unit) {
+    return unit->latency;
 }
 
-// Writes the result over the output
-static void subtract(YTMUVocalsUnit *unit, UInt32 frames, float level) {
-    float step = (level - unit->level) / frames; // Without steps, which could be heard
-    UInt32 position = unit->delayPosition;
-    for (UInt32 i = 0; i < unit->channels; i++) {
-        float *input = unit->input[i], *output = unit->output[i], *delay = unit->delay[i];
-        position = unit->delayPosition;
-        for (UInt32 frame = 0; frame < frames; frame++) {
-            float original = input[frame];
-            if (unit->delayFrames > 0) {
-                original = delay[position];
-                delay[position] = input[frame];
-                if (++position == unit->delayFrames) position = 0;
-            }
-            output[frame] = original - (1 - (unit->level + step * (frame + 1))) * output[frame];
-        }
-    }
-    unit->delayPosition = position;
-    unit->level = level;
-}
-
-static OSStatus processSlice(YTMUVocalsUnit *unit, UInt32 frames, float level) {
-    if (unit->isDirect) {
-        OSStatus status = setMix(unit, unit->directMix * (1 - level));
+static OSStatus renderUnit(YTMUVocalsUnit *unit, float *input[kChannels], float *output[kChannels], UInt32 frames, float level) {
+    float mix = 100 * (1 - level);
+    if (mix != unit->mix) {
+        OSStatus status = AudioUnitSetParameter(unit->unit, kMixParameter, kAudioUnitScope_Global, 0, mix, 0);
         if (status != noErr) return status;
+        unit->mix = mix;
     }
 
-    struct {
-        AudioBufferList list;
-        AudioBuffer second;
-    } output = {0};
-    output.list.mNumberBuffers = unit->channels;
-    AudioBuffer *buffers = output.list.mBuffers;
-    for (UInt32 i = 0; i < unit->channels; i++) {
-        buffers[i] = (AudioBuffer){.mNumberChannels = 1, .mDataByteSize = frames * sizeof(float), .mData = unit->output[i]};
+    StereoBuffers buffers = {.list.mNumberBuffers = kChannels};
+    AudioBuffer *outputs = buffers.list.mBuffers;
+    for (UInt32 i = 0; i < kChannels; i++) {
+        unit->input[i] = input[i];
+        outputs[i] = (AudioBuffer){.mNumberChannels = 1, .mDataByteSize = frames * sizeof(float), .mData = output[i]};
     }
-
     AudioTimeStamp time = {.mSampleTime = unit->sampleTime, .mFlags = kAudioTimeStampSampleTimeValid};
     AudioUnitRenderActionFlags flags = 0;
-    OSStatus status = AudioUnitRender(unit->unit, &flags, &time, 0, frames, &output.list);
+    OSStatus status = AudioUnitRender(unit->unit, &flags, &time, 0, frames, &buffers.list);
     if (status != noErr) return status;
     unit->sampleTime += frames;
 
-    for (UInt32 i = 0; i < unit->channels; i++) {
+    for (UInt32 i = 0; i < kChannels; i++) {
         // It may have used its own buffers
-        if (buffers[i].mData && buffers[i].mData != unit->output[i]) memcpy(unit->output[i], buffers[i].mData, frames * sizeof(float));
-    }
-    if (!unit->isDirect) subtract(unit, frames, level);
-
-    for (UInt32 i = 0; i < unit->channels; i++) {
+        if (outputs[i].mData && outputs[i].mData != output[i]) memcpy(output[i], outputs[i].mData, frames * sizeof(float));
         for (UInt32 frame = 0; frame < frames; frame++) {
-            if (!isfinite(unit->output[i][frame])) return kAudioUnitErr_Uninitialized;
+            if (!isfinite(output[i][frame])) return kAudioUnitErr_Uninitialized;
         }
     }
     return noErr;
 }
 
-OSStatus YTMUVocalsUnitProcess(YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level) {
-    if (buffers->mNumberBuffers < unit->channels) return kAudioUnitErr_FormatNotSupported;
+#pragma mark - Mixer
+
+struct YTMUVocalsMixer {
+    UInt32 channels;
+    UInt32 fadeFrames;
+    UInt32 warmUpFrames;
+
+    float *history[kChannels]; // The last frames of the original
+    UInt32 position; // In it, of the next frame
+    UInt32 delay;
+    float *input[kChannels], *output[kChannels];
+
+    const YTMUVocalsUnit *failedUnit;
+    bool isFresh; // Nothing was heard yet, so nothing has to fade
+    bool isRunning; // The unit gets all frames
+    UInt32 framesToWait; // Until its result is good
+    float level; // The last one of the unit, which it keeps while the original takes over
+    float share; // Of the result in what is heard, the rest is the original
+};
+
+bool YTMUVocalsMixerSupports(const AudioStreamBasicDescription *format) {
+    bool isFloat = format->mFormatID == kAudioFormatLinearPCM && (format->mFormatFlags & kAudioFormatFlagIsFloat) && format->mBitsPerChannel == 32;
+    bool isSeparate = (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) || format->mChannelsPerFrame == 1;
+    return isFloat && isSeparate && format->mChannelsPerFrame >= 1 && format->mChannelsPerFrame <= kChannels;
+}
+
+YTMUVocalsMixer *YTMUVocalsMixerCreate(const AudioStreamBasicDescription *format, UInt32 delay) {
+    YTMUVocalsMixer *mixer = YTMUVocalsMixerSupports(format) ? calloc(1, sizeof(YTMUVocalsMixer)) : NULL;
+    if (!mixer) return NULL;
+    mixer->channels = format->mChannelsPerFrame;
+    mixer->fadeFrames = (UInt32)fmax(1, format->mSampleRate * 0.05);
+    mixer->warmUpFrames = (UInt32)(format->mSampleRate * 0.15);
+    mixer->delay = delay < kDelayCapacity - kMaxFrames ? delay : kDelayCapacity - kMaxFrames;
+    mixer->isFresh = true;
+    for (UInt32 i = 0; i < kChannels; i++) {
+        mixer->history[i] = calloc(kDelayCapacity, sizeof(float));
+        mixer->input[i] = calloc(kMaxFrames, sizeof(float));
+        mixer->output[i] = calloc(kMaxFrames, sizeof(float));
+        if (!mixer->history[i] || !mixer->input[i] || !mixer->output[i]) {
+            YTMUVocalsMixerFree(mixer);
+            return NULL;
+        }
+    }
+    return mixer;
+}
+
+void YTMUVocalsMixerFree(YTMUVocalsMixer *mixer) {
+    if (!mixer) return;
+    for (UInt32 i = 0; i < kChannels; i++) {
+        free(mixer->history[i]);
+        free(mixer->input[i]);
+        free(mixer->output[i]);
+    }
+    free(mixer);
+}
+
+void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer) {
+    for (UInt32 i = 0; i < kChannels; i++) {
+        memset(mixer->history[i], 0, kDelayCapacity * sizeof(float));
+    }
+    mixer->isFresh = true;
+    mixer->isRunning = false; // Resets the unit
+}
+
+static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float *buffers[kChannels], UInt32 frames, float level) {
+    if (unit && unit == mixer->failedUnit) unit = NULL;
+    bool isOn = unit && level < 1;
+
+    if (mixer->isFresh) {
+        mixer->share = isOn ? 1 : 0;
+        if (isOn) mixer->delay = unit->latency;
+    } else if (!unit) {
+        mixer->share = 0;
+    }
+
+    // The unit also runs until the original has taken over
+    OSStatus status = noErr;
+    if (isOn || mixer->share > 0) {
+        if (!mixer->isRunning) {
+            AudioUnitReset(unit->unit, kAudioUnitScope_Global, 0);
+            mixer->framesToWait = mixer->isFresh ? 0 : unit->latency + mixer->warmUpFrames;
+            mixer->isRunning = true;
+        }
+        for (UInt32 i = 0; i < kChannels; i++) {
+            memcpy(mixer->input[i], buffers[i < mixer->channels ? i : 0], frames * sizeof(float));
+        }
+        if (isOn) mixer->level = level;
+        status = renderUnit(unit, mixer->input, mixer->output, frames, mixer->level);
+        if (status != noErr) {
+            mixer->failedUnit = unit;
+            mixer->isRunning = false;
+            mixer->share = 0;
+        }
+    } else {
+        mixer->isRunning = false;
+    }
+    mixer->isFresh = false;
+
+    bool isReady = mixer->isRunning && mixer->framesToWait == 0;
+    float target = isOn && isReady ? 1 : 0;
+    float step = 1.0f / mixer->fadeFrames;
+    float share = mixer->share;
+    for (UInt32 i = 0; i < mixer->channels; i++) {
+        float *history = mixer->history[i], *result = mixer->output[i], *buffer = buffers[i];
+        share = mixer->share;
+        for (UInt32 frame = 0; frame < frames; frame++) {
+            UInt32 position = mixer->position + frame;
+            history[position % kDelayCapacity] = buffer[frame];
+            float original = history[(position - mixer->delay) % kDelayCapacity];
+            if (share < target) {
+                share = fminf(share + step, target);
+            } else if (share > target) {
+                share = fmaxf(share - step, target);
+            }
+            buffer[frame] = share > 0 ? original + share * (result[frame] - original) : original;
+        }
+    }
+    mixer->position = (mixer->position + frames) % kDelayCapacity;
+    mixer->share = share;
+    // The original can't be heard now, so it can move to the same time as the result
+    if (share == 1) mixer->delay = unit->latency;
+    mixer->framesToWait -= frames < mixer->framesToWait ? frames : mixer->framesToWait;
+    return status;
+}
+
+OSStatus YTMUVocalsMixerProcess(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level) {
+    if (buffers->mNumberBuffers < mixer->channels) return kAudioUnitErr_FormatNotSupported;
     level = fminf(fmaxf(level, 0), 1);
+    OSStatus result = noErr;
     for (UInt32 offset = 0; offset < frames;) {
-        UInt32 count = frames - offset < unit->maxFrames ? frames - offset : unit->maxFrames;
-        for (UInt32 i = 0; i < unit->channels; i++) {
-            memcpy(unit->input[i], (float *)buffers->mBuffers[i].mData + offset, count * sizeof(float));
+        UInt32 count = frames - offset < kMaxFrames ? frames - offset : kMaxFrames;
+        float *slices[kChannels] = {NULL};
+        for (UInt32 i = 0; i < mixer->channels; i++) {
+            slices[i] = (float *)buffers->mBuffers[i].mData + offset;
         }
-        OSStatus status = processSlice(unit, count, level);
-        if (status != noErr) return status;
-        for (UInt32 i = 0; i < unit->channels; i++) {
-            memcpy((float *)buffers->mBuffers[i].mData + offset, unit->output[i], count * sizeof(float));
-        }
+        OSStatus status = processSlice(mixer, unit, slices, count, level);
+        if (status != noErr) result = status;
         offset += count;
     }
-    return noErr;
-}
-
-bool YTMUVocalsUnitIsDirect(const YTMUVocalsUnit *unit) {
-    return unit->isDirect;
+    return result;
 }

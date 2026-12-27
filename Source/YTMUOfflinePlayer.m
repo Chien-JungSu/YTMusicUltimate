@@ -539,7 +539,6 @@ static void saveSetting(NSString *key, NSInteger value) {
 - (void)didProgress {
     AVPlayerItem *item = self.player.currentItem;
     if (item.status == AVPlayerItemStatusReadyToPlay && self.currentTime > 0) self.failuresInARow = 0;
-    [YTMUVocals didProgress];
 
     // The duration is not known yet when a song starts
     NSNumber *shownDuration = [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo[MPMediaItemPropertyPlaybackDuration];
