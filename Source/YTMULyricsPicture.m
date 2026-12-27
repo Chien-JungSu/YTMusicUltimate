@@ -12,6 +12,7 @@
 static const CGSize kPictureSize = {960, 240};
 static const NSTimeInterval kOpenInterval = 0.05;
 static const NSUInteger kOpenAttempts = 120;
+static const NSUInteger kAttemptsPerRequest = 6; // Several in a row can keep AVKit from saying that it started
 static NSString *const kKindKey = @"YTMUltimateLyricsPictureKind";
 
 @interface YTMULyricsPictureView : UIView
@@ -39,7 +40,9 @@ API_AVAILABLE(ios(15.0))
 @property (nonatomic, strong) NSDate *pauseDate;
 @property (nonatomic) BOOL isOpening; // By hand, once it is possible
 @property (nonatomic) BOOL isStarting;
+@property (nonatomic) BOOL isShown; // From the start of its animation, AVKit doesn't always say that it ended
 @property (nonatomic) NSUInteger openAttempt;
+@property (nonatomic) NSUInteger lastRequest; // The attempt it was in
 @property (nonatomic) NSUInteger startCount;
 @property (nonatomic, strong) NSError *startError;
 @property (nonatomic) BOOL wasOpenedByHand;
@@ -63,13 +66,19 @@ API_AVAILABLE(ios(15.0))
     return (AVSampleBufferDisplayLayer *)self.view.layer;
 }
 
+- (BOOL)isActive {
+    return self.isShown || self.controller.isPictureInPictureActive;
+}
+
 - (void)update {
     // Songs without lyrics keep it open, so that it is still there for the next one
     BOOL isOn = [YTMUNowLyrics isOn:YTMULyricsInPictureInPicture] && [YTMUOfflinePlayer sharedInstance].isActive;
-    BOOL isActive = self.controller.isPictureInPictureActive;
     if (isOn && !self.controller) [self setUp];
     self.controller.canStartPictureInPictureAutomaticallyFromInline = isOn && YTMUNowLyrics.isAvailable;
-    if (!isOn && isActive) [self.controller stopPictureInPicture];
+    if (!isOn && self.isActive) {
+        [self.controller stopPictureInPicture];
+        self.isShown = NO;
+    }
     if (isOn) [self drawIfNeeded];
 }
 
@@ -115,10 +124,11 @@ API_AVAILABLE(ios(15.0))
 
 - (void)open {
     [self update];
-    if (self.isOpening || self.controller.isPictureInPictureActive) return;
+    if (self.isOpening || self.isActive) return;
     self.isOpening = YES;
     self.isStarting = NO;
     self.openAttempt = 0;
+    self.lastRequest = 0;
     self.startCount = 0;
     self.startError = nil;
     self.openDate = [NSDate date];
@@ -134,23 +144,40 @@ API_AVAILABLE(ios(15.0))
         self.isOpening = NO;
         return;
     }
+    if (self.controller.isPictureInPictureActive && self.openAttempt > self.lastRequest + 20) { // Nothing failed for a second
+        [self didOpen];
+        return;
+    }
     if (self.openAttempt++ >= kOpenAttempts) {
-        self.isOpening = NO;
-        [self showOpenError];
+        if (self.isStarting) { // It is there, or there would have been an error
+            [self didOpen];
+        } else {
+            self.isOpening = NO;
+            [self showOpenError];
+        }
         return;
     }
 
     if (!self.isStarting) {
         if (!self.controller) [self setUp];
         else if (self.openAttempt == kOpenAttempts / 2) [self useCallController:self.controller != self.callController]; // Maybe the other one works
-        if (self.controller.isPictureInPicturePossible) {
+        BOOL isWaiting = self.lastRequest > 0 && self.openAttempt - self.lastRequest < kAttemptsPerRequest;
+        if (self.controller.isPictureInPicturePossible && !isWaiting && !self.isActive) {
             self.startCount++;
+            self.lastRequest = self.openAttempt;
             [self.controller startPictureInPicture];
         }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kOpenInterval * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self tryToOpen];
     });
+}
+
+- (void)didOpen {
+    self.isOpening = NO;
+    self.isStarting = NO;
+    [[NSUserDefaults standardUserDefaults] setBool:self.controller == self.callController forKey:kKindKey]; // This one works
+    [self draw];
 }
 
 - (void)showOpenError {
@@ -210,17 +237,17 @@ API_AVAILABLE(ios(15.0))
 
 // What was drawn can get lost when the app goes to the background
 - (void)playerDidProgress {
-    if (self.controller.isPictureInPictureActive && -self.drawDate.timeIntervalSinceNow > 2) [self draw];
+    if (self.isActive && -self.drawDate.timeIntervalSinceNow > 2) [self draw];
 }
 
 - (void)didEnterBackground {
-    if (self.controller.canStartPictureInPictureAutomaticallyFromInline && !self.controller.isPictureInPictureActive && [YTMUOfflinePlayer sharedInstance].isPlaying) {
+    if (self.controller.canStartPictureInPictureAutomaticallyFromInline && !self.isActive && [YTMUOfflinePlayer sharedInstance].isPlaying) {
         [self.controller startPictureInPicture];
     }
 }
 
 - (void)didBecomeActive {
-    if (self.controller.isPictureInPictureActive && !self.wasOpenedByHand) [self.controller stopPictureInPicture];
+    if (self.isActive && !self.wasOpenedByHand) [self.controller stopPictureInPicture];
 }
 
 #pragma mark - Drawing
@@ -359,20 +386,21 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
     self.isStarting = YES;
+    self.isShown = YES;
     self.isRestoring = NO;
+    self.wasOpenedByHand = self.isOpening;
 }
 
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
-    self.wasOpenedByHand = self.isOpening;
-    [[NSUserDefaults standardUserDefaults] setBool:controller == self.callController forKey:kKindKey]; // This one works
-    self.isOpening = NO;
-    self.isStarting = NO;
+    self.isShown = YES;
+    [self didOpen];
     if (![YTMUNowLyrics isOn:YTMULyricsInPictureInPicture]) [controller stopPictureInPicture]; // Turned off in the meantime
-    [self draw];
 }
 
 // Closing the window pauses it as well, but only the lyrics are meant to be closed
 - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
+    self.isShown = NO;
+    self.isStarting = NO;
     if (self.pauseDate && -self.pauseDate.timeIntervalSinceNow < 1) [[YTMUOfflinePlayer sharedInstance] play];
     self.pauseDate = nil;
 
@@ -388,6 +416,7 @@ static void drawText(NSString *text, CGRect rect, CGFloat size, CGFloat minimumS
 - (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {
     NSLog(@"[YTMusicUltimate] Picture in Picture: %@", error);
     self.isStarting = NO; // Tried again
+    self.isShown = NO;
     self.startError = error;
 }
 
