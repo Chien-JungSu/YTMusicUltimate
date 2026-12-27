@@ -21,16 +21,16 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 @implementation YTMUNowLyrics
 
 + (void)start {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-        [center addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
-        [center addObserver:self selector:@selector(updateLine) name:YTMUOfflinePlayerDidProgress object:nil];
-        [center addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
-        [center addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
-        [YTMULyricsPicture start];
-        [self playerDidChange];
-    });
+    static BOOL isStarted; // Not dispatch_once, the notification of the first song may lead here again
+    if (isStarted) return;
+    isStarted = YES;
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
+    [center addObserver:self selector:@selector(updateLine) name:YTMUOfflinePlayerDidProgress object:nil];
+    [center addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
+    [center addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
+    [YTMULyricsPicture start];
+    [self playerDidChange];
 }
 
 + (NSString *)keyOfOption:(YTMULyricsOption)option {

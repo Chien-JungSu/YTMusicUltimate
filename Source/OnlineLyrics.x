@@ -66,12 +66,12 @@ static void updateTimer(void) {
     timer = nil;
     if (!isNeeded) return hideCaption();
 
-    [YTMUNowLyrics start];
     timer = [NSTimer timerWithTimeInterval:kInterval repeats:YES block:^(NSTimer *sender) {
         update();
     }];
     timer.tolerance = kInterval / 5;
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes]; // Also while something is scrolled
+    [YTMUNowLyrics start];
 }
 
 @implementation YTMUOnlineLyrics
