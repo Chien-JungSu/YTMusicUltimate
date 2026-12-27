@@ -7,7 +7,12 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ## 2026-12-27
 
+### Changed
+- Messages at the bottom are as wide as the floating tab bar.
+- The small text on the page for playlist downloads is brighter, on a darker background.
+
 ### Fixed
+- The option to hide the Library/Downloads button also removes the Downloads chip of the library, and the library no longer opens with the downloads.
 - Kanji that are written with look-alike radical symbols in some lyrics (⽌ instead of 止) now have readings.
 - Romaji keeps the double consonant of a small っ that is followed by a quotation mark: 「ぎゅっ」て is "gyut" te.
 - No more error message although the lyrics are shown in Picture in Picture.

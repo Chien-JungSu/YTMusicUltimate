@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import "YTMULibraryChips.h"
 
 static BOOL YTMU(NSString *key) {
     NSDictionary *YTMUltimateDict = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
@@ -11,6 +12,25 @@ static BOOL YTMU(NSString *key) {
 - (NSUInteger)leftButtonsCount;
 - (void)setMusicLogoVisible:(BOOL)isVisible;
 - (void)ytmu_showLogo;
+@end
+
+@interface YTIElementRenderer : NSObject
+@property (nonatomic, copy, readwrite) NSData *trackingParams;
+- (instancetype)initWithElementData:(NSData *)data;
+- (NSData *)elementData;
+@end
+
+@interface YTIChipCloudSupportedRenderers : NSObject
+- (NSData *)data;
+@end
+
+@interface YTIChipCloudRenderer : NSObject
+@property (nonatomic, strong, readwrite) NSMutableArray<YTIChipCloudSupportedRenderers *> *chipsArray;
+@end
+
+@interface YTICommand : NSObject
++ (YTICommand *)ytm_musicLibraryLandingNavigationEndpoint;
+- (NSData *)data;
 @end
 
 @interface QTMButton : UIButton
@@ -64,5 +84,43 @@ static BOOL hidesFilterButton() {
 %hook YTColdConfigMusicClientConfigImpl
 - (BOOL)enableLibraryContentSourceChipsClientChanges {
     return hidesFilterButton() ? NO : %orig;
+}
+%end
+
+// The server sends chips as well, one of them for the downloads
+%hook YTMSubheaderElementsView
+- (void)setEntry:(YTIElementRenderer *)entry {
+    if (hidesFilterButton() && [entry isKindOfClass:%c(YTIElementRenderer)]) {
+        NSData *data = [entry elementData];
+        NSData *newData = [data isKindOfClass:[NSData class]] ? [YTMULibraryChips withoutDownloads:data] : nil;
+        if (newData) {
+            YTIElementRenderer *newEntry = [[%c(YTIElementRenderer) alloc] initWithElementData:newData];
+            newEntry.trackingParams = entry.trackingParams;
+            if (newEntry) entry = newEntry;
+        }
+    }
+    %orig(entry);
+}
+%end
+
+%hook YTMChipCloudView
+- (void)setEntry:(YTIChipCloudRenderer *)entry {
+    if (hidesFilterButton() && [entry isKindOfClass:%c(YTIChipCloudRenderer)]) {
+        NSIndexSet *downloads = [entry.chipsArray indexesOfObjectsPassingTest:^BOOL(YTIChipCloudSupportedRenderers *chip, NSUInteger index, BOOL *stop) {
+            return [YTMULibraryChips isDownloads:[chip data]];
+        }];
+        // All of them are if this is the page of the downloads itself
+        if (downloads.count > 0 && downloads.count < entry.chipsArray.count) [entry.chipsArray removeObjectsAtIndexes:downloads];
+    }
+    %orig;
+}
+%end
+
+// The app opens the library where it was left, without the chip there would be no way back
+%hook YTMPivotBarViewController
+- (id)libraryLaunchNavigationCommandFromFallbackCommand:(id)fallback {
+    YTICommand *command = %orig;
+    if (!hidesFilterButton() || ![command isKindOfClass:%c(YTICommand)] || ![YTMULibraryChips isDownloads:[command data]]) return command;
+    return [%c(YTICommand) ytm_musicLibraryLandingNavigationEndpoint] ?: command;
 }
 %end

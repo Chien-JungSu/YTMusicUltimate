@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "YTMUGlass.h"
+#import "YTMUTabBar.h"
 
 // Liquid Glass for what the app shows for a moment: messages at the bottom, dialogs and hints.
 // The menus are in GlassSheets.x.
@@ -165,6 +166,23 @@ static void styleSnackbar(MDCSnackbarMessageView *view) {
 - (void)didMoveToWindow {
     %orig;
     if (self.window) styleSnackbar(self);
+}
+%end
+
+// As wide as the floating tab bar
+%hook MDCSnackbarOverlayView
+- (CGFloat)leadingMargin {
+    return YTMUGlass.isTabBarEnabled ? YTMUTabBar.margin : %orig;
+}
+
+- (CGFloat)trailingMargin {
+    return YTMUGlass.isTabBarEnabled ? YTMUTabBar.margin : %orig;
+}
+%end
+
+%hook GOOHUDOverlayView
+- (CGFloat)sideMargin {
+    return YTMUGlass.isTabBarEnabled ? YTMUTabBar.margin : %orig;
 }
 %end
 

@@ -80,10 +80,11 @@ static UIWindow *pageWindow;
         self.backgroundView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.backgroundView.contentMode = UIViewContentModeScaleAspectFill;
         self.backgroundView.clipsToBounds = YES;
-        self.backgroundView.alpha = 0.55; // Dark enough for white text on any cover
+        self.backgroundView.alpha = 0.4; // Dark enough for white text on any cover
         [self.view addSubview:self.backgroundView];
     }
 
+    UIColor *dimmed = [UIColor colorWithWhite:1.0 alpha:0.85]; // Readable on a bright cover too
     UILabel *titleLabel = [self labelWithStyle:UIFontTextStyleHeadline color:[UIColor whiteColor]];
     titleLabel.text = LOC(@"DOWNLOAD_PLAYLIST");
 
@@ -96,10 +97,10 @@ static UIWindow *pageWindow;
     self.countLabel = [self labelWithStyle:UIFontTextStyleLargeTitle color:[UIColor whiteColor]];
     self.songLabel = [self labelWithStyle:UIFontTextStyleHeadline color:[UIColor whiteColor]];
     self.songLabel.numberOfLines = 2;
-    self.authorLabel = [self labelWithStyle:UIFontTextStyleSubheadline color:[UIColor lightGrayColor]];
+    self.authorLabel = [self labelWithStyle:UIFontTextStyleSubheadline color:dimmed];
     self.authorLabel.numberOfLines = 1;
     self.statusLabel = [self labelWithStyle:UIFontTextStyleSubheadline color:[UIColor whiteColor]];
-    self.hintLabel = [self labelWithStyle:UIFontTextStyleFootnote color:[UIColor grayColor]];
+    self.hintLabel = [self labelWithStyle:UIFontTextStyleFootnote color:dimmed];
     self.hintLabel.text = LOC(@"PLAYLIST_KEEP_OPEN");
 
     self.progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
