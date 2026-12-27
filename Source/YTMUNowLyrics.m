@@ -4,6 +4,7 @@
 #import "YTMULyricsPicture.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUAutoDownloader.h"
+#import "Headers/Localization.h"
 
 NSNotificationName const YTMUNowLyricsDidChange = @"YTMUNowLyricsDidChange";
 
@@ -14,6 +15,10 @@ static YTMUOfflineSong *currentSong; // Also of the app, if it is saved
 static NSString *appVideoID; // nil while the offline player is active
 static BOOL isAppVideoKnown; // Its lyrics were loaded or requested
 static NSTimeInterval appTime;
+static YTMULyricsSource *appSource;
+static YTMULyricsResult appResult; // Of the last search
+static BOOL isSearchingForApp;
+static YTMULyrics *allLyrics; // Also without times
 static YTMULyrics *lyrics;
 static NSInteger currentIndex = -1;
 static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are needed
@@ -60,7 +65,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 
 + (void)playerDidChange {
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
-    if (appVideoID && !player.isActive && [self isOn:YTMULyricsInPlayer]) return;
+    if (appVideoID && !player.isActive) return;
     YTMUOfflineSong *song = player.isActive && [self isNeeded] ? player.currentSong : nil;
     if (song == currentSong && !appVideoID) return;
     appVideoID = nil;
@@ -71,18 +76,24 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     currentSong = song;
     [self setLyrics:song ? [YTMULyrics savedForSong:song] : nil];
     // They are shown once they are saved
-    if (song && [YTMULyrics shouldFetchForSong:song]) [YTMULyrics fetchForSong:song completion:^(YTMULyricsResult result) {}];
+    if (!song || ![YTMULyrics shouldFetchForSong:song]) return;
+    isSearchingForApp = YES;
+    [YTMULyrics fetchForSong:song completion:^(YTMULyricsResult result) {
+        if (song == currentSong) [self didSearchForApp:result];
+    }];
 }
 
 + (void)updateForApp {
     YTMUAutoDownloader *app = [YTMUAutoDownloader sharedInstance];
     NSString *videoID = app.appVideoID;
-    if (videoID.length == 0 || [YTMUOfflinePlayer sharedInstance].isActive || ![self isOn:YTMULyricsInPlayer]) return;
+    if (videoID.length == 0 || [YTMUOfflinePlayer sharedInstance].isActive) return;
 
     if (![videoID isEqualToString:appVideoID]) {
         appVideoID = [videoID copy];
         isAppVideoKnown = NO;
         appTime = 0;
+        appSource = nil;
+        isSearchingForApp = YES;
         [self setSong:nil];
     }
     [app getOpenSong:^(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration) {
@@ -97,30 +108,60 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 
 + (void)loadVideoID:(NSString *)videoID title:(NSString *)title artist:(NSString *)artist duration:(NSTimeInterval)duration {
     YTMUOfflineSong *savedSong = [[YTMUAutoDownloader sharedInstance] savedSongOfApp];
-    if (savedSong) return [self setSong:savedSong];
+    isSearchingForApp = NO;
+    appResult = YTMULyricsNotFound; // Also if they were searched before
+    if (savedSong) {
+        appSource = [YTMULyricsSource sourceForSong:savedSong];
+        return [self setSong:savedSong];
+    }
 
+    appSource = [YTMULyricsSource sourceForVideoID:videoID artist:artist title:title duration:duration];
     YTMULyrics *cachedLyrics = [YTMULyrics cachedForVideoID:videoID];
     if (cachedLyrics) return [self setLyrics:cachedLyrics];
-    [YTMULyrics fetchForVideoID:videoID artist:artist title:title duration:duration completion:^(YTMULyricsResult result) {
-        if (result == YTMULyricsFound && !currentSong && [videoID isEqualToString:appVideoID]) [self setLyrics:[YTMULyrics cachedForVideoID:videoID]];
+    isSearchingForApp = YES;
+    [YTMULyrics fetchForAppSource:appSource completion:^(YTMULyricsResult result) { // They are shown once they are saved
+        if ([videoID isEqualToString:appVideoID] && !currentSong) [self didSearchForApp:result];
     }];
 }
 
-+ (void)didSaveLyrics:(NSNotification *)notification {
-    if (currentSong && [notification.object isEqual:currentSong.name]) [self setLyrics:[YTMULyrics savedForSong:currentSong]];
++ (void)didSearchForApp:(YTMULyricsResult)result {
+    isSearchingForApp = NO;
+    appResult = result;
 }
 
-// The readings are part of the lyrics
-+ (void)japaneseDidChange {
++ (void)retryForApp {
+    if (!isSearchingForApp && !allLyrics && appResult == YTMULyricsFailed) isAppVideoKnown = NO;
+}
+
++ (NSString *)statusOfApp {
+    if (allLyrics) return nil;
+    return LOC(isSearchingForApp ? @"LYRICS_SEARCHING" : appResult == YTMULyricsFailed ? @"LYRICS_FAILED" : @"LYRICS_NOT_FOUND");
+}
+
++ (YTMULyricsSource *)sourceOfApp {
+    return appVideoID ? appSource : nil;
+}
+
++ (void)didSaveLyrics:(NSNotification *)notification {
     if (currentSong) {
-        [self setLyrics:[YTMULyrics savedForSong:currentSong]];
-    } else if (appVideoID) {
+        if ([notification.object isEqual:currentSong.name]) [self setLyrics:[YTMULyrics savedForSong:currentSong]];
+    } else if ([notification.object isEqual:appVideoID]) {
         [self setLyrics:[YTMULyrics cachedForVideoID:appVideoID]];
     }
 }
 
+// The readings are part of the lyrics
++ (void)japaneseDidChange {
+    if (allLyrics) [self setLyrics:[allLyrics reloaded]];
+}
+
++ (YTMULyrics *)lyricsOfApp {
+    return appVideoID ? allLyrics : nil;
+}
+
 + (void)setLyrics:(YTMULyrics *)newLyrics {
     currentWords = nil;
+    allLyrics = newLyrics.lines.count > 0 ? newLyrics : nil;
     lyrics = newLyrics.isSynced && newLyrics.lines.count > 0 ? newLyrics : nil;
     currentIndex = [self indexNow];
     [self didChange];

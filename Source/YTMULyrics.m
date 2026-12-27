@@ -490,7 +490,59 @@ static NSDictionary *bestResultForCover(NSString *title, NSTimeInterval duration
 
 #pragma mark -
 
+static NSTimeInterval durationOfFile(NSURL *url) {
+    NSTimeInterval duration = CMTimeGetSeconds([AVURLAsset URLAssetWithURL:url options:nil].duration);
+    return isfinite(duration) ? duration : 0;
+}
+
+@interface YTMULyricsSource ()
+@property (nonatomic, strong) YTMUOfflineSong *song; // nil if it isn't saved
+@property (nonatomic, copy) NSString *videoID; // nil if it isn't known
+@property (nonatomic, copy, readwrite) NSString *artist;
+@property (nonatomic, copy, readwrite) NSString *title;
+@property (nonatomic) NSTimeInterval videoDuration;
+@property (nonatomic, readonly) NSTimeInterval duration; // Reads the file of a saved song
+@end
+
+@implementation YTMULyricsSource
+
++ (instancetype)sourceForSong:(YTMUOfflineSong *)song {
+    YTMULyricsSource *source = [self sourceForVideoID:[YTMUAutoDownloader videoIDForName:song.name] artist:song.artist title:song.title duration:0];
+    source.song = song;
+    return source;
+}
+
++ (instancetype)sourceForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration {
+    YTMULyricsSource *source = [[self alloc] init];
+    source.videoID = videoID;
+    source.artist = artist ?: @"";
+    source.title = title ?: @"";
+    source.videoDuration = duration;
+    return source;
+}
+
+- (NSTimeInterval)duration {
+    return self.song ? durationOfFile(self.song.audioURL) : self.videoDuration;
+}
+
+@end
+
+@interface YTMULyrics ()
+@property (nonatomic, strong) NSURL *url; // Where they are saved
+@end
+
 @implementation YTMULyrics
+
++ (instancetype)lyricsAtURL:(NSURL *)url {
+    NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
+    YTMULyrics *lyrics = text.length > 0 ? [[self alloc] initWithText:text] : nil;
+    lyrics.url = url;
+    return lyrics;
+}
+
+- (instancetype)reloaded {
+    return [YTMULyrics lyricsAtURL:self.url] ?: self;
+}
 
 - (instancetype)initWithText:(NSString *)text {
     self = [super init];
@@ -578,12 +630,11 @@ static NSDictionary *bestResultForCover(NSString *title, NSTimeInterval duration
 }
 
 + (instancetype)savedForSong:(YTMUOfflineSong *)song {
-    NSString *text = [NSString stringWithContentsOfURL:song.lyricsURL encoding:NSUTF8StringEncoding error:nil];
-    return text.length > 0 ? [[self alloc] initWithText:text] : nil;
+    return [self lyricsAtURL:song.lyricsURL];
 }
 
-+ (BOOL)setReading:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song {
-    NSString *text = [NSString stringWithContentsOfURL:song.lyricsURL encoding:NSUTF8StringEncoding error:nil];
+- (BOOL)setReading:(NSString *)reading forWord:(NSString *)word {
+    NSString *text = [NSString stringWithContentsOfURL:self.url encoding:NSUTF8StringEncoding error:nil];
     if (!text) return NO;
 
     NSString *tag = [NSString stringWithFormat:@"%@%@=", kReadingTag, word];
@@ -594,15 +645,15 @@ static NSDictionary *bestResultForCover(NSString *title, NSTimeInterval duration
     if (reading) {
         [lines addObject:[NSString stringWithFormat:@"%@%@]", tag, reading]];
     } else {
-        [self saveReadingInAllSongs:nil forWord:word];
+        [YTMULyrics saveReadingInAllSongs:nil forWord:word];
     }
-    return [[lines componentsJoinedByString:@"\n"] writeToURL:song.lyricsURL atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    return [[lines componentsJoinedByString:@"\n"] writeToURL:self.url atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
-+ (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song {
+- (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word {
     // One of the song would be preferred
-    if (![self setReading:nil forWord:word ofSong:song]) return NO;
-    [self saveReadingInAllSongs:reading forWord:word];
+    if (![self setReading:nil forWord:word]) return NO;
+    [YTMULyrics saveReadingInAllSongs:reading forWord:word];
     return YES;
 }
 
@@ -637,11 +688,6 @@ static NSString *textOfResult(NSDictionary *result, NSTimeInterval duration) {
     if (syncedText.length > 0 && fabs(durationOf(result) - duration) <= kMaxDifference) return syncedText;
     if (plainText.length > 0) return plainText;
     return stringWithoutPattern(@"(?m)^(\\s*\\[[\\d:.]+\\])+[ \\t]*", syncedText);
-}
-
-static NSTimeInterval durationOfFile(NSURL *url) {
-    NSTimeInterval duration = CMTimeGetSeconds([AVURLAsset URLAssetWithURL:url options:nil].duration);
-    return isfinite(duration) ? duration : 0;
 }
 
 // The best of all sources. Without a videoID, a video of the song is searched.
@@ -698,42 +744,43 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
 }
 
 + (instancetype)cachedForVideoID:(NSString *)videoID {
-    NSString *text = [NSString stringWithContentsOfURL:[self cacheURLForVideoID:videoID] encoding:NSUTF8StringEncoding error:nil];
-    return text.length > 0 ? [[self alloc] initWithText:text] : nil;
+    return [self lyricsAtURL:[self cacheURLForVideoID:videoID]];
 }
 
-+ (void)fetchForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration completion:(void (^)(YTMULyricsResult))completion {
-    static NSString *lastVideoID;
++ (BOOL)saveText:(NSString *)text forVideoID:(NSString *)videoID {
+    NSURL *url = [self cacheURLForVideoID:videoID];
+    [[NSFileManager defaultManager] createDirectoryAtURL:url.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    if (text.length == 0 || ![text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]) return NO;
+    [[NSNotificationCenter defaultCenter] postNotificationName:YTMULyricsDidSave object:videoID];
+    return YES;
+}
+
++ (void)fetchForAppSource:(YTMULyricsSource *)source completion:(void (^)(YTMULyricsResult))completion {
+    static YTMULyricsSource *lastSource;
     @synchronized (self) {
-        lastVideoID = videoID;
+        lastSource = source;
     }
     dispatch_async([self requestQueue], ^{
         @synchronized (self) {
-            if (![lastVideoID isEqualToString:videoID]) return; // Skipped while others were requested
+            if (lastSource != source) return; // Skipped while others were requested
         }
         BOOL failed = NO;
-        NSDictionary *result = bestOfAll(videoID, artist ?: @"", title, duration, &failed);
-        NSString *text = result ? textOfResult(result, duration) : nil;
-        if (text.length > 0) {
-            NSURL *url = [self cacheURLForVideoID:videoID];
-            [[NSFileManager defaultManager] createDirectoryAtURL:url.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-            [text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        }
+        NSDictionary *result = bestOfAll(source.videoID, source.artist, source.title, source.duration, &failed);
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(text.length > 0 ? YTMULyricsFound : failed ? YTMULyricsFailed : YTMULyricsNotFound);
+            BOOL isChosen = [self cachedForVideoID:source.videoID] != nil; // By hand in the meantime
+            BOOL isFound = isChosen || (result && [self saveText:textOfResult(result, source.duration) forVideoID:source.videoID]);
+            completion(isFound ? YTMULyricsFound : failed ? YTMULyricsFailed : YTMULyricsNotFound);
         });
     });
 }
 
 #pragma mark - By hand
 
-+ (void)search:(NSString *)query forSong:(YTMUOfflineSong *)song completion:(void (^)(NSArray<NSDictionary *> *))completion {
-    NSURL *audioURL = song.audioURL;
-    NSString *artist = song.artist, *title = song.title;
-    NSString *videoID = [YTMUAutoDownloader videoIDForName:song.name];
++ (void)search:(NSString *)query forSource:(YTMULyricsSource *)source completion:(void (^)(NSArray<NSDictionary *> *))completion {
+    NSString *artist = source.artist, *title = source.title, *videoID = source.videoID;
 
     dispatch_async([self requestQueue], ^{
-        NSTimeInterval duration = durationOfFile(audioURL);
+        NSTimeInterval duration = source.duration;
         NSDictionary<NSString *, NSString *> *original;
         if (!videoID) original = youTubeSong(artist, title, duration);
         NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
@@ -759,10 +806,10 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
     return [NSString stringWithFormat:@"%@ - %@ (%ld:%02ld)%@", stringValue(result, @"artistName"), stringValue(result, @"trackName"), (long)(duration / 60), (long)(duration % 60), mark];
 }
 
-+ (BOOL)saveResult:(NSDictionary *)result forSong:(YTMUOfflineSong *)song {
-    NSString *text = textOfResult(result, durationOfFile(song.audioURL));
++ (BOOL)saveResult:(NSDictionary *)result forSource:(YTMULyricsSource *)source {
+    NSString *text = textOfResult(result, source.duration);
     if (isRomanized(result)) text = [text stringByAppendingFormat:@"\n%@", kKeepTag];
-    return [self saveText:text forSong:song];
+    return source.song ? [self saveText:text forSong:source.song] : [self saveText:text forVideoID:source.videoID];
 }
 
 #pragma mark - Downloading

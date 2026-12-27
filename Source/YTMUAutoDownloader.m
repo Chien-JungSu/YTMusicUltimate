@@ -182,6 +182,10 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     return [YTMUOfflineLibrary songForName:[name stringByReplacingOccurrencesOfString:@"/" withString:@""]];
 }
 
+- (void)seekAppToTime:(NSTimeInterval)time {
+    if ([self.playerVC.currentVideoID isEqualToString:self.playerVC.contentVideoID]) [self.playerVC seekToTime:time];
+}
+
 - (NSString *)appVideoID {
     return self.playerVC.contentVideoID;
 }

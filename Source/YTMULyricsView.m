@@ -2,6 +2,8 @@
 #import "YTMULyrics.h"
 #import "YTMULyricsLineView.h"
 #import "YTMUOfflinePlayer.h"
+#import "YTMUAutoDownloader.h"
+#import "YTMUNowLyrics.h"
 #import "YTMUFolderPicker.h"
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
@@ -119,6 +121,7 @@ static const CGFloat kGlassOptionSize = 44;
     ]];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
     return self;
 }
 
@@ -230,9 +233,17 @@ static const CGFloat kGlassOptionSize = 44;
     BOOL isOn = isFurigana ? !YTMUJapanese.showsFurigana : !YTMUJapanese.showsRomaji;
     if (isFurigana) YTMUJapanese.showsFurigana = isOn;
     else YTMUJapanese.showsRomaji = isOn;
-    [self updateOption:button isOn:isOn];
-    [self reloadLines];
     if (isOn) [self showToast:LOC(@"READING_HINT")];
+}
+
+// An option, maybe on the page of the other player, or a reading
+- (void)japaneseDidChange {
+    [self updateOption:self.furiganaButton isOn:YTMUJapanese.showsFurigana];
+    [self updateOption:self.romajiButton isOn:YTMUJapanese.showsRomaji];
+    if (!self.lyrics) return;
+    self.lyrics = [self.lyrics reloaded];
+    [self.words removeAllObjects];
+    [self reloadLines];
 }
 
 - (BOOL)showsFurigana {
@@ -310,11 +321,11 @@ static const CGFloat kGlassOptionSize = 44;
 }
 
 - (void)editReadingOfWord:(YTMUJapaneseWord *)word {
-    YTMUOfflineSong *song = self.song;
+    YTMULyrics *lyrics = self.lyrics;
     NSString *title = [NSString stringWithFormat:@"%@: %@", LOC(@"EDIT_READING"), word.text];
     [YTMUFolderPicker askNameWithTitle:title text:word.reading completion:^(NSString *text) {
         if ([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) {
-            [self didSetReading:[YTMULyrics setReading:nil forWord:word.text ofSong:song] ofSong:song];
+            [self didSetReading:[lyrics setReading:nil forWord:word.text]];
             return;
         }
 
@@ -324,19 +335,14 @@ static const CGFloat kGlassOptionSize = 44;
             return;
         }
         [YTMUFolderPicker chooseFrom:@[LOC(@"READING_THIS_SONG"), LOC(@"READING_ALL_SONGS")] title:[NSString stringWithFormat:@"%@（%@）", word.text, reading] completion:^(NSUInteger index) {
-            BOOL success = index == 0 ? [YTMULyrics setReading:reading forWord:word.text ofSong:song] : [YTMULyrics setReadingInAllSongs:reading forWord:word.text ofSong:song];
-            [self didSetReading:success ofSong:song];
+            [self didSetReading:index == 0 ? [lyrics setReading:reading forWord:word.text] : [lyrics setReadingInAllSongs:reading forWord:word.text]];
         }];
     }];
 }
 
-- (void)didSetReading:(BOOL)success ofSong:(YTMUOfflineSong *)song {
+- (void)didSetReading:(BOOL)success {
     if (!success) [self showToast:LOC(@"SOME_FAILED")];
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMUJapaneseDidChange object:nil];
-    if (song != self.song) return;
-    self.lyrics = [YTMULyrics savedForSong:song];
-    [self.words removeAllObjects];
-    [self reloadLines];
 }
 
 #pragma mark - Lyrics
@@ -387,7 +393,8 @@ static const CGFloat kGlassOptionSize = 44;
     if (!self.lyrics.isSynced || self.hidden || !self.window) return;
 
     // The time is only refreshed a few times per second, being early looks better than being late
-    NSInteger line = [self.lyrics lineIndexAtTime:[YTMUOfflinePlayer sharedInstance].currentTime + 0.25];
+    NSTimeInterval time = self.isForApp ? [YTMUAutoDownloader sharedInstance].appTime : [YTMUOfflinePlayer sharedInstance].currentTime;
+    NSInteger line = [self.lyrics lineIndexAtTime:time + 0.25];
     if (line == self.currentLine) return;
     self.currentLine = line;
 
@@ -420,13 +427,13 @@ static const CGFloat kGlassOptionSize = 44;
 #pragma mark - Choosing others
 
 - (void)chooseLyrics {
-    YTMUOfflineSong *song = self.song;
+    YTMULyricsSource *song = self.isForApp ? YTMUNowLyrics.sourceOfApp : self.song ? [YTMULyricsSource sourceForSong:self.song] : nil;
     if (!song) return;
 
     [YTMUFolderPicker askNameWithTitle:LOC(@"CHOOSE_LYRICS") text:[NSString stringWithFormat:@"%@ %@", song.artist, song.title] completion:^(NSString *query) {
         if ([query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) return;
 
-        [YTMULyrics search:query forSong:song completion:^(NSArray<NSDictionary *> *results) {
+        [YTMULyrics search:query forSource:song completion:^(NSArray<NSDictionary *> *results) {
             if (results.count == 0) {
                 [self showToast:LOC(results ? @"LYRICS_NOT_FOUND" : @"LYRICS_FAILED")];
                 return;
@@ -436,7 +443,7 @@ static const CGFloat kGlassOptionSize = 44;
             NSMutableArray *titles = [NSMutableArray array];
             for (NSDictionary *result in results) [titles addObject:[YTMULyrics descriptionOfResult:result]];
             [YTMUFolderPicker chooseFrom:titles title:song.title completion:^(NSUInteger index) {
-                if (![YTMULyrics saveResult:results[index] forSong:song]) [self showToast:LOC(@"SOME_FAILED")];
+                if (![YTMULyrics saveResult:results[index] forSource:song]) [self showToast:LOC(@"SOME_FAILED")];
             }];
         }];
     }];
@@ -546,7 +553,9 @@ static const CGFloat kGlassOptionSize = 44;
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if (!self.lyrics.isSynced) return;
     self.scrollDate = nil;
-    [[YTMUOfflinePlayer sharedInstance] seekToTime:self.lyrics.lines[indexPath.row].time];
+    NSTimeInterval time = self.lyrics.lines[indexPath.row].time;
+    if (self.isForApp) [[YTMUAutoDownloader sharedInstance] seekAppToTime:time];
+    else [[YTMUOfflinePlayer sharedInstance] seekToTime:time];
 }
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {

@@ -36,6 +36,7 @@
 @property (nonatomic, readonly) BOOL isAppPlaying;
 @property (nonatomic, readonly) NSTimeInterval appTime;
 @property (nonatomic, readonly) NSString *appVideoID;
+- (void)seekAppToTime:(NSTimeInterval)time; // Not during ads
 - (YTMUOfflineSong *)savedSongOfApp; // nil if it isn't saved
 // Not called if the app is silent, plays an ad or doesn't know the song yet. The duration is 0 for live streams.
 - (void)getOpenSong:(void (^)(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration))handler;

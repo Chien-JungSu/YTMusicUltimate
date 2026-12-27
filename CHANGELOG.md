@@ -11,11 +11,13 @@ This file lists what was changed in this fork and when. Like the original, all o
 - **Lower the vocals** (iOS 16.2 and later): the microphone in the offline player opens a slider for how loud the vocals of downloaded songs are. It uses the model that Apple Music has for this in iOS, on the device, and is off after each launch. A tap next to the slider closes it.
 - **Lower the vocals of online songs** (experimental, off by default): the same slider in the app's player, where changes are heard after about half a second. It can be turned on in the player options and needs a restart, because all online songs are then played in another way.
 - **Current line of the lyrics** in the app's own player, above the title. It has the same option as in the offline player, which is now also in the player options, and shows furigana and romaji for Japanese songs if they are turned on.
+- **The lyrics page of the app** shows the same lyrics as the offline player: furigana and romaji for Japanese songs, a search for other lyrics, and lyrics from lrclib.net for songs and covers that have none on YouTube Music. The button for it always works.
 - **Continue online songs**: after a launch, the last song goes on where it was stopped. The app only did this for podcasts.
 - **Large cover** in the offline player: a tap on the cover extends it to the top of the screen, like in the app's player. Another tap makes it a square again.
 - **Discord activity**: shows the song that plays, online or downloaded, with its cover and progress on your Discord profile. Off by default, and only in builds with the Discord Social SDK (see the [README](README.md#discord-activity-optional)). The SDK is not part of this repository.
 
 ### Changed
+- The app's player no longer has the buttons for comments and for the mix of the song.
 - The cover of the offline player moves with the finger when swiping to another song, like in the mini player.
 - Messages at the bottom are as wide as the floating tab bar.
 - The small text on the page for playlist downloads is brighter, on a darker background.

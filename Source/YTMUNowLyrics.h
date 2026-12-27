@@ -1,6 +1,6 @@
 #import <Foundation/Foundation.h>
 
-@class YTMULyricsLineView;
+@class YTMULyrics, YTMULyricsSource, YTMULyricsLineView;
 
 typedef NS_ENUM(NSInteger, YTMULyricsOption) {
     YTMULyricsInPlayer, // Of both players, between the cover and the title
@@ -13,7 +13,11 @@ extern NSNotificationName const YTMUNowLyricsDidChange; // Another line, song or
 // options are off by default, nothing is loaded without them. All methods must be called on the main thread.
 @interface YTMUNowLyrics : NSObject
 + (void)start;
-+ (void)updateForApp; // Regularly while the app's player shows the line. It only has it with YTMULyricsInPlayer.
++ (void)updateForApp; // Regularly while the app's player shows the line or all lyrics
+@property (class, nonatomic, readonly) YTMULyrics *lyricsOfApp; // All of them, also without times. nil until they are found.
+@property (class, nonatomic, readonly) NSString *statusOfApp; // Why there are none
+@property (class, nonatomic, readonly) YTMULyricsSource *sourceOfApp; // nil until the song is known
++ (void)retryForApp; // If there was no connection
 + (BOOL)isOn:(YTMULyricsOption)option;
 + (void)setOption:(YTMULyricsOption)option isOn:(BOOL)isOn;
 

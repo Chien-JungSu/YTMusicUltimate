@@ -1,6 +1,6 @@
 #import "YTMUOfflineLibrary.h"
 
-extern NSString *const YTMULyricsDidSave; // The object is the name of the song
+extern NSString *const YTMULyricsDidSave; // The object is the name of the song, or the ID of the video if it isn't saved
 
 typedef NS_ENUM(NSInteger, YTMULyricsResult) {
     YTMULyricsFound,
@@ -13,6 +13,14 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @property (nonatomic, copy) NSString *text;
 @end
 
+// What lyrics are for, a saved song or one that the app plays
+@interface YTMULyricsSource : NSObject
++ (instancetype)sourceForSong:(YTMUOfflineSong *)song;
++ (instancetype)sourceForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration;
+@property (nonatomic, copy, readonly) NSString *artist;
+@property (nonatomic, copy, readonly) NSString *title;
+@end
+
 // Lyrics are saved beside the song as "Artist - Title.lrc". They come from YouTube Music, or from
 // lrclib.net if it has none or none with times. Both only get the artist and title, or the video. All methods must be called on the main thread.
 @interface YTMULyrics : NSObject
@@ -21,8 +29,9 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @property (nonatomic, readonly) BOOL isJapanese;
 // Chosen by the user, for this song or for all. See YTMUJapanese.
 @property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *readings;
-+ (BOOL)setReading:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song; // nil removes it, also for all songs
-+ (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word ofSong:(YTMUOfflineSong *)song;
+- (BOOL)setReading:(NSString *)reading forWord:(NSString *)word; // nil removes it, also for all songs
+- (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word;
+- (instancetype)reloaded; // With the current readings
 - (NSInteger)lineIndexAtTime:(NSTimeInterval)time; // -1 before the first line
 
 + (BOOL)shouldFetchForSong:(YTMUOfflineSong *)song; // There are none, or only romaji that the user didn't choose
@@ -34,12 +43,12 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 // The same for a song that isn't saved. Its lyrics are only kept until iOS needs the space. Only the last
 // request matters, the completion of others may not be called.
 + (instancetype)cachedForVideoID:(NSString *)videoID; // nil if there are none
-+ (void)fetchForVideoID:(NSString *)videoID artist:(NSString *)artist title:(NSString *)title duration:(NSTimeInterval)duration completion:(void (^)(YTMULyricsResult result))completion;
++ (void)fetchForAppSource:(YTMULyricsSource *)source completion:(void (^)(YTMULyricsResult result))completion;
 
 // For choosing them by hand. Also searches with other titles of the song if there are none. The results are nil without a connection.
-+ (void)search:(NSString *)query forSong:(YTMUOfflineSong *)song completion:(void (^)(NSArray<NSDictionary *> *results))completion;
++ (void)search:(NSString *)query forSource:(YTMULyricsSource *)source completion:(void (^)(NSArray<NSDictionary *> *results))completion;
 + (NSString *)descriptionOfResult:(NSDictionary *)result;
-+ (BOOL)saveResult:(NSDictionary *)result forSong:(YTMUOfflineSong *)song;
++ (BOOL)saveResult:(NSDictionary *)result forSource:(YTMULyricsSource *)source;
 
 // One after another, only those that shouldFetchForSong:
 + (void)downloadForSongs:(NSArray<YTMUOfflineSong *> *)songs completion:(void (^)(NSUInteger foundCount, BOOL failed))completion;
