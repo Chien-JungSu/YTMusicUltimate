@@ -320,6 +320,21 @@ static YTSheetContainerView *containerOfView(UIView *view) {
 
 %hook YTDialogContainerScrollView
 
+// The app makes it as wide as the window, less a margin, each time it is laid out. That isn't the width of
+// the panel while the window changes, for example when it is rotated or updated in the background. If this
+// was only corrected afterwards, its size would change twice each time, so it would be laid out forever.
+- (void)setFrame:(CGRect)frame {
+    YTSheetContainerView *container = containerOfView(self.superview);
+    if (container && [container contentView] == self) {
+        CGFloat width = [container sheet].bounds.size.width;
+        if (width > 0) {
+            frame.origin.x = 0;
+            frame.size.width = width;
+        }
+    }
+    %orig(frame);
+}
+
 // Also called while it scrolls
 - (void)layoutSubviews {
     %orig;
@@ -371,8 +386,8 @@ static YTSheetContainerView *containerOfView(UIView *view) {
 
 // Gives the menu its own margins and masks its corners
 - (void)actionSheetDialogViewControllerViewWillLayoutSubviews {
+    YTSheetContainerView *container = containerOfController(valueOfIvar(self, "_containerViewController")); // First, see setFrame: above
     %orig;
-    YTSheetContainerView *container = containerOfController(valueOfIvar(self, "_containerViewController"));
     if (!container) return;
     UIView *view = [container contentView];
     CGRect frame = view.frame;

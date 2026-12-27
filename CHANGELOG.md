@@ -19,6 +19,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - Kanji that are written with look-alike radical symbols in some lyrics (⽌ instead of 止) now have readings.
 - Romaji keeps the double consonant of a small っ that is followed by a quotation mark: 「ぎゅっ」て is "gyut" te.
 - No more error message although the lyrics are shown in Picture in Picture.
+- The app could freeze and be closed by iOS if its window changed while a menu was open.
 
 ## 2026-12-26
 
