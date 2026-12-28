@@ -159,7 +159,7 @@
 "HIDE_CAST_BUTTON" = "隐藏投屏按钮";
 "HIDE_CAST_BUTTON_DESC" = "在导航栏中隐藏投屏按钮";
 "HIDE_FILTER_BUTTON" = "隐藏分类按钮";
-"HIDE_FILTER_BUTTON_DESC" = "在导航栏中隐藏库\/下载分类按钮";
+"HIDE_FILTER_BUTTON_DESC" = "在导航栏中隐藏库\/下载分类按钮，并移除账号页面的“下载内容”";
 
 "TABBAR_SETTINGS" = "底部按钮";
 "STARTUP_TAB" = "启动页";

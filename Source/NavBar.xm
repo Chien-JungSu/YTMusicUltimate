@@ -87,6 +87,26 @@ static BOOL hidesFilterButton() {
 }
 %end
 
+// The downloads are on the account page, too. The app would crash without a button, so it is removed afterwards.
+static __weak UIView *accountDownloadsButton;
+
+%hook YTMAvatarAccountViewController
+- (UIView *)offlineButton {
+    UIView *button = %orig;
+    accountDownloadsButton = button;
+    return button;
+}
+
+- (NSArray *)accountUpperButtons {
+    NSArray *buttons = %orig;
+    UIView *button = accountDownloadsButton;
+    if (!hidesFilterButton() || !button || ![buttons containsObject:button]) return buttons;
+    NSMutableArray *otherButtons = [buttons mutableCopy];
+    [otherButtons removeObjectIdenticalTo:button];
+    return otherButtons;
+}
+%end
+
 // The server sends chips as well, one of them for the downloads
 %hook YTMSubheaderElementsView
 - (void)setEntry:(YTIElementRenderer *)entry {
