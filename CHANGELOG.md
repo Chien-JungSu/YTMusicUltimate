@@ -8,6 +8,12 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-28
 
 ### Added
+- **KTV mode** (iOS 16.2 and later): the microphone on the lyrics page opens a page for singing a song, if its lyrics have times. It works for songs that are downloaded and for those that are played online, and everything is done on the device.
+  - The part is chosen on a picture of the song, in steps of a tenth of a second, or by its first and last line. The lyrics can be moved if they don't fit the music, also by tapping when a word is heard.
+  - A metronome counts 4 or 8 beats before the recording starts. Its tempo is found in the song, and can be changed by hand or by tapping along.
+  - While singing, a slider changes how loud the original vocals are, which only the user hears. After a pause, a tap on a line goes on from there and replaces what was recorded after it.
+  - With Bluetooth headphones, the microphone of the iPhone is used and the delay is corrected. With wired ones, the user can hear themselves. Without headphones, iOS removes the song from the recording.
+  - Afterwards the voice is mixed with the song without its vocals, with sliders for both, the reverb and the timing. The video has two designs, each in portrait and landscape, where the lyrics change their color while they are sung. It can be saved to Photos or shared.
 - **Share lyrics as a video**: a swipe on the page for sharing lyrics turns the picture into a video of 30 seconds of the song. The current line is at the top with a marker drawn over it, and the next ones move up when they are sung. It starts with the first chosen line, and dragging the lyrics or tapping a line chooses another start. It can be saved to Photos or shared like the picture, in the same colors, and is only there for lyrics with times. For songs that aren't downloaded, only this part is loaded. What was playing is paused meanwhile and goes on afterwards.
 
 ### Changed

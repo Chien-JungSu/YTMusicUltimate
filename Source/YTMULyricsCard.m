@@ -11,22 +11,6 @@ static UIColor *colorOf(NSUInteger rgb) {
     return [UIColor colorWithRed:(rgb >> 16 & 0xff) / 255.0 green:(rgb >> 8 & 0xff) / 255.0 blue:(rgb & 0xff) / 255.0 alpha:1.0];
 }
 
-// Its average, dark enough for white text
-static UIColor *colorOfCover(UIImage *cover) {
-    uint8_t pixel[4] = {0};
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
-    if (!context) return nil;
-    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-    CGContextDrawImage(context, CGRectMake(0, 0, 1, 1), cover.CGImage);
-    CGContextRelease(context);
-
-    CGFloat hue = 0, saturation = 0, brightness = 0;
-    [colorOf((NSUInteger)pixel[0] << 16 | (NSUInteger)pixel[1] << 8 | pixel[2]) getHue:&hue saturation:&saturation brightness:&brightness alpha:nil];
-    return [UIColor colorWithHue:hue saturation:MIN(saturation * 1.4, 0.8) brightness:MAX(0.25, MIN(brightness, 0.45)) alpha:1.0];
-}
-
 @interface YTMULyricsCard () <UIScrollViewDelegate>
 @property (nonatomic, copy) NSArray<YTMULyricsLineView *> *lines;
 @property (nonatomic, copy) NSString *songTitle;
@@ -70,7 +54,7 @@ static UIColor *colorOfCover(UIImage *cover) {
         if (!cover.CGImage) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             self.cover = cover;
-            self.colors[0] = colorOfCover(cover) ?: self.colors[0];
+            self.colors[0] = [YTMULyricsDesign colorOfCover:cover] ?: self.colors[0];
             [self update];
         });
     }] resume];

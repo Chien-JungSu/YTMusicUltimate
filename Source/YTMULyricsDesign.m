@@ -41,6 +41,21 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
 
 @implementation YTMULyricsDesign
 
++ (UIColor *)colorOfCover:(UIImage *)cover {
+    uint8_t pixel[4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!context) return nil;
+    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+    CGContextDrawImage(context, CGRectMake(0, 0, 1, 1), cover.CGImage);
+    CGContextRelease(context);
+
+    CGFloat hue = 0, saturation = 0, brightness = 0;
+    [[UIColor colorWithRed:pixel[0] / 255.0 green:pixel[1] / 255.0 blue:pixel[2] / 255.0 alpha:1.0] getHue:&hue saturation:&saturation brightness:&brightness alpha:nil];
+    return [UIColor colorWithHue:hue saturation:MIN(saturation * 1.4, 0.8) brightness:MAX(0.25, MIN(brightness, 0.45)) alpha:1.0];
+}
+
 - (UIColor *)color {
     return isLight(self.background) ? [UIColor blackColor] : [UIColor whiteColor];
 }

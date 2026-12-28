@@ -3,6 +3,7 @@
 #import "YTMULyricsLineView.h"
 #import "YTMULyricsCard.h"
 #import "YTMULyricsVideo.h"
+#import "YTMUKTV.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUNowLyrics.h"
@@ -75,6 +76,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 @property (nonatomic, strong) UIButton *romajiButton;
 @property (nonatomic, strong) NSLayoutConstraint *tableTop;
 @property (nonatomic, strong) NSLayoutConstraint *statusCenter;
+@property (nonatomic, strong) UIButton *singButton;
 @property (nonatomic, strong) UIStackView *glassOptions; // The buttons with their own glass each, instead of the options
 @property (nonatomic, copy) NSArray<UIView *> *japaneseGlassOptions; // The others are there for all lyrics
 @property (nonatomic, strong) UIView *toast;
@@ -120,7 +122,13 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.romajiButton = [self optionWithTitle:@"Aa" isOn:YTMUJapanese.showsRomaji];
     self.furiganaButton.accessibilityLabel = LOC(@"FURIGANA");
     self.romajiButton.accessibilityLabel = LOC(@"ROMAJI");
-    self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton]];
+    self.singButton = [self optionWithTitle:nil isOn:NO];
+    [self.singButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+    [self.singButton addTarget:self action:@selector(sing) forControlEvents:UIControlEventTouchUpInside];
+    [self.singButton setImage:[UIImage systemImageNamed:@"music.mic" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    self.singButton.tintColor = [UIColor whiteColor];
+    self.singButton.accessibilityLabel = LOC(@"KTV");
+    self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton, self.singButton]];
     self.options.spacing = 8;
     self.options.distribution = UIStackViewDistributionFillEqually;
     self.options.hidden = YES;
@@ -190,10 +198,11 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     // Next to them instead of below the last line, where it ends up behind them
     UIButton *shareButton = [self glassOptionWithIcon:@"square.and.arrow.up" label:LOC(@"SHARE_LYRICS") action:@selector(chooseLinesToShare)];
     UIButton *searchButton = [self glassOptionWithIcon:@"magnifyingglass" label:LOC(@"CHOOSE_LYRICS") action:@selector(chooseLyrics)];
+    self.singButton = [self glassOptionWithIcon:@"music.mic" label:LOC(@"KTV") action:@selector(sing)];
     self.changeButton = nil;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, kGlassOptionSize + 20)]; // The last line can be scrolled above them
 
-    for (UIButton *button in @[shareButton, searchButton, self.furiganaButton, self.romajiButton]) {
+    for (UIButton *button in @[self.singButton, shareButton, searchButton, self.furiganaButton, self.romajiButton]) {
         button.layer.cornerRadius = kGlassOptionSize / 2;
         button.contentEdgeInsets = UIEdgeInsetsZero;
         button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
@@ -201,7 +210,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         [button.heightAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
         [self.glassOptions addArrangedSubview:[YTMUGlass viewAround:button insets:UIEdgeInsetsZero]];
     }
-    self.japaneseGlassOptions = [self.glassOptions.arrangedSubviews subarrayWithRange:NSMakeRange(2, 2)];
+    self.japaneseGlassOptions = [self.glassOptions.arrangedSubviews subarrayWithRange:NSMakeRange(3, 2)];
     [self updateGlassOptions];
     [self addSubview:self.glassOptions];
     self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
@@ -225,6 +234,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 - (void)updateGlassOptions {
     self.glassOptions.hidden = !self.lyrics || self.tableView.hidden || self.selectedLines;
+    self.glassOptions.arrangedSubviews.firstObject.hidden = !self.canSing;
     for (UIView *view in self.japaneseGlassOptions) view.hidden = !self.lyrics.isJapanese;
 }
 
@@ -528,16 +538,39 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         wasEmpty = isEmpty;
     }
 
+    return [[YTMULyricsVideo alloc] initWithLines:lines times:times startLine:start clip:[self clipOfSource:source]];
+}
+
+- (YTMUSongClip *)clipOfSource:(YTMULyricsSource *)source {
     YTMUOfflineSong *song = self.song;
     YTMUAutoDownloader *app = [YTMUAutoDownloader sharedInstance];
     if (self.isForApp) song = [app savedSongForVideoID:app.openVideoID title:source.title artist:source.artist];
     YTMUSongClip *clip = song ? [YTMUSongClip clipOfSong:song] : [YTMUSongClip clipOfManifestURL:app.manifestURLOfOpenVideo];
-    return [[YTMULyricsVideo alloc] initWithLines:lines times:times startLine:start clip:clip];
+    return clip;
+}
+
+- (YTMULyricsSource *)source {
+    return self.isForApp ? YTMUNowLyrics.sourceOfApp : self.song ? [YTMULyricsSource sourceForSong:self.song] : nil;
+}
+
+- (UIViewController *)topController {
+    UIViewController *controller = self.window.rootViewController;
+    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
+    return controller;
+}
+
+// Calls the handler later, or not at all
+- (void)findCoverURLOfSource:(YTMULyricsSource *)source handler:(void (^)(NSURL *url))handler {
+    if (source.coverURL) return handler(source.coverURL);
+    if (!self.isForApp) return;
+    [[YTMUAutoDownloader sharedInstance] getOpenSong:^(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration) {
+        if (coverURL) handler([NSURL URLWithString:coverURL]);
+    }];
 }
 
 // With the readings that are shown
 - (void)shareSelectedLines {
-    YTMULyricsSource *source = self.isForApp ? YTMUNowLyrics.sourceOfApp : self.song ? [YTMULyricsSource sourceForSong:self.song] : nil;
+    YTMULyricsSource *source = [self source];
     if (!source || self.selectedLines.count == 0) return;
 
     NSMutableArray<YTMULyricsLineView *> *lines = [NSMutableArray array];
@@ -545,22 +578,51 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         [lines addObject:[self newViewOfLine:index]];
     }];
 
-    UIViewController *controller = self.window.rootViewController;
-    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
     YTMULyricsCard *card = [[YTMULyricsCard alloc] initWithLines:lines title:source.title artist:source.artist];
     card.video = [self videoOfSelectedLines:source];
     __weak YTMULyricsView *weakSelf = self;
     card.didShare = ^{
         [weakSelf endSelection];
     };
-    if (source.coverURL) {
-        [card loadCoverFromURL:source.coverURL];
-    } else if (self.isForApp) {
-        [[YTMUAutoDownloader sharedInstance] getOpenSong:^(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration) {
-            if (coverURL) [card loadCoverFromURL:[NSURL URLWithString:coverURL]];
-        }];
-    }
-    [controller presentViewController:card animated:YES completion:nil];
+    [self findCoverURLOfSource:source handler:^(NSURL *url) {
+        [card loadCoverFromURL:url];
+    }];
+    [[self topController] presentViewController:card animated:YES completion:nil];
+}
+
+#pragma mark - KTV
+
+- (BOOL)canSing {
+    return self.lyrics.isSynced && YTMUKTV.isAvailable;
+}
+
+- (void)sing {
+    YTMULyricsSource *source = [self source];
+    if (!source || !self.canSing) return;
+    NSMutableArray<YTMUKTVLine *> *lines = [NSMutableArray array];
+    [self.lyrics.lines enumerateObjectsUsingBlock:^(YTMULyricsLine *lyricsLine, NSUInteger index, BOOL *stop) {
+        // Lines without text are where the one before ends
+        if (lines.lastObject && lines.lastObject.endTime == 0) lines.lastObject.endTime = lyricsLine.time;
+        if (![self canSelectLine:index]) return;
+        YTMUKTVLine *line = [[YTMUKTVLine alloc] init];
+        line.view = [self newViewOfLine:index];
+        line.time = lyricsLine.time;
+        line.text = lyricsLine.text;
+        [lines addObject:line];
+    }];
+    if (lines.count == 0) return;
+
+    YTMUKTVSong *song = [[YTMUKTVSong alloc] initWithTitle:source.title artist:source.artist lines:lines clip:[self clipOfSource:source]];
+    [self findCoverURLOfSource:source handler:^(NSURL *url) {
+        [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            UIImage *cover = data ? [UIImage imageWithData:data] : nil;
+            if (!cover.CGImage) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                song.cover = cover;
+            });
+        }] resume];
+    }];
+    [[self topController] presentViewController:[[YTMUKTV alloc] initWithSong:song] animated:YES completion:nil];
 }
 
 #pragma mark - Lyrics
@@ -601,9 +663,11 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.tableView.hidden = NO;
     self.changeButton.hidden = !lyrics;
     [self.words removeAllObjects];
-    self.options.hidden = !lyrics.isJapanese;
+    self.furiganaButton.hidden = self.romajiButton.hidden = !lyrics.isJapanese;
+    if (!self.glassOptions) self.singButton.hidden = !self.canSing;
+    self.options.hidden = !lyrics.isJapanese && !self.canSing;
     [self updateGlassOptions];
-    self.tableTop.constant = lyrics.isJapanese ? kOptionsHeight + 8 : 0;
+    self.tableTop.constant = self.options.hidden ? 0 : kOptionsHeight + 8;
     [self.tableView reloadData];
     [self.tableView setContentOffset:CGPointMake(0, -self.tableView.contentInset.top) animated:NO];
     [self refreshTime];
@@ -652,7 +716,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 #pragma mark - Choosing others
 
 - (void)chooseLyrics {
-    YTMULyricsSource *song = self.isForApp ? YTMUNowLyrics.sourceOfApp : self.song ? [YTMULyricsSource sourceForSong:self.song] : nil;
+    YTMULyricsSource *song = [self source];
     if (!song) return;
 
     [YTMUFolderPicker askNameWithTitle:LOC(@"CHOOSE_LYRICS") text:[NSString stringWithFormat:@"%@ %@", song.artist, song.title] completion:^(NSString *query) {

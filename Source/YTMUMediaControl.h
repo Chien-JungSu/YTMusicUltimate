@@ -7,6 +7,7 @@
 @interface YTMUMediaControl : NSObject
 // Can be called again to reactivate the session, for example after a phone call
 + (void)takeSessionWithOptions:(AVAudioSessionCategoryOptions)options;
++ (void)takeSessionForRecordingWithOptions:(AVAudioSessionCategoryOptions)options; // Also with what is played
 + (void)returnSession;
 @property (class, nonatomic, readonly) BOOL isSessionTaken;
 

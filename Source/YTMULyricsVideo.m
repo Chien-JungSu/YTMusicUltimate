@@ -2,13 +2,12 @@
 #import "YTMUAutoDownloader.h"
 #import "YTMUMediaControl.h"
 #import "YTMUOfflinePlayer.h"
+#import "YTMUVideoExport.h"
 #import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
-#import <unistd.h>
 
 static const CGFloat kHeight = 360; // A square
 static const CGFloat kScale = 3;
-static const int32_t kFrameRate = 30;
 static const CGFloat kFontSize = 23; // Of the current line
 static const CGFloat kOtherScale = 0.94;
 static const CGFloat kOtherAlpha = 0.4;
@@ -270,140 +269,6 @@ static UIBezierPath *markerOf(CGRect row) {
 
 @end
 
-#pragma mark - Export
-
-@interface YTMULyricsVideoExport : NSObject
-@property (nonatomic, strong) YTMULyricsVideoLayout *layout;
-@property (nonatomic, strong) YTMULyricsVideoPart *part;
-@property (nonatomic, copy) CGFloat (^position)(NSTimeInterval time); // In the video
-@property (nonatomic, strong) NSURL *url;
-@property (nonatomic, copy) void (^progress)(float progress);
-@property (atomic) BOOL isCancelled;
-@end
-
-@implementation YTMULyricsVideoExport
-
-- (BOOL)canAppendTo:(AVAssetWriterInput *)input of:(AVAssetWriter *)writer {
-    while (!self.isCancelled && writer.status == AVAssetWriterStatusWriting) {
-        if (input.isReadyForMoreMediaData) return YES;
-        usleep(4000);
-    }
-    return NO;
-}
-
-- (CVPixelBufferRef)newPictureFromPool:(CVPixelBufferPoolRef)pool atTime:(NSTimeInterval)time {
-    CVPixelBufferRef buffer = NULL;
-    if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &buffer) != kCVReturnSuccess) return NULL;
-    CVPixelBufferLockBaseAddress(buffer, 0);
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), 8, CVPixelBufferGetBytesPerRow(buffer), space, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
-    CGColorSpaceRelease(space);
-    if (context) {
-        CGContextTranslateCTM(context, 0, CVPixelBufferGetHeight(buffer));
-        CGContextScaleCTM(context, kScale, -kScale);
-        UIGraphicsPushContext(context);
-        [self.layout drawAtPosition:self.position(time) progress:time / self.part.duration];
-        UIGraphicsPopContext();
-        CGContextRelease(context);
-    }
-    CVPixelBufferUnlockBaseAddress(buffer, 0);
-    return buffer;
-}
-
-// Takes a while
-- (BOOL)run {
-    AVAssetTrack *track = [self.part.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
-    AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:self.part.asset error:nil] : nil;
-    AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:self.url fileType:AVFileTypeMPEG4 error:nil];
-    if (!reader || !writer) return NO;
-    writer.shouldOptimizeForNetworkUse = YES;
-
-    AVAssetReaderAudioMixOutput *output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:@[track] audioSettings:@{
-        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @44100, AVNumberOfChannelsKey: @2,
-        AVLinearPCMBitDepthKey: @16, AVLinearPCMIsFloatKey: @NO, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO
-    }];
-    output.audioMix = self.part.audioMix;
-    output.alwaysCopiesSampleData = NO;
-    AVAssetWriterInput *audio = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{
-        AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @44100, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @192000
-    }];
-
-    NSInteger width = YTMULyricsDesignWidth * kScale, height = kHeight * kScale;
-    AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
-        AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
-        AVVideoColorPropertiesKey: @{
-            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
-        },
-        AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @5000000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel, AVVideoExpectedSourceFrameRateKey: @(kFrameRate)}
-    }];
-    AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video sourcePixelBufferAttributes:@{
-        (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(width), (id)kCVPixelBufferHeightKey: @(height),
-        (id)kCVPixelBufferCGBitmapContextCompatibilityKey: @YES, (id)kCVPixelBufferIOSurfacePropertiesKey: @{}
-    }];
-    if (![reader canAddOutput:output] || ![writer canAddInput:audio] || ![writer canAddInput:video]) return NO;
-    reader.timeRange = self.part.range;
-    [reader addOutput:output];
-    [writer addInput:video];
-    [writer addInput:audio];
-    if (![reader startReading] || ![writer startWriting]) return NO;
-    [writer startSessionAtSourceTime:self.part.range.start];
-
-    // At the same time, the writer wants both
-    __block BOOL hasAudio = NO;
-    dispatch_group_t group = dispatch_group_create();
-    dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        BOOL isDone = NO;
-        while (!isDone && [self canAppendTo:audio of:writer]) {
-            @autoreleasepool {
-                CMSampleBufferRef buffer = [output copyNextSampleBuffer];
-                isDone = !buffer;
-                if (!buffer) hasAudio = reader.status == AVAssetReaderStatusCompleted;
-                else if (![audio appendSampleBuffer:buffer]) isDone = YES;
-                if (buffer) CFRelease(buffer);
-            }
-        }
-        [audio markAsFinished];
-    });
-
-    NSInteger frameCount = ceil(self.part.duration * kFrameRate);
-    NSInteger frame = 0;
-    while (frame < frameCount && [self canAppendTo:video of:writer]) {
-        @autoreleasepool {
-            CVPixelBufferRef buffer = [self newPictureFromPool:adaptor.pixelBufferPool atTime:(NSTimeInterval)frame / kFrameRate];
-            if (!buffer) break;
-            BOOL isAppended = [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeAdd(self.part.range.start, CMTimeMake(frame, kFrameRate))];
-            CVPixelBufferRelease(buffer);
-            if (!isAppended) break;
-        }
-        frame++;
-        if (frame % 10 == 0) {
-            float progress = (float)frame / frameCount;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!self.isCancelled) self.progress(progress);
-            });
-        }
-    }
-    [video markAsFinished];
-    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
-
-    if (frame < frameCount || !hasAudio || writer.status != AVAssetWriterStatusWriting) {
-        [reader cancelReading];
-        if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
-        return NO;
-    }
-    [writer endSessionAtSourceTime:CMTimeRangeGetEnd(self.part.range)];
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    [writer finishWritingWithCompletionHandler:^{
-        dispatch_semaphore_signal(semaphore);
-    }];
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-    return writer.status == AVAssetWriterStatusCompleted;
-}
-
-@end
-
 #pragma mark - Video
 
 @interface YTMULyricsVideo ()
@@ -414,7 +279,7 @@ static UIBezierPath *markerOf(CGRect row) {
 @property (nonatomic, strong) YTMULyricsVideoLayout *layout;
 @property (nonatomic, strong) YTMULyricsVideoPart *part; // The last one that was loaded
 @property (nonatomic, copy) NSString *name;
-@property (nonatomic, strong) YTMULyricsVideoExport *export;
+@property (nonatomic, strong) YTMUVideoExport *export;
 @property (nonatomic, strong) NSURL *directory;
 @property (nonatomic, strong) NSURL *exportedURL;
 @property (nonatomic, readonly) NSTimeInterval start;
@@ -511,7 +376,7 @@ static CGFloat positionAtTime(NSArray<NSNumber *> *times, NSUInteger startLine, 
 - (void)exportWithProgress:(void (^)(float))progress completion:(void (^)(NSURL *, BOOL))completion {
     if (self.exportedURL) return completion(self.exportedURL, NO);
     [self cancelExport];
-    YTMULyricsVideoExport *export = [[YTMULyricsVideoExport alloc] init];
+    YTMUVideoExport *export = [[YTMUVideoExport alloc] init];
     export.progress = progress;
     self.export = export;
 
@@ -527,12 +392,20 @@ static CGFloat positionAtTime(NSArray<NSNumber *> *times, NSUInteger startLine, 
         NSURL *directory = [self.directory URLByAppendingPathComponent:[NSUUID UUID].UUIDString];
         [[NSFileManager defaultManager] createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil];
         export.url = [directory URLByAppendingPathComponent:[self.name stringByAppendingString:@".mp4"]];
-        export.part = part;
         NSArray<NSNumber *> *times = self.times;
-        export.position = ^CGFloat(NSTimeInterval time) {
+        CGFloat (^positionAt)(NSTimeInterval) = ^CGFloat(NSTimeInterval time) {
             return positionAtTime(times, part.line, part.start + time);
         };
-        export.layout = [self.layout layoutFrom:part.line to:(NSUInteger)ceil(export.position(part.duration))];
+        YTMULyricsVideoLayout *layout = [self.layout layoutFrom:part.line to:(NSUInteger)ceil(positionAt(part.duration))];
+        export.size = CGSizeMake(YTMULyricsDesignWidth, kHeight);
+        export.scale = kScale;
+        export.bitRate = 5000000;
+        export.asset = part.asset;
+        export.range = part.range;
+        export.audioMix = part.audioMix;
+        export.drawing = ^(NSTimeInterval time) {
+            [layout drawAtPosition:positionAt(time) progress:time / part.duration];
+        };
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             BOOL isExported = [export run];
             dispatch_async(dispatch_get_main_queue(), ^{

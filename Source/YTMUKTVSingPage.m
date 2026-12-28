@@ -1,0 +1,347 @@
+#import "YTMUKTVPages.h"
+#import "YTMUKTV.h"
+#import "YTMUKTVControls.h"
+#import "YTMUKTVLayout.h"
+#import "YTMUGlass.h"
+#import "Headers/Localization.h"
+
+static const CGFloat kLineSpacing = 26;
+static const NSTimeInterval kPreroll = 3; // Before a line that is sung again
+static const NSTimeInterval kTail = 0.35; // Until the microphone has given everything
+static const NSTimeInterval kBreak = 6; // Of singing, the next line is counted down after it
+static const NSTimeInterval kMinRecording = 2;
+
+@interface YTMUKTVLineCell : UITableViewCell
+@property (nonatomic, strong) YTMUKTVLineView *lineView;
+@end
+
+@implementation YTMUKTVLineCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (!self) return nil;
+    self.backgroundColor = [UIColor clearColor];
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    self.lineView = [[YTMUKTVLineView alloc] init];
+    [self.contentView addSubview:self.lineView];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.lineView.frame = CGRectInset(self.contentView.bounds, 0, kLineSpacing / 2);
+}
+
+@end
+
+@interface YTMUKTVSingPage () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, YTMUKTVPicture *> *pictures;
+@property (nonatomic) NSRange lines;
+@property (nonatomic) NSInteger currentLine; // -1 before the first one
+@property (nonatomic, strong) UILabel *countLabel;
+@property (nonatomic, strong) UILabel *hintLabel;
+@property (nonatomic, strong) YTMUKTVMeter *meter;
+@property (nonatomic, strong) YTMUKTVSlider *vocalsSlider;
+@property (nonatomic, strong) YTMUKTVChoice *monitorChoice;
+@property (nonatomic, strong) UIView *monitorRow;
+@property (nonatomic, strong) UIButton *restartButton, *doneButton, *pauseButton;
+@property (nonatomic) NSTimeInterval recordingStart; // What is before it is only played
+@property (nonatomic) BOOL didStart;
+@property (nonatomic) BOOL isDone;
+@end
+
+@implementation YTMUKTVSingPage
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIImageView *background = [[UIImageView alloc] initWithImage:[YTMUGlass blurredCover:self.song.cover]];
+    background.contentMode = UIViewContentModeScaleAspectFill;
+    background.clipsToBounds = YES;
+    [YTMUKTVControls pin:background to:self.view insets:UIEdgeInsetsZero];
+    UIView *shade = [[UIView alloc] init];
+    shade.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    [YTMUKTVControls pin:shade to:self.view insets:UIEdgeInsetsZero];
+    [self addTitle:nil icon:@"xmark"];
+
+    self.pictures = [NSMutableDictionary dictionary];
+    self.lines = self.song.linesInPart;
+    self.currentLine = -1;
+    self.tableView = [[UITableView alloc] init];
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.showsVerticalScrollIndicator = NO;
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    [self.tableView registerClass:[YTMUKTVLineCell class] forCellReuseIdentifier:@"line"];
+
+    self.countLabel = [YTMUKTVControls labelWithText:nil size:110 weight:UIFontWeightHeavy alpha:1];
+    self.countLabel.textAlignment = NSTextAlignmentCenter;
+    self.countLabel.layer.shadowOpacity = 0.5;
+    self.countLabel.layer.shadowRadius = 12;
+    self.countLabel.layer.shadowOffset = CGSizeZero;
+    self.hintLabel = [YTMUKTVControls labelWithText:LOC(@"KTV_PAUSED_HINT") size:13 weight:UIFontWeightMedium alpha:0.85];
+    self.hintLabel.textAlignment = NSTextAlignmentCenter;
+    self.hintLabel.numberOfLines = 0;
+
+    UIStackView *buttons = [YTMUKTVControls stackOf:@[
+        self.restartButton = [YTMUKTVControls buttonWithTitle:LOC(@"KTV_RESTART") icon:@"arrow.counterclockwise" size:15 height:52 target:self action:@selector(restart)],
+        self.doneButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"DONE") icon:@"stop.fill" target:self action:@selector(finish)],
+        self.pauseButton = [YTMUKTVControls buttonWithTitle:LOC(@"PAUSE") icon:@"pause.fill" size:15 height:52 target:self action:@selector(togglePause)]
+    ] axis:UILayoutConstraintAxisHorizontal spacing:10];
+    buttons.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *bottom = [YTMUKTVControls stackOf:@[self.hintLabel, [self panel], buttons] axis:UILayoutConstraintAxisVertical spacing:14];
+
+    for (UIView *view in @[self.tableView, self.countLabel, bottom]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:view];
+    }
+    self.countLabel.userInteractionEnabled = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tableView.topAnchor constraintEqualToAnchor:self.content.topAnchor],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-10],
+        [self.countLabel.centerXAnchor constraintEqualToAnchor:self.tableView.centerXAnchor],
+        [self.countLabel.topAnchor constraintEqualToAnchor:self.tableView.topAnchor],
+        [bottom.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
+        [bottom.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
+        [bottom.bottomAnchor constraintEqualToAnchor:self.content.bottomAnchor]
+    ]];
+    [self update];
+}
+
+- (UIView *)panel {
+    self.meter = [[YTMUKTVMeter alloc] init];
+    [self.meter.heightAnchor constraintEqualToConstant:30].active = YES;
+    UILabel *meterLabel = [YTMUKTVControls labelWithText:LOC(@"KTV_YOUR_VOICE") size:14 weight:UIFontWeightMedium alpha:0.7];
+    [meterLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [meterLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *meterRow = [YTMUKTVControls stackOf:@[meterLabel, self.meter] axis:UILayoutConstraintAxisHorizontal spacing:12];
+
+    __weak YTMUKTVSingPage *weakSelf = self;
+    self.vocalsSlider = [[YTMUKTVSlider alloc] initWithTitle:LOC(@"KTV_VOCALS") from:0 to:1 text:^NSString *(float value) {
+        return [NSString stringWithFormat:@"%d%%", (int)lroundf(value * 100)];
+    }];
+    // Half of the slider should also sound like half
+    self.vocalsSlider.value = sqrtf(self.engine.vocalsLevel);
+    self.vocalsSlider.didChange = ^(float value) {
+        weakSelf.engine.vocalsLevel = value * value;
+    };
+
+    self.monitorChoice = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_NONE"), LOC(@"KTV_ON")]];
+    self.monitorChoice.index = self.engine.isMonitoring;
+    self.monitorChoice.didChoose = ^(NSInteger index) {
+        weakSelf.engine.isMonitoring = index;
+    };
+    UIView *space = [[UIView alloc] init];
+    [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
+    self.monitorRow = [YTMUKTVControls stackOf:@[[YTMUKTVControls labelWithText:LOC(@"KTV_MONITOR") size:14 weight:UIFontWeightMedium alpha:0.7], space, self.monitorChoice] axis:UILayoutConstraintAxisHorizontal spacing:8];
+    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[meterRow, self.vocalsSlider, self.monitorRow] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    __weak YTMUKTVSingPage *weakSelf = self;
+    self.engine.didStop = ^{
+        [weakSelf didPause];
+    };
+    self.isDone = NO;
+    self.song.recordedEnd = 0; // It may go on after the page with the mix
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    [self update];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (self.didStart) return;
+    self.didStart = YES;
+    [self start];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
+}
+
+// The first and last line can also be in the middle
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat inset = CGRectGetHeight(self.tableView.bounds) * 0.4;
+    if (fabs(self.tableView.contentInset.top - inset) < 1) return;
+    self.tableView.contentInset = UIEdgeInsetsMake(inset, 0, inset, 0);
+    [self scrollToLine:MAX(self.currentLine, (NSInteger)self.lines.location) animated:NO];
+}
+
+- (void)goBack {
+    if (self.engine.recordedEnd - self.song.start < kMinRecording) return [self leave];
+    if (self.engine.isPlaying) [self togglePause];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"KTV_DISCARD") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"KTV_DISCARD_IT") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [self leave];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)leave {
+    [self.engine removeRecording];
+    [super goBack];
+}
+
+#pragma mark - Recording
+
+- (void)start {
+    [self.engine removeRecording];
+    [self recordFrom:self.song.countInStart recordingStart:self.song.start clicks:[self.song clicksForSinging]];
+}
+
+- (void)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks {
+    self.recordingStart = recordingStart;
+    BOOL isStarted = [self.engine recordFrom:time recordingStart:recordingStart clicks:clicks];
+    if (!isStarted) [self showAlert:LOC(@"KTV_RECORDING_FAILED") text:LOC(@"KTV_RECORDING_FAILED_DESC") hasSettings:NO];
+    self.currentLine = -2; // Scrolls to it
+    [self update];
+}
+
+// With a bit of the song first, so that the user finds back into it
+- (void)continueAt:(NSTimeInterval)time {
+    if (time < self.song.start + 0.5) return [self start];
+    [self recordFrom:MAX(self.song.start, time - kPreroll) recordingStart:time clicks:nil];
+}
+
+- (void)restart {
+    if (self.engine.recordedEnd - self.song.start < 15) return [self start];
+    if (self.engine.isPlaying) [self togglePause];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"KTV_DISCARD") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"KTV_RESTART") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [self start];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)togglePause {
+    if (!self.engine.isPlaying) return [self continueAt:self.engine.recordedEnd];
+    [self.engine pause];
+    [self didPause];
+}
+
+- (void)didPause {
+    self.countLabel.text = nil;
+    [self update];
+}
+
+- (void)finish {
+    if (self.isDone || self.engine.recordedEnd - self.song.start < kMinRecording) return;
+    self.isDone = YES;
+    [self.engine pause];
+    self.countLabel.text = nil;
+    self.song.recordedEnd = self.engine.recordedEnd;
+    [self.engine prepareMix];
+    [self update];
+    [self.navigationController pushViewController:[[YTMUKTVMixPage alloc] initWithSong:self.song engine:self.engine] animated:YES];
+}
+
+- (void)update {
+    BOOL isPlaying = self.engine.isPlaying;
+    self.hintLabel.hidden = isPlaying || !self.didStart;
+    self.monitorRow.hidden = YTMUKTVEngine.route != YTMUKTVRouteWired;
+    [YTMUKTVControls setTitle:LOC(isPlaying ? @"PAUSE" : @"KTV_CONTINUE") icon:isPlaying ? @"pause.fill" : @"mic.fill" ofButton:self.pauseButton];
+    [self updateTitle];
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) [self updateCell:(YTMUKTVLineCell *)[self.tableView cellForRowAtIndexPath:indexPath] line:self.lines.location + indexPath.row];
+}
+
+- (void)updateTitle {
+    NSTimeInterval time = self.engine.time;
+    BOOL isRecording = self.engine.isRecording && time >= self.recordingStart;
+    NSString *text = [NSString stringWithFormat:@"● %@ / %@", [YTMUKTVControls textOfTime:floor(MAX(0, time - self.song.start)) hasTenths:NO], [YTMUKTVControls textOfTime:self.song.end - self.song.start hasTenths:NO]];
+    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:text];
+    [title addAttribute:NSForegroundColorAttributeName value:isRecording ? [UIColor colorWithRed:1.0 green:0.33 blue:0.35 alpha:1.0] : [UIColor colorWithWhite:1.0 alpha:0.4] range:NSMakeRange(0, 1)];
+    self.titleLabel.attributedText = title;
+    self.doneButton.enabled = self.engine.recordedEnd - self.song.start >= kMinRecording;
+}
+
+- (void)tick {
+    if (!self.engine.isPlaying) return;
+    NSTimeInterval time = self.engine.time;
+    [self updateTitle];
+    float level = self.engine.inputLevel;
+    if (level > 0) [self.meter addLevel:level];
+    if (time >= self.song.end + kTail) return [self finish];
+
+    NSInteger line = [self.song lineAtTime:time];
+    line = line < (NSInteger)self.lines.location ? -1 : MIN(line, (NSInteger)NSMaxRange(self.lines) - 1);
+    if (line != self.currentLine) {
+        self.currentLine = line;
+        [self scrollToLine:MAX(line, (NSInteger)self.lines.location) animated:YES];
+    }
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) [self updateCell:(YTMUKTVLineCell *)[self.tableView cellForRowAtIndexPath:indexPath] line:self.lines.location + indexPath.row];
+
+    NSInteger count = [self countAtTime:time];
+    NSString *text = count > 0 ? [NSString stringWithFormat:@"%ld", (long)count] : nil;
+    if (text == self.countLabel.text || [text isEqualToString:self.countLabel.text]) return;
+    self.countLabel.text = text;
+    if (!text) return;
+    self.countLabel.transform = CGAffineTransformMakeScale(1.25, 1.25);
+    [UIView animateWithDuration:0.2 animations:^{
+        self.countLabel.transform = CGAffineTransformIdentity;
+    }];
+}
+
+// The beats before the first line, or the seconds before one after a break
+- (NSInteger)countAtTime:(NSTimeInterval)time {
+    NSInteger next = [self.song lineAtTime:time] + 1;
+    if (next <= (NSInteger)self.lines.location) return [self.song beatsLeftAtTime:time];
+    if (next >= (NSInteger)NSMaxRange(self.lines)) return 0;
+    NSTimeInterval start = [self.song startOfLine:next];
+    BOOL isBreak = start - [self.song endOfLine:next - 1] >= kBreak;
+    return isBreak && start - time <= 3 ? ceil(start - time) : 0;
+}
+
+#pragma mark - Lyrics
+
+- (void)scrollToLine:(NSInteger)line animated:(BOOL)animated {
+    if (line >= (NSInteger)NSMaxRange(self.lines) || line < (NSInteger)self.lines.location) return;
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line - self.lines.location inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:animated];
+}
+
+- (YTMUKTVPicture *)pictureOfLine:(NSUInteger)line {
+    CGFloat width = CGRectGetWidth(self.view.bounds) - 40;
+    return self.pictures[@(line)] = self.pictures[@(line)] ?: [YTMUKTVPicture pictureOfLine:self.song.lines[line] fontSize:29 width:width maxHeight:190 scale:UIScreen.mainScreen.scale];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.lines.length;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return [self pictureOfLine:self.lines.location + indexPath.row].size.height + kLineSpacing;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    YTMUKTVLineCell *cell = [tableView dequeueReusableCellWithIdentifier:@"line" forIndexPath:indexPath];
+    NSUInteger line = self.lines.location + indexPath.row;
+    cell.lineView.picture = [self pictureOfLine:line];
+    [self updateCell:cell line:line];
+    return cell;
+}
+
+- (void)updateCell:(YTMUKTVLineCell *)cell line:(NSInteger)line {
+    BOOL isPaused = !self.engine.isPlaying, isRecorded = [self.song startOfLine:line] < self.engine.recordedEnd;
+    cell.lineView.progress = [self.song progressOfLine:line atTime:self.engine.time];
+    // While it is paused, those that can be tapped
+    cell.lineView.alpha = isPaused ? (isRecorded ? 0.9 : 0.35) : line == MAX(self.currentLine, (NSInteger)self.lines.location) ? 1 : line < self.currentLine ? 0.3 : 0.5;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.engine.isPlaying) return;
+    NSTimeInterval start = [self.song startOfLine:self.lines.location + indexPath.row];
+    if (start >= self.engine.recordedEnd) return; // Something would be missing before it
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    // Just before the line, but not before the end of the last one
+    NSTimeInterval end = indexPath.row > 0 ? [self.song endOfLine:self.lines.location + indexPath.row - 1] : self.song.start;
+    [self continueAt:MAX(MIN(end, start), start - 0.25)];
+}
+
+@end

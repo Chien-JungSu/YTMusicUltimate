@@ -1,0 +1,710 @@
+#import "YTMUKTVPages.h"
+#import "YTMUKTV.h"
+#import "YTMUKTVControls.h"
+#import "YTMUKTVLayout.h"
+#import "YTMUGlass.h"
+#import "YTMUPlayerIcons.h"
+#import "Headers/Localization.h"
+#import <AVFoundation/AVFoundation.h>
+
+static const CGFloat kMargin = 20;
+static const NSTimeInterval kPreviewLead = 2.5; // Before the first line
+
+#pragma mark - Page
+
+// The display link keeps its target
+@interface YTMUKTVTicker : NSObject
+@property (nonatomic, weak) YTMUKTVPage *page;
+@end
+
+@implementation YTMUKTVTicker
+- (void)tick {
+    [self.page tick];
+}
+@end
+
+@interface YTMUKTVPage ()
+@property (nonatomic, strong) YTMUKTVSong *song;
+@property (nonatomic, strong) YTMUKTVEngine *engine;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILayoutGuide *content;
+@property (nonatomic, strong) CADisplayLink *displayLink;
+@end
+
+@implementation YTMUKTVPage
+
+- (instancetype)initWithSong:(YTMUKTVSong *)song engine:(YTMUKTVEngine *)engine {
+    self = [super initWithNibName:nil bundle:nil];
+    if (!self) return nil;
+    self.song = song;
+    self.engine = engine;
+    return self;
+}
+
+- (void)dealloc {
+    [_displayLink invalidate];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithWhite:0.06 alpha:1.0];
+}
+
+- (void)addTitle:(NSString *)title icon:(NSString *)icon {
+    UIButton *backButton = [YTMUKTVControls buttonWithTitle:nil icon:icon size:16 height:44 target:self action:@selector(goBack)];
+    [backButton.widthAnchor constraintEqualToConstant:44].active = YES;
+    backButton.accessibilityLabel = LOC(@"CANCEL");
+    self.titleLabel = [YTMUKTVControls labelWithText:title size:17 weight:UIFontWeightSemibold alpha:1];
+    self.content = [[UILayoutGuide alloc] init];
+    [self.view addLayoutGuide:self.content];
+    for (UIView *view in @[backButton, self.titleLabel]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:view];
+    }
+    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [backButton.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:6],
+        [backButton.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor constant:16],
+        [self.titleLabel.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
+        [self.titleLabel.centerYAnchor constraintEqualToAnchor:backButton.centerYAnchor],
+        [self.content.topAnchor constraintEqualToAnchor:backButton.bottomAnchor constant:10],
+        [self.content.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-10],
+        [self.content.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor constant:kMargin],
+        [self.content.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-kMargin]
+    ]];
+}
+
+- (void)goBack {
+    [self.engine pause];
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.displayLink invalidate];
+    YTMUKTVTicker *ticker = [[YTMUKTVTicker alloc] init];
+    ticker.page = self;
+    self.displayLink = [CADisplayLink displayLinkWithTarget:ticker selector:@selector(tick)];
+    [self.displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [self.displayLink invalidate];
+    self.displayLink = nil;
+}
+
+- (void)tick {
+}
+
+- (void)showAlert:(NSString *)title text:(NSString *)text hasSettings:(BOOL)hasSettings {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:text preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:hasSettings ? LOC(@"CANCEL") : LOC(@"DONE") style:UIAlertActionStyleCancel handler:nil]];
+    if (hasSettings) {
+        [alert addAction:[UIAlertAction actionWithTitle:LOC(@"SETTINGS") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
+        }]];
+    }
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
+@end
+
+@implementation YTMUKTVLook
+
++ (NSInteger)style {
+    return [[NSUserDefaults standardUserDefaults] integerForKey:@"YTMUKTVStyle"];
+}
+
++ (void)setStyle:(NSInteger)style {
+    [[NSUserDefaults standardUserDefaults] setInteger:style forKey:@"YTMUKTVStyle"];
+}
+
++ (BOOL)isWide {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:@"YTMUKTVWide"];
+}
+
++ (void)setIsWide:(BOOL)isWide {
+    [[NSUserDefaults standardUserDefaults] setBool:isWide forKey:@"YTMUKTVWide"];
+}
+
+@end
+
+static UIView *spacer(void) {
+    UIView *view = [[UIView alloc] init];
+    [view setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
+    return view;
+}
+
+static NSString *delayText(NSTimeInterval delay) {
+    if (fabs(delay) < 0.005) return LOC(@"KTV_ON_TIME");
+    return [NSString stringWithFormat:LOC(delay > 0 ? @"KTV_LATER" : @"KTV_EARLIER"), fabs(delay)];
+}
+
+#pragma mark - Preparing
+
+typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
+    YTMUKTVPreviewNone,
+    YTMUKTVPreviewLyrics,
+    YTMUKTVPreviewBeat
+};
+
+// Taps count when the finger comes down, but the page can still be scrolled there
+@interface YTMUKTVScrollView : UIScrollView
+@end
+
+@implementation YTMUKTVScrollView
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    return YES;
+}
+@end
+
+@interface YTMUKTVPreparePage () <UITextFieldDelegate>
+@property (nonatomic, strong) UIScrollView *scroller;
+@property (nonatomic, strong) UIStackView *stack;
+@property (nonatomic, strong) UIImageView *coverView;
+@property (nonatomic, strong) YTMUKTVPartView *partView;
+@property (nonatomic, strong) UILabel *startLabel, *endLabel, *totalLabel;
+@property (nonatomic, strong) YTMUKTVLineView *lineView;
+@property (nonatomic) NSInteger shownLine; // -1 for none
+@property (nonatomic, strong) UILabel *delayLabel;
+@property (nonatomic, strong) UIButton *lyricsButton;
+@property (nonatomic, strong) UILabel *tempoLabel;
+@property (nonatomic, strong) UIView *beatView;
+@property (nonatomic, strong) UIButton *beatButton;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *taps;
+@property (nonatomic, strong) UILabel *hintLabel;
+@property (nonatomic) NSInteger hintRoute;
+@property (nonatomic, strong) UIButton *recordButton;
+@property (nonatomic, strong) UIActivityIndicatorView *indicator;
+@property (nonatomic) YTMUKTVPreview preview;
+@property (nonatomic) NSTimeInterval firstBeat;
+@property (nonatomic) BOOL isSeparating;
+@property (nonatomic) BOOL isSettingUp;
+@end
+
+@implementation YTMUKTVPreparePage
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    [self addTitle:LOC(@"KTV") icon:@"xmark"];
+    self.shownLine = -1;
+    self.hintRoute = -1;
+
+    self.hintLabel = [YTMUKTVControls labelWithText:nil size:12 weight:UIFontWeightMedium alpha:0.7];
+    self.hintLabel.numberOfLines = 0;
+    self.hintLabel.textAlignment = NSTextAlignmentCenter;
+    self.recordButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"KTV_LOADING") icon:nil target:self action:@selector(startRecording)];
+    self.recordButton.enabled = NO;
+    UIStackView *bottom = [YTMUKTVControls stackOf:@[self.hintLabel, self.recordButton] axis:UILayoutConstraintAxisVertical spacing:10];
+
+    self.scroller = [[YTMUKTVScrollView alloc] init];
+    self.scroller.showsVerticalScrollIndicator = NO;
+    self.scroller.alwaysBounceVertical = YES;
+    self.scroller.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.scroller.delaysContentTouches = NO;
+    self.stack = [YTMUKTVControls stackOf:@[
+        [self songRow],
+        [self title:LOC(@"KTV_PART")], [self partSection],
+        [self title:LOC(@"KTV_LYRICS_TIME")], [self lyricsSection],
+        [self title:LOC(@"KTV_METRONOME")], [self metronomeSection],
+        [self title:LOC(@"KTV_LOOK")], [self lookSection]
+    ] axis:UILayoutConstraintAxisVertical spacing:12];
+    for (NSUInteger i = 0; i < self.stack.arrangedSubviews.count; i += 2) [self.stack setCustomSpacing:22 afterView:self.stack.arrangedSubviews[i]];
+    [YTMUKTVControls pin:self.stack to:self.scroller insets:UIEdgeInsetsMake(4, 0, 16, 0)];
+
+    self.indicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.indicator.color = [UIColor whiteColor];
+    for (UIView *view in @[self.scroller, bottom, self.indicator]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:view];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [self.scroller.topAnchor constraintEqualToAnchor:self.content.topAnchor],
+        [self.scroller.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
+        [self.scroller.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
+        [self.scroller.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-10],
+        [self.stack.widthAnchor constraintEqualToAnchor:self.scroller.widthAnchor],
+        [bottom.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
+        [bottom.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
+        [bottom.bottomAnchor constraintEqualToAnchor:self.content.bottomAnchor],
+        [self.indicator.centerXAnchor constraintEqualToAnchor:self.partView.centerXAnchor],
+        [self.indicator.centerYAnchor constraintEqualToAnchor:self.partView.centerYAnchor]
+    ]];
+    [self.scroller addGestureRecognizer:[self tapToEndEditing]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardWillChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
+
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    self.engine.didStop = ^{
+        [weakSelf stopPreview];
+    };
+    [self update];
+    [self load];
+}
+
+- (UIGestureRecognizer *)tapToEndEditing {
+    UITapGestureRecognizer *recognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(endEditing)];
+    recognizer.cancelsTouchesInView = NO;
+    return recognizer;
+}
+
+- (void)endEditing {
+    [self.view endEditing:YES];
+}
+
+- (void)keyboardWillChange:(NSNotification *)notification {
+    CGRect frame = [self.view convertRect:[notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+    CGFloat covered = MAX(0, CGRectGetMaxY(self.scroller.frame) - CGRectGetMinY(frame));
+    self.scroller.contentInset = UIEdgeInsetsMake(0, 0, covered, 0);
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    self.engine.didStop = ^{
+        [weakSelf stopPreview];
+    };
+    [self update];
+}
+
+- (void)goBack {
+    [self stopPreview];
+    [self.song cancelSeparation];
+    [(YTMUKTV *)self.navigationController close];
+}
+
+- (void)load {
+    [self.indicator startAnimating];
+    self.stack.userInteractionEnabled = NO;
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    [self.song loadWithCompletion:^(BOOL success) {
+        YTMUKTVPreparePage *page = weakSelf;
+        if (!page) return;
+        [page.indicator stopAnimating];
+        if (!success) {
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:nil message:LOC(@"VIDEO_SONG_FAILED") preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:LOC(@"DONE") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+                [weakSelf goBack];
+            }]];
+            [page presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+        page.stack.userInteractionEnabled = YES;
+        [page.partView refresh];
+        [page partDidChange];
+    }];
+}
+
+#pragma mark Sections
+
+- (UILabel *)title:(NSString *)title {
+    UILabel *label = [YTMUKTVControls labelWithText:title size:14 weight:UIFontWeightSemibold alpha:0.65];
+    return label;
+}
+
+- (UIView *)songRow {
+    self.coverView = [[UIImageView alloc] init];
+    self.coverView.contentMode = UIViewContentModeScaleAspectFill;
+    self.coverView.clipsToBounds = YES;
+    self.coverView.layer.cornerRadius = 8;
+    self.coverView.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1.0];
+    [self.coverView.widthAnchor constraintEqualToConstant:64].active = YES;
+    [self.coverView.heightAnchor constraintEqualToConstant:64].active = YES;
+
+    UITextField *nameField = [[UITextField alloc] init];
+    nameField.text = YTMUKTVSong.singer;
+    nameField.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    nameField.textColor = [UIColor whiteColor];
+    nameField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:LOC(@"KTV_SINGER") attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.45]}];
+    nameField.returnKeyType = UIReturnKeyDone;
+    nameField.autocorrectionType = UITextAutocorrectionTypeNo;
+    nameField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    nameField.delegate = self;
+    [nameField addTarget:self action:@selector(nameDidChange:) forControlEvents:UIControlEventEditingChanged];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"music.mic" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
+    icon.tintColor = [UIColor colorWithWhite:1.0 alpha:0.6];
+    [icon setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    UILabel *titleLabel = [YTMUKTVControls labelWithText:self.song.title size:18 weight:UIFontWeightBold alpha:1];
+    UILabel *artistLabel = [YTMUKTVControls labelWithText:self.song.artist size:14 weight:UIFontWeightRegular alpha:0.65];
+    UIStackView *nameRow = [YTMUKTVControls stackOf:@[icon, nameField] axis:UILayoutConstraintAxisHorizontal spacing:6];
+    UIStackView *texts = [YTMUKTVControls stackOf:@[titleLabel, artistLabel, nameRow] axis:UILayoutConstraintAxisVertical spacing:3];
+    return [YTMUKTVControls stackOf:@[self.coverView, texts] axis:UILayoutConstraintAxisHorizontal spacing:14];
+}
+
+- (UIButton *)stepButton:(NSString *)icon size:(CGFloat)size label:(NSString *)label action:(SEL)action {
+    UIButton *button = [YTMUKTVControls buttonWithTitle:nil icon:icon size:size > 40 ? 16 : 12 height:size target:self action:action];
+    [button.widthAnchor constraintEqualToConstant:size].active = YES;
+    button.accessibilityLabel = label;
+    [YTMUKTVControls repeatButton:button];
+    return button;
+}
+
+- (UIView *)partSection {
+    self.partView = [[YTMUKTVPartView alloc] initWithSong:self.song];
+    self.partView.time = NAN;
+    [self.partView.heightAnchor constraintEqualToConstant:76].active = YES;
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    self.partView.didChange = ^{
+        [weakSelf partDidChange];
+    };
+
+    self.startLabel = [YTMUKTVControls labelWithText:nil size:14 weight:UIFontWeightSemibold alpha:1];
+    self.endLabel = [YTMUKTVControls labelWithText:nil size:14 weight:UIFontWeightSemibold alpha:1];
+    self.totalLabel = [YTMUKTVControls labelWithText:nil size:13 weight:UIFontWeightMedium alpha:0.6];
+    UIStackView *times = [YTMUKTVControls stackOf:@[
+        [self stepButton:@"minus" size:30 label:@"−0.1" action:@selector(moveStartBack)], self.startLabel, [self stepButton:@"plus" size:30 label:@"+0.1" action:@selector(moveStartForward)],
+        spacer(),
+        [self stepButton:@"minus" size:30 label:@"−0.1" action:@selector(moveEndBack)], self.endLabel, [self stepButton:@"plus" size:30 label:@"+0.1" action:@selector(moveEndForward)]
+    ] axis:UILayoutConstraintAxisHorizontal spacing:6];
+    UIStackView *buttons = [YTMUKTVControls stackOf:@[
+        [YTMUKTVControls buttonWithTitle:LOC(@"KTV_START_LINE") icon:nil size:13 height:36 target:self action:@selector(chooseStartLine:)],
+        [YTMUKTVControls buttonWithTitle:LOC(@"KTV_END_LINE") icon:nil size:13 height:36 target:self action:@selector(chooseEndLine:)],
+        [YTMUKTVControls buttonWithTitle:LOC(@"KTV_ALL") icon:nil size:13 height:36 target:self action:@selector(chooseAll)],
+        spacer()
+    ] axis:UILayoutConstraintAxisHorizontal spacing:8];
+    self.totalLabel.textAlignment = NSTextAlignmentCenter;
+    return [YTMUKTVControls stackOf:@[self.partView, times, self.totalLabel, buttons] axis:UILayoutConstraintAxisVertical spacing:10];
+}
+
+- (UIView *)lyricsSection {
+    self.lineView = [[YTMUKTVLineView alloc] init];
+    self.lineView.isCentered = YES;
+    [self.lineView.heightAnchor constraintEqualToConstant:84].active = YES;
+    self.delayLabel = [YTMUKTVControls labelWithText:nil size:16 weight:UIFontWeightSemibold alpha:1];
+    self.delayLabel.textAlignment = NSTextAlignmentCenter;
+    UIStackView *delay = [YTMUKTVControls stackOf:@[
+        [self stepButton:@"minus" size:44 label:@"−0.1" action:@selector(makeLyricsEarlier)], self.delayLabel, [self stepButton:@"plus" size:44 label:@"+0.1" action:@selector(makeLyricsLater)]
+    ] axis:UILayoutConstraintAxisHorizontal spacing:8];
+    self.lyricsButton = [YTMUKTVControls buttonWithTitle:LOC(@"KTV_PREVIEW") icon:@"play.fill" size:14 height:42 target:self action:@selector(toggleLyricsPreview)];
+    UIButton *tapButton = [YTMUKTVControls buttonWithTitle:LOC(@"KTV_TAP") icon:@"hand.tap" size:14 height:42 target:nil action:nil];
+    [tapButton addTarget:self action:@selector(tapFirstWord) forControlEvents:UIControlEventTouchDown];
+    UIStackView *buttons = [YTMUKTVControls stackOf:@[self.lyricsButton, tapButton] axis:UILayoutConstraintAxisVertical spacing:8];
+    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[self.lineView, delay, buttons] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
+- (UIView *)metronomeSection {
+    self.taps = [NSMutableArray array];
+    self.tempoLabel = [YTMUKTVControls labelWithText:nil size:24 weight:UIFontWeightBold alpha:1];
+    self.tempoLabel.textAlignment = NSTextAlignmentCenter;
+    self.beatView = [[UIView alloc] init];
+    self.beatView.backgroundColor = YTMUPlayerIcons.activeColor;
+    self.beatView.layer.cornerRadius = 6;
+    self.beatView.alpha = 0.2;
+    [self.beatView.widthAnchor constraintEqualToConstant:12].active = YES;
+    [self.beatView.heightAnchor constraintEqualToConstant:12].active = YES;
+    UIStackView *tempoText = [YTMUKTVControls stackOf:@[self.beatView, self.tempoLabel] axis:UILayoutConstraintAxisHorizontal spacing:10];
+    UIView *left = [[UIView alloc] init], *right = [[UIView alloc] init];
+    UIStackView *tempo = [YTMUKTVControls stackOf:@[
+        [self stepButton:@"minus" size:44 label:@"−1 BPM" action:@selector(makeSlower)], left, tempoText, right, [self stepButton:@"plus" size:44 label:@"+1 BPM" action:@selector(makeFaster)]
+    ] axis:UILayoutConstraintAxisHorizontal spacing:0];
+    [left.widthAnchor constraintEqualToAnchor:right.widthAnchor].active = YES;
+
+    UIButton *tapButton = [YTMUKTVControls buttonWithTitle:LOC(@"KTV_TAP_TEMPO") icon:@"hand.tap" size:14 height:42 target:nil action:nil];
+    [tapButton addTarget:self action:@selector(tapBeat) forControlEvents:UIControlEventTouchDown];
+    UIStackView *corrections = [YTMUKTVControls stackOf:@[
+        [YTMUKTVControls buttonWithTitle:@"½" icon:nil size:14 height:38 target:self action:@selector(halveTempo)],
+        [YTMUKTVControls buttonWithTitle:@"×2" icon:nil size:14 height:38 target:self action:@selector(doubleTempo)],
+        [YTMUKTVControls buttonWithTitle:LOC(@"KTV_FIND_TEMPO") icon:@"wand.and.stars" size:14 height:38 target:self action:@selector(findTempo)],
+        spacer()
+    ] axis:UILayoutConstraintAxisHorizontal spacing:8];
+
+    YTMUKTVChoice *countIn = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_NONE"), @"4", @"8"]];
+    countIn.index = self.song.countIn / 4;
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    countIn.didChoose = ^(NSInteger index) {
+        weakSelf.song.countIn = 4 * index;
+    };
+    UIStackView *countInRow = [YTMUKTVControls stackOf:@[[YTMUKTVControls labelWithText:LOC(@"KTV_COUNT_IN") size:15 weight:UIFontWeightMedium alpha:1], spacer(), countIn] axis:UILayoutConstraintAxisHorizontal spacing:8];
+
+    self.beatButton = [YTMUKTVControls buttonWithTitle:LOC(@"KTV_PREVIEW_BEAT") icon:@"metronome" size:14 height:42 target:self action:@selector(toggleBeatPreview)];
+    UILabel *hint = [YTMUKTVControls labelWithText:LOC(@"KTV_METRONOME_HINT") size:12 weight:UIFontWeightRegular alpha:0.6];
+    hint.numberOfLines = 0;
+    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[tempo, corrections, tapButton, self.beatButton, countInRow, hint] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
+- (UIView *)lookSection {
+    YTMUKTVChoice *style = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_CLASSIC"), LOC(@"KTV_LARGE")]];
+    style.index = YTMUKTVLook.style;
+    style.didChoose = ^(NSInteger index) {
+        YTMUKTVLook.style = index;
+    };
+    YTMUKTVChoice *shape = [[YTMUKTVChoice alloc] initWithTitles:@[@"9:16", @"16:9"]];
+    shape.index = YTMUKTVLook.isWide;
+    shape.didChoose = ^(NSInteger index) {
+        YTMUKTVLook.isWide = index;
+    };
+    return [YTMUKTVControls stackOf:@[style, spacer(), shape] axis:UILayoutConstraintAxisHorizontal spacing:8];
+}
+
+- (void)nameDidChange:(UITextField *)field {
+    YTMUKTVSong.singer = field.text;
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)field {
+    [field resignFirstResponder];
+    return YES;
+}
+
+#pragma mark State
+
+- (void)update {
+    self.coverView.image = self.song.cover;
+    self.startLabel.text = [YTMUKTVControls textOfTime:self.song.start hasTenths:YES];
+    self.endLabel.text = [YTMUKTVControls textOfTime:self.song.end hasTenths:YES];
+    self.totalLabel.text = [NSString stringWithFormat:LOC(@"KTV_TOTAL"), [YTMUKTVControls textOfTime:self.song.end - self.song.start hasTenths:NO]];
+    self.delayLabel.text = delayText(self.song.lyricsDelay);
+    self.tempoLabel.text = self.song.tempo > 0 ? [NSString stringWithFormat:@"%g BPM", self.song.tempo] : @"– BPM";
+    [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewLyrics ? @"KTV_STOP" : @"KTV_PREVIEW") icon:self.preview == YTMUKTVPreviewLyrics ? @"stop.fill" : @"play.fill" ofButton:self.lyricsButton];
+    [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewBeat ? @"KTV_STOP" : @"KTV_PREVIEW_BEAT") icon:self.preview == YTMUKTVPreviewBeat ? @"stop.fill" : @"metronome" ofButton:self.beatButton];
+    if (self.isSeparating) return;
+    BOOL isLoaded = self.song.duration > 0;
+    self.recordButton.enabled = isLoaded;
+    [YTMUKTVControls setTitle:LOC(isLoaded ? @"KTV_RECORD" : @"KTV_LOADING") icon:isLoaded ? @"mic.fill" : nil ofButton:self.recordButton];
+}
+
+- (void)partDidChange {
+    self.isSeparating = NO; // The song cancels it
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    [self stopPreview];
+    [self showLine:self.song.linesInPart.length > 0 ? self.song.linesInPart.location : -1];
+    [self.partView setNeedsDisplay];
+    [self update];
+}
+
+- (void)showLine:(NSInteger)line {
+    CGFloat width = CGRectGetWidth(self.lineView.bounds);
+    if (width <= 0) width = CGRectGetWidth(self.view.bounds) - 2 * kMargin - 32;
+    self.shownLine = line;
+    self.lineView.progress = 0;
+    self.lineView.picture = line >= 0 && width > 0 ? [YTMUKTVPicture pictureOfLine:self.song.lines[line] fontSize:26 width:width maxHeight:84 scale:UIScreen.mainScreen.scale] : nil;
+}
+
+- (void)moveStartBy:(NSTimeInterval)start endBy:(NSTimeInterval)end {
+    [self.song setStart:MIN(self.song.start + start, self.song.end - 3) end:self.song.end + end];
+    [self partDidChange];
+}
+
+- (void)moveStartBack {
+    [self moveStartBy:-0.1 endBy:0];
+}
+
+- (void)moveStartForward {
+    [self moveStartBy:0.1 endBy:0];
+}
+
+- (void)moveEndBack {
+    [self moveStartBy:0 endBy:-0.1];
+}
+
+- (void)moveEndForward {
+    [self moveStartBy:0 endBy:0.1];
+}
+
+- (void)chooseAll {
+    [self.song chooseAll];
+    [self partDidChange];
+}
+
+- (void)chooseLineFrom:(UIView *)button title:(NSString *)title handler:(void (^)(NSUInteger line))handler {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [self.song.lines enumerateObjectsUsingBlock:^(YTMUKTVLine *line, NSUInteger index, BOOL *stop) {
+        NSString *text = [NSString stringWithFormat:@"%@  %@", [YTMUKTVControls textOfTime:[self.song startOfLine:index] hasTenths:NO], line.text];
+        [sheet addAction:[UIAlertAction actionWithTitle:text style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            handler(index);
+            [self partDidChange];
+        }]];
+    }];
+    [sheet addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = button;
+    sheet.popoverPresentationController.sourceRect = button.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)chooseStartLine:(UIButton *)button {
+    [self chooseLineFrom:button title:LOC(@"KTV_START_LINE") handler:^(NSUInteger line) {
+        [self.song startAtLine:line];
+    }];
+}
+
+- (void)chooseEndLine:(UIButton *)button {
+    [self chooseLineFrom:button title:LOC(@"KTV_END_LINE") handler:^(NSUInteger line) {
+        [self.song endAfterLine:line];
+    }];
+}
+
+#pragma mark Preview
+
+- (void)stopPreview {
+    [self.engine pause];
+    self.preview = YTMUKTVPreviewNone;
+    self.partView.time = NAN;
+    self.beatView.alpha = 0.2;
+    [self update];
+}
+
+- (void)play:(YTMUKTVPreview)preview from:(NSTimeInterval)time clicks:(NSData *)clicks {
+    self.preview = [self.engine playSongFrom:time clicks:clicks] ? preview : YTMUKTVPreviewNone;
+    self.firstBeat = self.song.start + self.song.firstBeat;
+    [self update];
+}
+
+- (void)toggleLyricsPreview {
+    if (self.preview == YTMUKTVPreviewLyrics) return [self stopPreview];
+    NSRange lines = self.song.linesInPart;
+    if (lines.length == 0) return;
+    [self showLine:lines.location];
+    [self play:YTMUKTVPreviewLyrics from:MAX(0, [self.song startOfLine:lines.location] - kPreviewLead) clicks:nil];
+}
+
+- (void)toggleBeatPreview {
+    if (self.preview == YTMUKTVPreviewBeat) return [self stopPreview];
+    [self play:YTMUKTVPreviewBeat from:self.song.start clicks:[self.song clicksForAll]];
+}
+
+- (void)tick {
+    [self updateHint];
+    if (self.coverView.image != self.song.cover) self.coverView.image = self.song.cover; // It is loaded meanwhile
+    if (self.preview == YTMUKTVPreviewNone) return;
+    NSTimeInterval time = self.engine.time;
+    self.partView.time = time;
+    if (time >= self.song.duration || (self.preview == YTMUKTVPreviewBeat && time >= self.song.end)) return [self stopPreview];
+
+    double beat = 60 / self.song.tempo, phase = (time - self.firstBeat) / beat;
+    self.beatView.alpha = 0.2 + 0.8 * MAX(0, 1 - 2.5 * (phase - floor(phase)));
+    if (self.preview != YTMUKTVPreviewLyrics || self.shownLine < 0) return;
+    // Stays a bit longer, so that lyrics that are too early can still be tapped
+    NSInteger next = self.shownLine + 1;
+    if (next < (NSInteger)self.song.lines.count && time > [self.song startOfLine:next]) [self showLine:next];
+    self.lineView.progress = [self.song progressOfLine:self.shownLine atTime:time];
+}
+
+- (void)changeLyricsDelayBy:(NSTimeInterval)change {
+    self.song.lyricsDelay = round((self.song.lyricsDelay + change) * 10) / 10;
+    [self update];
+}
+
+- (void)makeLyricsEarlier {
+    [self changeLyricsDelayBy:-0.1];
+}
+
+- (void)makeLyricsLater {
+    [self changeLyricsDelayBy:0.1];
+}
+
+// The line that is shown starts now
+- (void)tapFirstWord {
+    if (self.preview != YTMUKTVPreviewLyrics) return [self toggleLyricsPreview];
+    if (self.shownLine < 0) return;
+    // If the lyrics are late, it is still the line before, whose time is far away then
+    NSTimeInterval time = self.engine.time, delay = time - self.song.lines[self.shownLine].time;
+    if (self.shownLine + 1 < (NSInteger)self.song.lines.count) {
+        NSTimeInterval nextDelay = time - self.song.lines[self.shownLine + 1].time;
+        if (fabs(nextDelay - self.song.lyricsDelay) < fabs(delay - self.song.lyricsDelay)) {
+            delay = nextDelay;
+            [self showLine:self.shownLine + 1];
+        }
+    }
+    self.song.lyricsDelay = delay;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self update];
+}
+
+#pragma mark Metronome
+
+- (void)tempoDidChange {
+    [self update];
+    if (self.preview == YTMUKTVPreviewBeat) [self play:YTMUKTVPreviewBeat from:self.engine.time clicks:[self.song clicksForAll]];
+}
+
+- (void)makeSlower {
+    self.song.tempo = ceil(self.song.tempo) - 1;
+    [self tempoDidChange];
+}
+
+- (void)makeFaster {
+    self.song.tempo = floor(self.song.tempo) + 1;
+    [self tempoDidChange];
+}
+
+- (void)halveTempo {
+    if (self.song.tempo >= 60) self.song.tempo /= 2;
+    [self tempoDidChange];
+}
+
+- (void)doubleTempo {
+    if (self.song.tempo <= 150) self.song.tempo *= 2;
+    [self tempoDidChange];
+}
+
+- (void)findTempo {
+    [self.song findTempo];
+    [self tempoDidChange];
+}
+
+// To the song, which starts with the first tap
+- (void)tapBeat {
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    NSTimeInterval now = CACurrentMediaTime();
+    if (self.preview != YTMUKTVPreviewLyrics) {
+        // Without the clicks of the old tempo
+        [self.taps removeAllObjects];
+        [self showLine:self.song.linesInPart.length > 0 ? self.song.linesInPart.location : -1];
+        return [self play:YTMUKTVPreviewLyrics from:self.preview == YTMUKTVPreviewBeat ? self.engine.time : self.song.start clicks:nil];
+    }
+    if (self.taps.count > 0 && now - self.taps.lastObject.doubleValue > 2.2) [self.taps removeAllObjects];
+    [self.taps addObject:@(now)];
+    if (self.taps.count > 16) [self.taps removeObjectAtIndex:0];
+    if (self.taps.count < 4) return;
+    NSTimeInterval beat = (now - self.taps.firstObject.doubleValue) / (self.taps.count - 1);
+    self.song.tempo = round(60 / beat);
+    self.firstBeat = self.song.start + self.song.firstBeat;
+    [self update];
+}
+
+#pragma mark Recording
+
+- (void)updateHint {
+    YTMUKTVRoute route = YTMUKTVEngine.route;
+    if (route == self.hintRoute) return;
+    self.hintRoute = route;
+    self.hintLabel.text = LOC(route == YTMUKTVRouteWired ? @"KTV_HINT_WIRED" : route == YTMUKTVRouteWireless ? @"KTV_HINT_WIRELESS" : @"KTV_HINT_SPEAKER");
+    self.hintLabel.textColor = route == YTMUKTVRouteSpeaker ? [UIColor colorWithRed:1.0 green:0.75 blue:0.55 alpha:1.0] : [UIColor colorWithWhite:1.0 alpha:0.7];
+}
+
+- (void)startRecording {
+    if (self.isSeparating) return;
+    [self stopPreview];
+    [self.view endEditing:YES];
+    [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL isGranted) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            isGranted ? [self separate] : [self showAlert:LOC(@"KTV_NO_MICROPHONE") text:LOC(@"KTV_NO_MICROPHONE_DESC") hasSettings:YES];
+        });
+    }];
+}
+
+- (void)separate {
+    self.isSeparating = YES;
+    self.recordButton.enabled = NO;
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    void (^showProgress)(float) = ^(float progress) {
+        if (weakSelf.isSeparating) [YTMUKTVControls setTitle:[NSString stringWithFormat:@"%@ %d%%", LOC(@"KTV_SEPARATING"), (int)(progress * 100)] icon:nil ofButton:weakSelf.recordButton];
+    };
+    showProgress(0);
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    [self.song separateWithProgress:showProgress completion:^(BOOL success) {
+        YTMUKTVPreparePage *page = weakSelf;
+        if (!page) return;
+        page.isSeparating = NO;
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+        [page stopPreview];
+        if (!success) return [page showAlert:LOC(@"VOCALS_FAILED") text:nil hasSettings:NO];
+        [page.navigationController pushViewController:[[YTMUKTVSingPage alloc] initWithSong:page.song engine:page.engine] animated:YES];
+    }];
+}
+
+@end

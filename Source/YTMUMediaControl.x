@@ -51,6 +51,14 @@ static void postponeActive(BOOL active) {
 #pragma mark - Audio session
 
 + (void)takeSessionWithOptions:(AVAudioSessionCategoryOptions)options {
+    [self takeSessionWithCategory:AVAudioSessionCategoryPlayback options:options];
+}
+
++ (void)takeSessionForRecordingWithOptions:(AVAudioSessionCategoryOptions)options {
+    [self takeSessionWithCategory:AVAudioSessionCategoryPlayAndRecord options:options];
+}
+
++ (void)takeSessionWithCategory:(AVAudioSessionCategory)newCategory options:(AVAudioSessionCategoryOptions)options {
     AVAudioSession *session = [AVAudioSession sharedInstance];
 
     if (!isSessionTaken) {
@@ -66,7 +74,7 @@ static void postponeActive(BOOL active) {
     }
 
     performOwnCall(^{
-        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:options error:nil];
+        [session setCategory:newCategory mode:AVAudioSessionModeDefault options:options error:nil];
         [session setActive:YES error:nil];
     });
 }
