@@ -16,13 +16,18 @@ static const NSUInteger kMaxDepth = 24;
 // Kinds of buttons
 static const uint64_t kContent = 10; // Has one of these
 static const uint64_t kButton = 461054335;
-static const uint64_t kLikeButtons = 484586709; // Contains two buttons
+static const uint64_t kLikeButtons = 484586709; // Contains the two below
+static const uint64_t kLikeButton = 484585818;
+static const uint64_t kDislikeButton = 484590786;
+static const uint64_t kToggleLikeButton = 1797; // For either of them
 static const uint64_t kDownloadButton = 1218;
 static const uint64_t kLikeCount = 7; // Of kLikeButtons, where the current number is found. It replaces the title.
 static const uint64_t kDownloadTitles = 15; // Of kDownloadButton
+static const uint64_t kDownloadStyle = 16; // The size of a kButton
 
 // Of a button
-enum { kIcon = 2, kTitle = 3, kOnTap = 4, kState = 14, kOnDisabledTap = 38 };
+enum { kIcon = 2, kTitle = 3, kOnTap = 4, kSize = 13, kState = 14, kOnDisabledTap = 38, kIsCircle = 40 };
+static const uint64_t kLargeSize = 4; // 48 points, so that six of them fill the width. The next smaller one is 36.
 static const uint64_t kIsActive = 1;
 
 // A tap that opens the panel, as the server sends it for songs with lyrics
@@ -71,6 +76,14 @@ static NSData *openLyrics(NSData *title) {
     return message(kCommand, message(kShowPanel, show));
 }
 
+static NSIndexSet *indexesOf(const YTMUField *fields, NSUInteger count, NSArray<NSNumber *> *numbers) {
+    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    for (NSUInteger index = 0; index < count; index++) {
+        if ([numbers containsObject:@(fields[index].number)]) [indexes addIndex:index];
+    }
+    return indexes;
+}
+
 // Of songs without lyrics. The button is within other messages.
 static NSData *enabledLyrics(NSData *data, NSUInteger depth) {
     NSData *fieldData = depth > 0 ? YTMUFieldsOfMessage(data) : nil;
@@ -79,10 +92,7 @@ static NSData *enabledLyrics(NSData *data, NSUInteger depth) {
 
     NSData *title = YTMUValueInMessage(data, kTitle);
     if (YTMUValueInMessage(data, kOnDisabledTap) && title && !YTMUValueInMessage(data, kOnTap)) {
-        NSMutableIndexSet *removed = [NSMutableIndexSet indexSet];
-        for (NSUInteger index = 0; index < count; index++) {
-            if (fields[index].number == kState || fields[index].number == kOnDisabledTap) [removed addIndex:index];
-        }
+        NSIndexSet *removed = indexesOf(fields, count, @[@(kState), @(kOnDisabledTap)]);
         NSMutableData *button = [YTMUMessageWithoutFields(data, removed) mutableCopy];
         YTMUAppendVarint(button, kState, kIsActive);
         YTMUAppendData(button, kOnTap, openLyrics(title));
@@ -99,33 +109,79 @@ static NSData *enabledLyrics(NSData *data, NSUInteger depth) {
     return nil;
 }
 
-// The number is the one of the message. The texts for VoiceOver are others and stay.
-static NSData *withoutTitle(NSData *data, uint64_t number, NSUInteger depth) {
-    uint64_t title = number == kButton ? kTitle : number == kDownloadButton ? kDownloadTitles : number == kLikeButtons ? kLikeCount : 0;
+// Makes every button a circle of the same size with only its icon. The number is the one of the message. The texts
+// for VoiceOver are others and stay.
+static NSData *resized(NSData *data, uint64_t number, NSUInteger depth) {
     NSData *fieldData = depth > 0 ? YTMUFieldsOfMessage(data) : nil;
     if (!fieldData) return data;
     const YTMUField *fields = fieldData.bytes;
     NSUInteger count = fieldData.length / sizeof(YTMUField);
 
+    NSMutableIndexSet *removed = [NSMutableIndexSet indexSet];
+    if (number == kButton) [removed addIndexes:indexesOf(fields, count, @[@(kTitle), @(kSize), @(kIsCircle)])];
+    if (number == kDownloadButton) [removed addIndexes:indexesOf(fields, count, @[@(kDownloadTitles), @(kDownloadStyle)])];
+    if (number == kLikeButtons) [removed addIndexes:indexesOf(fields, count, @[@(kLikeCount)])];
+
     NSMutableData *result = [NSMutableData data];
     for (NSUInteger index = 0; index < count; index++) {
-        if (title != 0 && fields[index].number == title) continue;
+        if ([removed containsIndex:index]) continue;
         NSData *value = [data subdataWithRange:fields[index].value];
         // Only like buttons contain others
         BOOL hasButton = number != kButton && number != kDownloadButton && fields[index].type == YTMULengthDelimited;
         if (hasButton && (number == 0 || number == kContent || YTMUMessageContains(value, kAnyIcon))) {
-            YTMUAppendData(result, fields[index].number, withoutTitle(value, fields[index].number, depth - 1));
+            YTMUAppendData(result, fields[index].number, resized(value, fields[index].number, depth - 1));
         } else {
             [result appendData:[data subdataWithRange:fields[index].range]];
         }
     }
+
+    if (number == kButton) {
+        YTMUAppendVarint(result, kSize, kLargeSize);
+        YTMUAppendVarint(result, kIsCircle, 1);
+    } else if (number == kDownloadButton) {
+        NSMutableData *style = [NSMutableData data];
+        YTMUAppendVarint(style, kSize, kLargeSize);
+        YTMUAppendData(result, kDownloadStyle, message(kButton, style));
+    }
     return result;
+}
+
+// 0 if it is liked, 1 if it is disliked, 2 if neither
+static uint64_t statusOf(NSData *data) {
+    NSData *fieldData = YTMUFieldsOfMessage(data);
+    const YTMUField *fields = fieldData.bytes;
+    for (NSUInteger index = 0; index < fieldData.length / sizeof(YTMUField); index++) {
+        if (fields[index].number == 2 && fields[index].type == YTMUVarint) return ((const uint8_t *)data.bytes)[fields[index].value.location];
+    }
+    return 0; // Is left out by the server
+}
+
+// The server sends them as one button, whose half for liking is always wider. As two, they look like all others.
+// They are bound to the same status. nil if it isn't that button.
+static NSArray<NSData *> *separateLikeButtons(NSData *button) {
+    NSData *both = YTMUValueInMessage(YTMUValueInMessage(button, kContent), kLikeButtons);
+    NSData *like = YTMUValueInMessage(YTMUValueInMessage(both, 1), kLikeButton);
+    NSData *dislike = YTMUValueInMessage(YTMUValueInMessage(both, 2), kDislikeButton);
+    NSData *likeIcons = YTMUValueInMessage(like, 1), *dislikeIcons = YTMUValueInMessage(dislike, 1);
+    NSData *key = YTMUValueInMessage(like, 3), *status = YTMUValueInMessage(like, 6);
+    if (!likeIcons || !dislikeIcons || !key) return nil;
+
+    NSMutableArray<NSData *> *buttons = [NSMutableArray array];
+    for (NSData *icons in @[likeIcons, dislikeIcons]) {
+        NSMutableData *toggle = [NSMutableData data];
+        YTMUAppendData(toggle, 1, icons);
+        YTMUAppendData(toggle, 2, key);
+        if (icons == dislikeIcons) YTMUAppendVarint(toggle, 4, 1);
+        if (status) YTMUAppendVarint(toggle, 5, statusOf(status)); // Until the one of the key is known
+        [buttons addObject:message(kContent, message(kToggleLikeButton, toggle))];
+    }
+    return buttons;
 }
 
 // From the left
 static NSUInteger placeOfButton(NSData *data) {
     NSData *content = YTMUValueInMessage(data, kContent);
-    if (YTMUValueInMessage(content, kLikeButtons)) return 0;
+    if (YTMUValueInMessage(content, kLikeButtons) || YTMUValueInMessage(content, kToggleLikeButton)) return 0;
     if (YTMUValueInMessage(content, kDownloadButton)) return 3;
     NSData *icon = YTMUValueInMessage(YTMUValueInMessage(content, kButton), kIcon);
     if (YTMUMessageContains(icon, kLyricsIcon)) return 1;
@@ -167,7 +223,9 @@ static NSData *changedMessage(NSData *data, NSUInteger depth) {
             NSData *enabled = YTMUMessageContains(button, kLyricsIcon) ? enabledLyrics(button, 4) : nil;
             NSUInteger place = placeOfButton(button);
             while (places.count <= place) [places addObject:[NSMutableArray array]];
-            [places[place] addObject:withoutTitle(enabled ?: button, 0, kMaxDepth)];
+            for (NSData *part in separateLikeButtons(button) ?: @[enabled ?: button]) {
+                [places[place] addObject:resized(part, 0, kMaxDepth)];
+            }
         }
 
         BOOL isAdded = NO;

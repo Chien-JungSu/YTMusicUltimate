@@ -18,7 +18,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - **Discord activity**: shows the song that plays, online or downloaded, with its cover and progress on your Discord profile. Off by default, and only in builds with the Discord Social SDK (see the [README](README.md#discord-activity-optional)). The SDK is not part of this repository.
 
 ### Changed
-- The buttons below the title in the app's player are always in the same order: like and dislike, lyrics, save, download, share. They only have icons, so that they fit without scrolling, and there are none for comments and for the mix of the song.
+- The buttons below the title in the app's player are always in the same order: like, dislike, lyrics, save, download, share. All are circles of the same size with only an icon, so that they fit without scrolling, and there are none for comments and for the mix of the song.
 - The cover of the offline player moves with the finger when swiping to another song, like in the mini player.
 - Messages at the bottom are as wide as the floating tab bar.
 - The small text on the page for playlist downloads is brighter, on a darker background.

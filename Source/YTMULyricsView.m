@@ -205,7 +205,8 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     [self addSubview:self.glassOptions];
     self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
     [NSLayoutConstraint activateConstraints:@[
-        [self.glassOptions.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
+        // The page of the offline player has its own margin
+        [self.glassOptions.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:self.isForApp ? -16 : -4],
         self.glassOptionsBottom
     ]];
     [self updateOption:self.furiganaButton isOn:YTMUJapanese.showsFurigana];
