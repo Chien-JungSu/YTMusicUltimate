@@ -4,7 +4,6 @@
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
 
-static const CGFloat kLineSpacing = 12;
 static const CGFloat kColorSize = 40;
 
 static UIColor *colorOf(NSUInteger rgb) {
@@ -89,10 +88,10 @@ static UIColor *colorOfCover(UIImage *cover) {
     YTMULyricsDesign *design = [self design];
     CGFloat padding = YTMULyricsDesignPadding;
     CGFloat width = YTMULyricsDesignWidth - 2 * padding;
-    CGFloat linesHeight = kLineSpacing * (self.lines.count - 1);
+    CGFloat linesHeight = YTMULyricsDesignLineSpacing * (self.lines.count - 1);
     for (YTMULyricsLineView *line in self.lines) linesHeight += ceil([line heightForWidth:width]);
-    CGFloat linesY = YTMULyricsDesignHeaderHeight + 17;
-    CGFloat footerY = linesY + linesHeight + 22;
+    CGFloat linesY = YTMULyricsDesignHeaderHeight + YTMULyricsDesignTopMargin;
+    CGFloat footerY = linesY + linesHeight + YTMULyricsDesignBottomMargin;
     CGRect bounds = CGRectMake(0, 0, YTMULyricsDesignWidth, footerY + YTMULyricsDesignFooterHeight);
 
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
@@ -112,7 +111,7 @@ static UIColor *colorOfCover(UIImage *cover) {
             CGContextTranslateCTM(context.CGContext, padding, y);
             [line drawRect:line.bounds];
             CGContextRestoreGState(context.CGContext);
-            y += CGRectGetHeight(line.bounds) + kLineSpacing;
+            y += CGRectGetHeight(line.bounds) + YTMULyricsDesignLineSpacing;
         }
         [design drawFooterAtY:footerY];
     }];

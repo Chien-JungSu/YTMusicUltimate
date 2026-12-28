@@ -6,14 +6,12 @@
 #import <AVFoundation/AVFoundation.h>
 #import <unistd.h>
 
-static const CGFloat kHeight = 450; // 4:5, like most pictures in feeds
+static const CGFloat kMaxHeight = 640; // 9:16, the lines are scrolled if they need more
 static const CGFloat kScale = 3;
 static const int32_t kFrameRate = 30;
-static const CGFloat kLineFontSize = 24;
-static const CGFloat kLineSpacing = 16;
-static const CGFloat kLinesMargin = 22;
 static const CGFloat kFadeHeight = 20;
-static const CGFloat kBarHeight = 3;
+static const CGFloat kFooterMargin = 6; // Stays free above it
+static const CGFloat kBarHeight = 2;
 
 static const NSTimeInterval kLead = 0.4; // Before the first line
 static const NSTimeInterval kLongestLastLine = 12; // Instead of the music after it
@@ -32,8 +30,9 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 #pragma mark - Layout
 
 // Everything that is needed for a picture at any time. The background, the lines and two gradients are only
-// put together for it.
+// put together for it. It looks like the shared picture, only the line below the title shows the progress.
 @interface YTMULyricsVideoLayout : NSObject
+@property (nonatomic) CGFloat height;
 @property (nonatomic, strong) UIImage *background;
 @property (nonatomic, strong) UIColor *color;
 @property (nonatomic, copy) NSArray<NSNumber *> *times;
@@ -47,12 +46,12 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 @implementation YTMULyricsVideoLayout
 
 + (CGRect)barFrame {
-    return CGRectMake(YTMULyricsDesignPadding, kHeight - YTMULyricsDesignFooterHeight - 20, YTMULyricsDesignWidth - 2 * YTMULyricsDesignPadding, kBarHeight);
+    return CGRectMake(YTMULyricsDesignPadding, YTMULyricsDesignHeaderHeight - 0.5 - kBarHeight / 2, YTMULyricsDesignWidth - 2 * YTMULyricsDesignPadding, kBarHeight);
 }
 
-+ (CGRect)linesFrame {
-    CGFloat top = YTMULyricsDesignHeaderHeight;
-    return CGRectMake(0, top, YTMULyricsDesignWidth, CGRectGetMinY(self.barFrame) - 6 - top);
+- (CGRect)linesFrame {
+    CGFloat top = YTMULyricsDesignHeaderHeight + 1;
+    return CGRectMake(0, top, YTMULyricsDesignWidth, self.height - YTMULyricsDesignFooterHeight - kFooterMargin - top);
 }
 
 + (UIImage *)imageOfSize:(CGSize)size isOpaque:(BOOL)isOpaque drawing:(void (^)(CGContextRef context))drawing {
@@ -80,41 +79,35 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     self.times = times;
     self.color = design.color;
 
-    self.background = [YTMULyricsVideoLayout imageOfSize:CGSizeMake(YTMULyricsDesignWidth, kHeight) isOpaque:YES drawing:^(CGContextRef context) {
-        [design.background setFill];
-        UIRectFill(CGRectMake(0, 0, YTMULyricsDesignWidth, kHeight));
-        [design drawHeader];
-        [[design.color colorWithAlphaComponent:0.2] setFill];
-        [[UIBezierPath bezierPathWithRoundedRect:YTMULyricsVideoLayout.barFrame cornerRadius:kBarHeight / 2] fill];
-        [design drawFooterAtY:kHeight - YTMULyricsDesignFooterHeight];
-    }];
-
     CGFloat width = YTMULyricsDesignWidth - 2 * YTMULyricsDesignPadding;
     NSMutableArray<UIImage *> *images = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *tops = [NSMutableArray array];
-    CGFloat y = kLinesMargin;
+    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    CGFloat y = YTMULyricsDesignTopMargin - 1;
     for (YTMULyricsLineView *line in lines) {
-        CGFloat fontSize = line.fontSize;
-        line.fontSize = kLineFontSize;
         line.color = design.color;
         line.frame = CGRectMake(0, 0, width, ceil([line heightForWidth:width]));
         [images addObject:[YTMULyricsVideoLayout imageOfSize:line.bounds.size isOpaque:NO drawing:^(CGContextRef context) {
             [line drawRect:line.bounds];
         }]];
-        line.fontSize = fontSize;
-        [tops addObject:@(y)];
-        y += CGRectGetHeight(line.bounds) + kLineSpacing;
+        [frames addObject:[NSValue valueWithCGRect:CGRectOffset(line.bounds, YTMULyricsDesignPadding, y)]];
+        y += CGRectGetHeight(line.bounds) + YTMULyricsDesignLineSpacing;
     }
-    CGFloat contentHeight = y - kLineSpacing + kLinesMargin;
-    CGFloat height = CGRectGetHeight(YTMULyricsVideoLayout.linesFrame);
-    CGFloat margin = MAX(0, floor((height - contentHeight) / 2));
+    CGFloat contentHeight = y - YTMULyricsDesignLineSpacing + YTMULyricsDesignBottomMargin - kFooterMargin;
+    CGFloat fullHeight = CGRectGetMinY(self.linesFrame) + contentHeight + kFooterMargin + YTMULyricsDesignFooterHeight;
+    self.height = MIN(kMaxHeight, 2 * ceil(fullHeight / 2)); // Videos need an even number of pixels
 
-    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    CGSize size = CGSizeMake(YTMULyricsDesignWidth, self.height);
+    self.background = [YTMULyricsVideoLayout imageOfSize:size isOpaque:YES drawing:^(CGContextRef context) {
+        [design.background setFill];
+        UIRectFill(CGRectMake(0, 0, size.width, size.height));
+        [design drawHeader];
+        [design drawFooterAtY:size.height - YTMULyricsDesignFooterHeight];
+    }];
+
+    CGFloat height = CGRectGetHeight(self.linesFrame);
     NSMutableArray<NSNumber *> *offsets = [NSMutableArray array];
-    for (NSUInteger i = 0; i < images.count; i++) {
-        CGRect frame = {CGPointMake(YTMULyricsDesignPadding, tops[i].doubleValue + margin), images[i].size};
-        [frames addObject:[NSValue valueWithCGRect:frame]];
-        [offsets addObject:@(MAX(0, MIN(contentHeight - height, CGRectGetMidY(frame) - height * 0.45)))];
+    for (NSValue *frame in frames) {
+        [offsets addObject:@(MAX(0, MIN(contentHeight - height, CGRectGetMidY(frame.CGRectValue) - height * 0.45)))];
     }
     self.lines = images;
     self.frames = frames;
@@ -146,7 +139,7 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     CGContextRef context = UIGraphicsGetCurrentContext();
     [self.background drawAtPoint:CGPointZero blendMode:kCGBlendModeCopy alpha:1.0];
 
-    CGRect area = YTMULyricsVideoLayout.linesFrame;
+    CGRect area = self.linesFrame;
     CGContextSaveGState(context);
     CGContextClipToRect(context, area);
     CGFloat offset = [self offsetAtTime:time];
@@ -227,7 +220,7 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @44100, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @192000
     }];
 
-    NSInteger width = YTMULyricsDesignWidth * kScale, height = kHeight * kScale;
+    NSInteger width = YTMULyricsDesignWidth * kScale, height = self.layout.height * kScale;
     AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
         AVVideoColorPropertiesKey: @{
@@ -482,7 +475,7 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     if (!self) return nil;
     self.video = video;
 
-    self.content = [[UIView alloc] initWithFrame:CGRectMake(0, 0, YTMULyricsDesignWidth, kHeight)];
+    self.content = [[UIView alloc] initWithFrame:CGRectMake(0, 0, YTMULyricsDesignWidth, kMaxHeight)];
     self.content.layer.cornerRadius = 20;
     self.content.layer.masksToBounds = YES;
     self.content.userInteractionEnabled = NO;
@@ -538,7 +531,8 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat scale = MAX(0.01, MIN(CGRectGetWidth(self.bounds) / YTMULyricsDesignWidth, CGRectGetHeight(self.bounds) / kHeight));
+    CGSize size = self.content.bounds.size;
+    CGFloat scale = MAX(0.01, MIN(CGRectGetWidth(self.bounds) / size.width, CGRectGetHeight(self.bounds) / size.height));
     self.content.transform = CGAffineTransformMakeScale(scale, scale);
     self.content.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
 }
@@ -569,9 +563,11 @@ static CALayer *layerWithImage(UIImage *image, CGRect frame) {
     YTMULyricsVideoLayout *layout = self.video.layout;
     for (CALayer *layer in [self.content.layer.sublayers copy]) [layer removeFromSuperlayer];
     if (!layout) return;
+    self.content.bounds = CGRectMake(0, 0, YTMULyricsDesignWidth, layout.height);
+    [self setNeedsLayout];
     [self.content.layer addSublayer:layerWithImage(layout.background, self.content.bounds)];
 
-    CGRect area = YTMULyricsVideoLayout.linesFrame;
+    CGRect area = layout.linesFrame;
     CALayer *areaLayer = [CALayer layer];
     areaLayer.frame = area;
     areaLayer.masksToBounds = YES;

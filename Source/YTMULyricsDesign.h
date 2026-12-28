@@ -6,6 +6,10 @@ extern const CGFloat YTMULyricsDesignWidth;
 extern const CGFloat YTMULyricsDesignPadding;
 extern const CGFloat YTMULyricsDesignHeaderHeight; // With the line below it
 extern const CGFloat YTMULyricsDesignFooterHeight;
+// Around and between the lines of the lyrics
+extern const CGFloat YTMULyricsDesignTopMargin;
+extern const CGFloat YTMULyricsDesignBottomMargin;
+extern const CGFloat YTMULyricsDesignLineSpacing;
 
 @interface YTMULyricsDesign : NSObject
 @property (nonatomic, copy) NSString *title;

@@ -4,6 +4,9 @@ const CGFloat YTMULyricsDesignWidth = 360;
 const CGFloat YTMULyricsDesignPadding = 22;
 const CGFloat YTMULyricsDesignHeaderHeight = 99;
 const CGFloat YTMULyricsDesignFooterHeight = 42;
+const CGFloat YTMULyricsDesignTopMargin = 17;
+const CGFloat YTMULyricsDesignBottomMargin = 22;
+const CGFloat YTMULyricsDesignLineSpacing = 12;
 
 static const CGFloat kCoverSize = 60;
 
