@@ -32,6 +32,7 @@
 - (void)playerWillPlay:(id)mediaPlayer;
 - (BOOL)mutedStateForState:(BOOL)muted;
 - (void)pauseApp;
+- (void)resumeApp;
 
 // What the app plays, or would go on with
 @property (nonatomic, readonly) BOOL isAppPlaying;
@@ -43,6 +44,7 @@
 @property (nonatomic, weak) YTMWatchViewController *watchController;
 @property (nonatomic, readonly) NSString *openVideoID;
 @property (nonatomic, readonly) NSTimeInterval openTime;
+- (NSString *)manifestURLOfOpenVideo; // Of its audio, nil before it was played
 - (YTMUOfflineSong *)savedSongForVideoID:(NSString *)videoID title:(NSString *)title artist:(NSString *)artist;
 // Not called if the app is silent, plays an ad or doesn't know the song yet. The duration is 0 for live streams.
 - (void)getOpenSong:(void (^)(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration))handler;

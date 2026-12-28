@@ -98,6 +98,11 @@
 "SAVE_IMAGE" = "画像を保存";
 "SAVE_IMAGE_FAILED" = "画像を保存できませんでした";
 "SAVE_IMAGE_FAILED_DESC" = "「設定」でYouTube Musicに写真の追加を許可してください。";
+"SAVE_VIDEO" = "動画を保存";
+"SAVE_VIDEO_FAILED" = "動画を保存できませんでした";
+"VIDEO_FAILED" = "動画を作成できませんでした";
+"VIDEO_FAILED_DESC" = "作成中はアプリを開いたままにしてください。未ダウンロードの曲の場合は接続を確認してください。";
+"VIDEO_SONG_FAILED" = "曲を読み込めませんでした。接続を確認するか、先に少し再生してください。";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";

@@ -71,6 +71,10 @@ static void postponeActive(BOOL active) {
     });
 }
 
++ (BOOL)isSessionTaken {
+    return isSessionTaken;
+}
+
 + (void)returnSession {
     if (!isSessionTaken) return;
     isSessionTaken = NO;

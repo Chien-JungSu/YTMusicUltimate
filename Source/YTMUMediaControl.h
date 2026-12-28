@@ -8,6 +8,7 @@
 // Can be called again to reactivate the session, for example after a phone call
 + (void)takeSessionWithOptions:(AVAudioSessionCategoryOptions)options;
 + (void)returnSession;
+@property (class, nonatomic, readonly) BOOL isSessionTaken;
 
 // Lock screen, Control Center and headphone buttons. The handlers have the names of the
 // MPRemoteCommandCenter properties as keys, all other commands are turned off.

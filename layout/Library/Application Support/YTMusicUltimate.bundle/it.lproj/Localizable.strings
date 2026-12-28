@@ -98,6 +98,11 @@
 "SAVE_IMAGE" = "Save image";
 "SAVE_IMAGE_FAILED" = "Couldn't save the image";
 "SAVE_IMAGE_FAILED_DESC" = "Allow YouTube Music to add photos in Settings.";
+"SAVE_VIDEO" = "Save video";
+"SAVE_VIDEO_FAILED" = "Couldn't save the video";
+"VIDEO_FAILED" = "Couldn't create the video";
+"VIDEO_FAILED_DESC" = "Keep the app open meanwhile, and check your connection if the song isn't downloaded.";
+"VIDEO_SONG_FAILED" = "The song couldn't be loaded. Check your connection, or play it for a moment first.";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";

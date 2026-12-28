@@ -98,6 +98,11 @@
 "SAVE_IMAGE" = "儲存圖片";
 "SAVE_IMAGE_FAILED" = "無法儲存圖片";
 "SAVE_IMAGE_FAILED_DESC" = "請在「設定」中允許 YouTube Music 加入照片。";
+"SAVE_VIDEO" = "儲存影片";
+"SAVE_VIDEO_FAILED" = "無法儲存影片";
+"VIDEO_FAILED" = "無法製作影片";
+"VIDEO_FAILED_DESC" = "製作期間請保持 App 開啟；若歌曲沒有下載，請檢查網路連線。";
+"VIDEO_SONG_FAILED" = "無法載入歌曲。請檢查網路連線，或先播放一下這首歌。";
 "SEARCH_SONGS" = "搜尋歌曲或歌手";
 "NO_RESULTS" = "沒有符合的歌曲";
 "CHANGE_COVER" = "更換封面";

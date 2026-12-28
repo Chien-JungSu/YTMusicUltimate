@@ -1,10 +1,9 @@
 #import "YTMULyricsCard.h"
+#import "YTMULyricsDesign.h"
+#import "YTMULyricsVideo.h"
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
 
-static const CGFloat kWidth = 360;
-static const CGFloat kPadding = 22;
-static const CGFloat kCoverSize = 60;
 static const CGFloat kLineSpacing = 12;
 static const CGFloat kColorSize = 40;
 
@@ -28,28 +27,7 @@ static UIColor *colorOfCover(UIImage *cover) {
     return [UIColor colorWithHue:hue saturation:MIN(saturation * 1.4, 0.8) brightness:MAX(0.25, MIN(brightness, 0.45)) alpha:1.0];
 }
 
-// The app's own one in a single color. Its picture has a word next to it, and is only there for English.
-static UIImage *logo(void) {
-    static UIImage *logo;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSString *path = [[NSBundle mainBundle] pathForResource:@"ytm_signin_music_logo_ringo2@3x" ofType:@"png" inDirectory:nil forLocalization:@"en"];
-        UIImage *picture = path ? [UIImage imageWithContentsOfFile:path] : nil;
-        CGFloat height = CGImageGetHeight(picture.CGImage);
-        CGImageRef icon = height > 0 ? CGImageCreateWithImageInRect(picture.CGImage, CGRectMake(0, 0, height, height)) : NULL;
-        logo = icon ? [UIImage imageWithCGImage:icon] : [UIImage systemImageNamed:@"play.circle.fill"];
-        CGImageRelease(icon);
-    });
-    return logo;
-}
-
-static BOOL isLight(UIColor *color) {
-    CGFloat red = 0, green = 0, blue = 0;
-    [color getRed:&red green:&green blue:&blue alpha:nil];
-    return 0.299 * red + 0.587 * green + 0.114 * blue > 0.6;
-}
-
-@interface YTMULyricsCard ()
+@interface YTMULyricsCard () <UIScrollViewDelegate>
 @property (nonatomic, copy) NSArray<YTMULyricsLineView *> *lines;
 @property (nonatomic, copy) NSString *songTitle;
 @property (nonatomic, copy) NSString *artist;
@@ -58,7 +36,12 @@ static BOOL isLight(UIColor *color) {
 @property (nonatomic) NSUInteger colorIndex;
 @property (nonatomic, strong) UIStackView *colorButtons;
 @property (nonatomic, strong) UIImageView *preview;
+@property (nonatomic, strong) UIScrollView *pager; // The picture and the video, if there is one
+@property (nonatomic, strong) UIPageControl *pageControl;
+@property (nonatomic, strong) YTMULyricsVideoView *videoView;
 @property (nonatomic, strong) UIButton *saveButton;
+@property (nonatomic, strong) UIButton *shareButton;
+@property (nonatomic) BOOL isExporting;
 @end
 
 @implementation YTMULyricsCard
@@ -93,73 +76,45 @@ static BOOL isLight(UIColor *color) {
 
 #pragma mark - Picture
 
-static CGFloat heightOfText(NSString *text, NSDictionary *attributes, CGFloat width) {
-    return ceil(CGRectGetHeight([text boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin attributes:attributes context:nil]));
-}
-
-static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *color) {
-    return @{NSFontAttributeName: [UIFont systemFontOfSize:size weight:weight], NSForegroundColorAttributeName: color};
+- (YTMULyricsDesign *)design {
+    YTMULyricsDesign *design = [[YTMULyricsDesign alloc] init];
+    design.title = self.songTitle;
+    design.artist = self.artist;
+    design.cover = self.cover;
+    design.background = self.colors[self.colorIndex];
+    return design;
 }
 
 - (UIImage *)pictureWithRadius:(CGFloat)radius {
-    UIColor *background = self.colors[self.colorIndex];
-    UIColor *color = isLight(background) ? [UIColor blackColor] : [UIColor whiteColor];
-    CGFloat width = kWidth - 2 * kPadding;
-
+    YTMULyricsDesign *design = [self design];
+    CGFloat padding = YTMULyricsDesignPadding;
+    CGFloat width = YTMULyricsDesignWidth - 2 * padding;
     CGFloat linesHeight = kLineSpacing * (self.lines.count - 1);
     for (YTMULyricsLineView *line in self.lines) linesHeight += ceil([line heightForWidth:width]);
-    CGFloat separatorY = kPadding + kCoverSize + 16;
-    CGFloat linesY = separatorY + 18;
+    CGFloat linesY = YTMULyricsDesignHeaderHeight + 17;
     CGFloat footerY = linesY + linesHeight + 22;
-    CGRect bounds = CGRectMake(0, 0, kWidth, footerY + 20 + kPadding);
+    CGRect bounds = CGRectMake(0, 0, YTMULyricsDesignWidth, footerY + YTMULyricsDesignFooterHeight);
 
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.scale = 3;
     format.opaque = radius == 0;
     return [[[UIGraphicsImageRenderer alloc] initWithSize:bounds.size format:format] imageWithActions:^(UIGraphicsImageRendererContext *context) {
         if (radius > 0) [[UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:radius] addClip];
-        [background setFill];
+        [design.background setFill];
         UIRectFill(bounds);
-
-        // Cover and title
-        CGFloat textX = kPadding;
-        if (self.cover) {
-            CGRect frame = CGRectMake(kPadding, kPadding, kCoverSize, kCoverSize);
-            CGSize size = self.cover.size;
-            CGFloat scale = MAX(kCoverSize / size.width, kCoverSize / size.height);
-            size = CGSizeMake(size.width * scale, size.height * scale);
-            CGContextSaveGState(context.CGContext);
-            [[UIBezierPath bezierPathWithRoundedRect:frame cornerRadius:6] addClip];
-            [self.cover drawInRect:CGRectMake(CGRectGetMidX(frame) - size.width / 2, CGRectGetMidY(frame) - size.height / 2, size.width, size.height)];
-            CGContextRestoreGState(context.CGContext);
-            textX = CGRectGetMaxX(frame) + 14;
-        }
-        CGFloat textWidth = kWidth - kPadding - textX;
-        NSStringDrawingOptions options = NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine;
-        NSDictionary *titleAttributes = attributesOf(16, UIFontWeightSemibold, color);
-        NSDictionary *artistAttributes = attributesOf(14, UIFontWeightRegular, [color colorWithAlphaComponent:0.65]);
-        CGFloat titleHeight = MIN(heightOfText(self.songTitle, titleAttributes, textWidth), 40);
-        CGFloat artistHeight = self.artist.length > 0 ? 18 : 0;
-        CGFloat textY = kPadding + MAX(0, (kCoverSize - titleHeight - artistHeight) / 2);
-        [self.songTitle drawWithRect:CGRectMake(textX, textY, textWidth, titleHeight) options:options attributes:titleAttributes context:nil];
-        [self.artist drawWithRect:CGRectMake(textX, textY + titleHeight, textWidth, artistHeight) options:options attributes:artistAttributes context:nil];
-        [[color colorWithAlphaComponent:0.15] setFill];
-        UIRectFillUsingBlendMode(CGRectMake(kPadding, separatorY, width, 1), kCGBlendModeNormal);
+        [design drawHeader];
 
         CGFloat y = linesY;
         for (YTMULyricsLineView *line in self.lines) {
-            line.color = color;
+            line.color = design.color;
             line.frame = CGRectMake(0, 0, width, ceil([line heightForWidth:width]));
             CGContextSaveGState(context.CGContext);
-            CGContextTranslateCTM(context.CGContext, kPadding, y);
+            CGContextTranslateCTM(context.CGContext, padding, y);
             [line drawRect:line.bounds];
             CGContextRestoreGState(context.CGContext);
             y += CGRectGetHeight(line.bounds) + kLineSpacing;
         }
-
-        UIColor *footerColor = [color colorWithAlphaComponent:0.6];
-        [[logo() imageWithTintColor:footerColor renderingMode:UIImageRenderingModeAlwaysOriginal] drawInRect:CGRectMake(kPadding, footerY, 20, 20)];
-        [@"YouTube Music" drawAtPoint:CGPointMake(kPadding + 27, footerY + 1.5) withAttributes:attributesOf(14, UIFontWeightSemibold, footerColor)];
+        [design drawFooterAtY:footerY];
     }];
 }
 
@@ -188,6 +143,7 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
     [self.preview setContentCompressionResistancePriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     [self.preview setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
     [self.preview setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
+    [self setUpPager];
 
     self.colorButtons = [[UIStackView alloc] init];
     self.colorButtons.spacing = 14;
@@ -207,11 +163,11 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
     [colorScroller addSubview:self.colorButtons];
 
     self.saveButton = [self buttonWithTitle:LOC(@"SAVE_IMAGE") icon:@"square.and.arrow.down" isProminent:NO action:@selector(save)];
-    UIButton *shareButton = [self buttonWithTitle:LOC(@"SHARE") icon:@"square.and.arrow.up" isProminent:YES action:@selector(share:)];
-    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[self.saveButton, shareButton]];
+    self.shareButton = [self buttonWithTitle:LOC(@"SHARE") icon:@"square.and.arrow.up" isProminent:YES action:@selector(share:)];
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[self.saveButton, self.shareButton]];
     buttons.spacing = 12;
 
-    for (UIView *view in @[titleLabel, closeButton, self.preview, colorScroller, buttons]) {
+    for (UIView *view in @[titleLabel, closeButton, self.pager, self.pageControl, colorScroller, buttons]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
     }
@@ -224,10 +180,13 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
         [titleLabel.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
         [titleLabel.centerYAnchor constraintEqualToAnchor:closeButton.centerYAnchor],
 
-        [self.preview.topAnchor constraintEqualToAnchor:closeButton.bottomAnchor constant:16],
-        [self.preview.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor constant:24],
-        [self.preview.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-24],
-        [self.preview.bottomAnchor constraintEqualToAnchor:colorScroller.topAnchor constant:-20],
+        [self.pager.topAnchor constraintEqualToAnchor:closeButton.bottomAnchor constant:16],
+        [self.pager.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
+        [self.pager.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
+        [self.pageControl.topAnchor constraintEqualToAnchor:self.pager.bottomAnchor constant:4],
+        [self.pageControl.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
+        [self.pageControl.heightAnchor constraintEqualToConstant:self.video ? 26 : 0],
+        [self.pageControl.bottomAnchor constraintEqualToAnchor:colorScroller.topAnchor constant:self.video ? -8 : -16],
 
         [colorScroller.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [colorScroller.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
@@ -238,13 +197,90 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
         [self.colorButtons.leadingAnchor constraintEqualToAnchor:colorScroller.contentLayoutGuide.leadingAnchor],
         [self.colorButtons.trailingAnchor constraintEqualToAnchor:colorScroller.contentLayoutGuide.trailingAnchor],
 
-        [shareButton.widthAnchor constraintGreaterThanOrEqualToConstant:130],
+        [self.shareButton.widthAnchor constraintGreaterThanOrEqualToConstant:130],
         [buttons.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
         [buttons.leadingAnchor constraintGreaterThanOrEqualToAnchor:safeArea.leadingAnchor constant:16],
         [buttons.heightAnchor constraintEqualToConstant:50],
         [buttons.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-20]
     ]];
     [self update];
+}
+
+- (void)setUpPager {
+    self.pager = [[UIScrollView alloc] init];
+    self.pager.pagingEnabled = YES;
+    self.pager.showsHorizontalScrollIndicator = NO;
+    self.pager.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.pager.delegate = self;
+    self.pageControl = [[UIPageControl alloc] init];
+    self.pageControl.numberOfPages = 2;
+    self.pageControl.hidden = !self.video;
+    [self.pageControl addTarget:self action:@selector(choosePage) forControlEvents:UIControlEventValueChanged];
+    if (self.video) self.videoView = [[YTMULyricsVideoView alloc] initWithVideo:self.video];
+
+    // Always from left to right
+    UILayoutGuide *frame = self.pager.frameLayoutGuide, *content = self.pager.contentLayoutGuide;
+    NSLayoutXAxisAnchor *left = content.leftAnchor;
+    for (UIView *view in self.videoView ? @[self.preview, self.videoView] : @[self.preview]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.pager addSubview:view];
+        UILayoutGuide *page = [[UILayoutGuide alloc] init];
+        [self.pager addLayoutGuide:page];
+        [NSLayoutConstraint activateConstraints:@[
+            [page.leftAnchor constraintEqualToAnchor:left],
+            [page.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
+            [page.topAnchor constraintEqualToAnchor:content.topAnchor],
+            [page.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+            [page.heightAnchor constraintEqualToAnchor:frame.heightAnchor],
+            [view.leftAnchor constraintEqualToAnchor:page.leftAnchor constant:24],
+            [view.rightAnchor constraintEqualToAnchor:page.rightAnchor constant:-24],
+            [view.topAnchor constraintEqualToAnchor:page.topAnchor],
+            [view.bottomAnchor constraintEqualToAnchor:page.bottomAnchor]
+        ]];
+        left = page.rightAnchor;
+    }
+    [content.rightAnchor constraintEqualToAnchor:left].active = YES;
+}
+
+- (BOOL)isVideo {
+    return self.pageControl.currentPage == 1;
+}
+
+- (void)choosePage {
+    [self.pager setContentOffset:CGPointMake(self.pageControl.currentPage * CGRectGetWidth(self.pager.bounds), 0) animated:YES];
+    [self pageDidChange];
+}
+
+// Not while the page control scrolls or the size changes
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    CGFloat width = CGRectGetWidth(scrollView.bounds);
+    if (!self.video || width <= 0 || !(scrollView.isDragging || scrollView.isDecelerating)) return;
+    NSInteger page = scrollView.contentOffset.x > width / 2 ? 1 : 0;
+    if (page == self.pageControl.currentPage) return;
+    self.pageControl.currentPage = page;
+    [self pageDidChange];
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        [self.view layoutIfNeeded];
+        self.pager.contentOffset = CGPointMake(self.pageControl.currentPage * CGRectGetWidth(self.pager.bounds), 0);
+    } completion:nil];
+}
+
+- (void)pageDidChange {
+    [self.video cancelExport];
+    [self setIsExporting:NO];
+    [self setIsSaved:NO];
+    self.isVideo ? [self.videoView play] : [self.videoView pause];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (!self.isBeingDismissed) return;
+    [self.video cancelExport];
+    [self.videoView stop];
 }
 
 - (UIButton *)buttonWithTitle:(NSString *)title icon:(NSString *)icon isProminent:(BOOL)isProminent action:(SEL)action {
@@ -265,6 +301,10 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
 - (void)update {
     if (!self.isViewLoaded) return;
     self.preview.image = [self pictureWithRadius:20];
+    self.video.lines = self.lines;
+    [self.video setDesign:[self design]];
+    [self.videoView refresh];
+    [self setIsExporting:NO];
     [self setIsSaved:NO]; // Not this picture
 
     // The same color, but darker
@@ -292,26 +332,75 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
 
 #pragma mark - Saving and sharing
 
-- (void)setIsSaved:(BOOL)isSaved {
-    NSString *title = isSaved ? LOC(@"SAVED_TO_PHOTOS") : LOC(@"SAVE_IMAGE");
-    if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:isSaved ? @"checkmark" : @"square.and.arrow.down" ofButton:self.saveButton];
+- (void)setSaveTitle:(NSString *)title icon:(NSString *)icon {
+    if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:icon ofButton:self.saveButton];
     else [self.saveButton setTitle:title forState:UIControlStateNormal];
+}
+
+- (void)setIsSaved:(BOOL)isSaved {
+    [self setSaveTitle:isSaved ? LOC(@"SAVED_TO_PHOTOS") : LOC(self.isVideo ? @"SAVE_VIDEO" : @"SAVE_IMAGE") icon:isSaved ? @"checkmark" : @"square.and.arrow.down"];
     self.saveButton.userInteractionEnabled = !isSaved;
+}
+
+- (void)setIsExporting:(BOOL)isExporting {
+    _isExporting = isExporting;
+    self.saveButton.userInteractionEnabled = !isExporting;
+    self.shareButton.enabled = !isExporting;
+}
+
+- (void)showProgress:(float)progress {
+    [self setSaveTitle:[NSString stringWithFormat:@"%d%%", (int)(progress * 100)] icon:@"hourglass"];
+}
+
+// Only called if it worked
+- (void)exportVideo:(void (^)(NSURL *url))completion {
+    [self setIsExporting:YES];
+    [self showProgress:0];
+    __weak YTMULyricsCard *weakSelf = self;
+    [self.video exportWithProgress:^(float progress) {
+        [weakSelf showProgress:progress];
+    } completion:^(NSURL *url, BOOL wasCancelled) {
+        YTMULyricsCard *card = weakSelf;
+        if (!card || wasCancelled) return;
+        [card setIsExporting:NO];
+        [card setIsSaved:NO];
+        if (url) return completion(url);
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"VIDEO_FAILED") message:LOC(@"VIDEO_FAILED_DESC") preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+        [card presentViewController:alert animated:YES completion:nil];
+    }];
 }
 
 // The system's page has this too, but often only after "View More"
 - (void)save {
+    if (self.isVideo) {
+        [self exportVideo:^(NSURL *url) {
+            self.saveButton.userInteractionEnabled = NO;
+            // The file is only kept as long as this page
+            UISaveVideoAtPathToSavedPhotosAlbum(url.path, self, @selector(video:didFinishSavingWithError:contextInfo:), (void *)CFBridgingRetain(self));
+        }];
+        return;
+    }
     self.saveButton.userInteractionEnabled = NO;
     UIImageWriteToSavedPhotosAlbum([self pictureWithRadius:0], self, @selector(image:didFinishSavingWithError:contextInfo:), nil);
 }
 
+- (void)video:(NSString *)path didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
+    CFBridgingRelease(contextInfo);
+    [self didSaveWithError:error isVideo:YES];
+}
+
 - (void)image:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
-    [self setIsSaved:!error];
+    [self didSaveWithError:error isVideo:NO];
+}
+
+- (void)didSaveWithError:(NSError *)error isVideo:(BOOL)isVideo {
+    if (isVideo == self.isVideo && !self.isExporting) [self setIsSaved:!error];
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:error ? UINotificationFeedbackTypeError : UINotificationFeedbackTypeSuccess];
     if (!error) return;
 
     // Mostly because the access was denied, which the error doesn't say
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"SAVE_IMAGE_FAILED") message:LOC(@"SAVE_IMAGE_FAILED_DESC") preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(isVideo ? @"SAVE_VIDEO_FAILED" : @"SAVE_IMAGE_FAILED") message:LOC(@"SAVE_IMAGE_FAILED_DESC") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:LOC(@"SETTINGS") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [[UIApplication sharedApplication] openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
@@ -320,10 +409,18 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
 }
 
 - (void)share:(UIButton *)button {
-    UIActivityViewController *controller = [[UIActivityViewController alloc] initWithActivityItems:@[[self pictureWithRadius:0]] applicationActivities:nil];
+    if (!self.isVideo) return [self shareItem:[self pictureWithRadius:0]];
+    [self exportVideo:^(NSURL *url) {
+        [self.videoView pause];
+        [self shareItem:url];
+    }];
+}
+
+- (void)shareItem:(id)item {
+    UIActivityViewController *controller = [[UIActivityViewController alloc] initWithActivityItems:@[item] applicationActivities:nil];
     controller.excludedActivityTypes = @[UIActivityTypeAssignToContact, UIActivityTypePrint];
-    controller.popoverPresentationController.sourceView = button;
-    controller.popoverPresentationController.sourceRect = button.bounds;
+    controller.popoverPresentationController.sourceView = self.shareButton;
+    controller.popoverPresentationController.sourceRect = self.shareButton.bounds;
     __weak YTMULyricsCard *weakSelf = self;
     controller.completionWithItemsHandler = ^(UIActivityType type, BOOL completed, NSArray *items, NSError *error) {
         YTMULyricsCard *card = weakSelf;

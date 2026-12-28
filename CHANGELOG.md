@@ -5,6 +5,11 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2026-12-28
+
+### Added
+- **Share lyrics as a video**: a swipe on the page for sharing lyrics turns the picture into a video that plays the chosen lines of the song, where each line lights up when it is sung. It can be saved to Photos or shared like the picture, in the same colors, and is only there for lyrics with times. For songs that aren't downloaded, only the chosen part is loaded. What was playing is paused meanwhile and goes on afterwards.
+
 ## 2026-12-27
 
 ### Added

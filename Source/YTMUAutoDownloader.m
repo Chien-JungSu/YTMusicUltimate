@@ -183,6 +183,10 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     [self.playerVC pause];
 }
 
+- (void)resumeApp {
+    if ([self.playerVC respondsToSelector:@selector(play)]) [self.playerVC play];
+}
+
 - (BOOL)isAppPlaying {
     if (![self.playerVC respondsToSelector:@selector(playerState)]) return NO;
     NSInteger state = self.playerVC.playerState;
@@ -233,6 +237,14 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 - (NSString *)openVideoID {
     NSString *videoID = self.playerVC.contentVideoID;
     return videoID.length > 0 ? videoID : [self queuedVideo].yt_videoID;
+}
+
+- (NSString *)manifestURLOfOpenVideo {
+    NSString *videoID = self.playerVC.contentVideoID;
+    YTIPlayerResponse *playerData = videoID.length > 0 ? YTMUPlayerResponse(self.playerVC).playerData : nil;
+    YTIVideoDetails *details = playerData.videoDetails;
+    if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) return nil;
+    return playerData.streamingData.hlsManifestURL;
 }
 
 - (NSTimeInterval)openTime {

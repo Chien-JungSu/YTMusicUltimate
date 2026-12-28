@@ -2,6 +2,7 @@
 #import "YTMULyrics.h"
 #import "YTMULyricsLineView.h"
 #import "YTMULyricsCard.h"
+#import "YTMULyricsVideo.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUNowLyrics.h"
@@ -502,6 +503,23 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     return button;
 }
 
+// nil without times
+- (YTMULyricsVideo *)videoOfSelectedLines:(YTMULyricsSource *)source {
+    if (!self.lyrics.isSynced) return nil;
+    NSMutableArray<NSNumber *> *times = [NSMutableArray array];
+    [self.selectedLines enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
+        [times addObject:@(self.lyrics.lines[index].time)];
+    }];
+    NSUInteger next = self.selectedLines.lastIndex + 1;
+    NSTimeInterval end = next < self.lyrics.lines.count ? self.lyrics.lines[next].time : 0;
+
+    YTMUOfflineSong *song = self.song;
+    YTMUAutoDownloader *app = [YTMUAutoDownloader sharedInstance];
+    if (self.isForApp) song = [app savedSongForVideoID:app.openVideoID title:source.title artist:source.artist];
+    YTMUSongClip *clip = song ? [YTMUSongClip clipOfSong:song] : [YTMUSongClip clipOfManifestURL:app.manifestURLOfOpenVideo];
+    return [[YTMULyricsVideo alloc] initWithTimes:times end:end clip:clip];
+}
+
 // With the readings that are shown
 - (void)shareSelectedLines {
     YTMULyricsSource *source = self.isForApp ? YTMUNowLyrics.sourceOfApp : self.song ? [YTMULyricsSource sourceForSong:self.song] : nil;
@@ -518,6 +536,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     UIViewController *controller = self.window.rootViewController;
     while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
     YTMULyricsCard *card = [[YTMULyricsCard alloc] initWithLines:lines title:source.title artist:source.artist];
+    card.video = [self videoOfSelectedLines:source];
     __weak YTMULyricsView *weakSelf = self;
     card.didShare = ^{
         [weakSelf endSelection];

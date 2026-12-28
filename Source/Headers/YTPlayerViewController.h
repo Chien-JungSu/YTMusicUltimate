@@ -9,6 +9,7 @@
 @property (nonatomic, strong) NSMutableDictionary *sponsorBlockValues;
 
 - (void)seekToTime:(CGFloat)time;
+- (void)play;
 - (void)pause;
 - (NSInteger)playerState;
 - (NSString *)currentVideoID;
