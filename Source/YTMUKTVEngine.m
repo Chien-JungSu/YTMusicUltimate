@@ -160,7 +160,8 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
     if (peak > atomic_load(&state->level)) atomic_store(&state->level, peak);
     if (!atomic_load(&state->isOn) || frames < 4) return;
 
-    if (!state->hasAnchor || fabs(position - state->anchor) > kMaxDrift * YTMUKTVSampleRate) {
+    // The latency may still change before it matters
+    if (!state->hasAnchor || state->next < state->recordingStart || fabs(position - state->anchor) > kMaxDrift * YTMUKTVSampleRate) {
         state->anchor = position;
         state->next = (int64_t)ceil(position);
         state->hasAnchor = YES;
@@ -298,6 +299,7 @@ static int64_t frameAt(NSTimeInterval time) {
 // NO if iOS doesn't allow it at the moment, such as during a call
 - (BOOL)startEngine:(AVAudioEngine *)engine {
     NSError *error;
+    [self updateLatency]; // The microphone may be faster than what is below
     @try {
         [engine prepare];
         if (![engine startAndReturnError:&error]) {
@@ -511,10 +513,10 @@ static int64_t frameAt(NSTimeInterval time) {
             (void)playback;
             (void)recording;
             if (!buffer.floatChannelData || !when.isHostTimeValid) return;
+            if (!atomic_load_explicit(&playing->hasClock, memory_order_acquire)) return;
             double clock = atomic_load(&playing->clock);
             // The user sang to what was heard at that time
             double position = (hostSeconds(when.hostTime) - clock - atomic_load(&state->latency)) * YTMUKTVSampleRate;
-            if (!atomic_load_explicit(&playing->hasClock, memory_order_acquire)) return;
             record(state, buffer.floatChannelData[0], buffer.frameLength, position);
         }];
     } @catch (NSException *exception) {
