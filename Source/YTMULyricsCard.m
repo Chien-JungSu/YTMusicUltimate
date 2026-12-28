@@ -28,6 +28,21 @@ static UIColor *colorOfCover(UIImage *cover) {
     return [UIColor colorWithHue:hue saturation:MIN(saturation * 1.4, 0.8) brightness:MAX(0.25, MIN(brightness, 0.45)) alpha:1.0];
 }
 
+// The app's own one in a single color. Its picture has a word next to it, and is only there for English.
+static UIImage *logo(void) {
+    static UIImage *logo;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"ytm_signin_music_logo_ringo2@3x" ofType:@"png" inDirectory:nil forLocalization:@"en"];
+        UIImage *picture = path ? [UIImage imageWithContentsOfFile:path] : nil;
+        CGFloat height = CGImageGetHeight(picture.CGImage);
+        CGImageRef icon = height > 0 ? CGImageCreateWithImageInRect(picture.CGImage, CGRectMake(0, 0, height, height)) : NULL;
+        logo = icon ? [UIImage imageWithCGImage:icon] : [UIImage systemImageNamed:@"play.circle.fill"];
+        CGImageRelease(icon);
+    });
+    return logo;
+}
+
 static BOOL isLight(UIColor *color) {
     CGFloat red = 0, green = 0, blue = 0;
     [color getRed:&red green:&green blue:&blue alpha:nil];
@@ -43,6 +58,7 @@ static BOOL isLight(UIColor *color) {
 @property (nonatomic) NSUInteger colorIndex;
 @property (nonatomic, strong) UIStackView *colorButtons;
 @property (nonatomic, strong) UIImageView *preview;
+@property (nonatomic, strong) UIButton *saveButton;
 @end
 
 @implementation YTMULyricsCard
@@ -142,9 +158,8 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
         }
 
         UIColor *footerColor = [color colorWithAlphaComponent:0.6];
-        UIImage *icon = [[UIImage systemImageNamed:@"play.circle.fill"] imageWithTintColor:footerColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-        [icon drawInRect:CGRectMake(kPadding, footerY + 1, 18, 18)];
-        [@"YouTube Music" drawAtPoint:CGPointMake(kPadding + 24, footerY + 1) withAttributes:attributesOf(14, UIFontWeightSemibold, footerColor)];
+        [[logo() imageWithTintColor:footerColor renderingMode:UIImageRenderingModeAlwaysOriginal] drawInRect:CGRectMake(kPadding, footerY, 20, 20)];
+        [@"YouTube Music" drawAtPoint:CGPointMake(kPadding + 27, footerY + 1.5) withAttributes:attributesOf(14, UIFontWeightSemibold, footerColor)];
     }];
 }
 
@@ -191,18 +206,12 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
     self.colorButtons.translatesAutoresizingMaskIntoConstraints = NO;
     [colorScroller addSubview:self.colorButtons];
 
-    UIButton *shareButton = [YTMUGlass buttonWithTitle:LOC(@"SHARE") icon:@"square.and.arrow.up" size:16 isProminent:YES];
-    if (!shareButton) {
-        shareButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        [shareButton setTitle:LOC(@"SHARE") forState:UIControlStateNormal];
-        [shareButton setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
-        shareButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-        shareButton.backgroundColor = [UIColor whiteColor];
-        shareButton.layer.cornerRadius = 25;
-    }
-    [shareButton addTarget:self action:@selector(share:) forControlEvents:UIControlEventTouchUpInside];
+    self.saveButton = [self buttonWithTitle:LOC(@"SAVE_IMAGE") icon:@"square.and.arrow.down" isProminent:NO action:@selector(save)];
+    UIButton *shareButton = [self buttonWithTitle:LOC(@"SHARE") icon:@"square.and.arrow.up" isProminent:YES action:@selector(share:)];
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[self.saveButton, shareButton]];
+    buttons.spacing = 12;
 
-    for (UIView *view in @[titleLabel, closeButton, self.preview, colorScroller, shareButton]) {
+    for (UIView *view in @[titleLabel, closeButton, self.preview, colorScroller, buttons]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
     }
@@ -223,23 +232,40 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
         [colorScroller.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [colorScroller.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [colorScroller.heightAnchor constraintEqualToConstant:kColorSize],
-        [colorScroller.bottomAnchor constraintEqualToAnchor:shareButton.topAnchor constant:-24],
+        [colorScroller.bottomAnchor constraintEqualToAnchor:buttons.topAnchor constant:-24],
         [self.colorButtons.topAnchor constraintEqualToAnchor:colorScroller.contentLayoutGuide.topAnchor],
         [self.colorButtons.bottomAnchor constraintEqualToAnchor:colorScroller.contentLayoutGuide.bottomAnchor],
         [self.colorButtons.leadingAnchor constraintEqualToAnchor:colorScroller.contentLayoutGuide.leadingAnchor],
         [self.colorButtons.trailingAnchor constraintEqualToAnchor:colorScroller.contentLayoutGuide.trailingAnchor],
 
-        [shareButton.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
         [shareButton.widthAnchor constraintGreaterThanOrEqualToConstant:130],
-        [shareButton.heightAnchor constraintEqualToConstant:50],
-        [shareButton.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-20]
+        [buttons.centerXAnchor constraintEqualToAnchor:safeArea.centerXAnchor],
+        [buttons.leadingAnchor constraintGreaterThanOrEqualToAnchor:safeArea.leadingAnchor constant:16],
+        [buttons.heightAnchor constraintEqualToConstant:50],
+        [buttons.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-20]
     ]];
     [self update];
+}
+
+- (UIButton *)buttonWithTitle:(NSString *)title icon:(NSString *)icon isProminent:(BOOL)isProminent action:(SEL)action {
+    UIButton *button = [YTMUGlass buttonWithTitle:title icon:icon size:16 isProminent:isProminent];
+    if (!button) {
+        button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:title forState:UIControlStateNormal];
+        [button setTitleColor:isProminent ? [UIColor blackColor] : [UIColor whiteColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+        button.contentEdgeInsets = UIEdgeInsetsMake(0, 20, 0, 20);
+        button.backgroundColor = isProminent ? [UIColor whiteColor] : [UIColor colorWithWhite:1.0 alpha:0.15];
+        button.layer.cornerRadius = 25;
+    }
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
 }
 
 - (void)update {
     if (!self.isViewLoaded) return;
     self.preview.image = [self pictureWithRadius:20];
+    [self setIsSaved:NO]; // Not this picture
 
     // The same color, but darker
     CGFloat hue = 0, saturation = 0, brightness = 0;
@@ -264,8 +290,38 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+#pragma mark - Saving and sharing
+
+- (void)setIsSaved:(BOOL)isSaved {
+    NSString *title = isSaved ? LOC(@"SAVED_TO_PHOTOS") : LOC(@"SAVE_IMAGE");
+    if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:isSaved ? @"checkmark" : @"square.and.arrow.down" ofButton:self.saveButton];
+    else [self.saveButton setTitle:title forState:UIControlStateNormal];
+    self.saveButton.userInteractionEnabled = !isSaved;
+}
+
+// The system's page has this too, but often only after "View More"
+- (void)save {
+    self.saveButton.userInteractionEnabled = NO;
+    UIImageWriteToSavedPhotosAlbum([self pictureWithRadius:0], self, @selector(image:didFinishSavingWithError:contextInfo:), nil);
+}
+
+- (void)image:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
+    [self setIsSaved:!error];
+    [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:error ? UINotificationFeedbackTypeError : UINotificationFeedbackTypeSuccess];
+    if (!error) return;
+
+    // Mostly because the access was denied, which the error doesn't say
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"SAVE_IMAGE_FAILED") message:LOC(@"SAVE_IMAGE_FAILED_DESC") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"SETTINGS") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)share:(UIButton *)button {
     UIActivityViewController *controller = [[UIActivityViewController alloc] initWithActivityItems:@[[self pictureWithRadius:0]] applicationActivities:nil];
+    controller.excludedActivityTypes = @[UIActivityTypeAssignToContact, UIActivityTypePrint];
     controller.popoverPresentationController.sourceView = button;
     controller.popoverPresentationController.sourceRect = button.bounds;
     __weak YTMULyricsCard *weakSelf = self;

@@ -95,6 +95,9 @@
 "SHARE_LYRICS" = "分享歌詞";
 "SHARE_LYRICS_HINT" = "點選要分享的歌詞";
 "SHARE_LYRICS_LIMIT" = "最多選 %ld 行";
+"SAVE_IMAGE" = "儲存圖片";
+"SAVE_IMAGE_FAILED" = "無法儲存圖片";
+"SAVE_IMAGE_FAILED_DESC" = "請在「設定」中允許 YouTube Music 加入照片。";
 "SEARCH_SONGS" = "搜尋歌曲或歌手";
 "NO_RESULTS" = "沒有符合的歌曲";
 "CHANGE_COVER" = "更換封面";

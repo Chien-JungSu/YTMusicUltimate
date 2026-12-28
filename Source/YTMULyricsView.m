@@ -420,15 +420,36 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     if (hidden) [self endSelection];
 }
 
+// Without the empty ones
+- (NSMutableIndexSet *)linesFrom:(NSUInteger)first to:(NSUInteger)last {
+    NSMutableIndexSet *lines = [NSMutableIndexSet indexSet];
+    for (NSUInteger line = first; line <= last; line++) {
+        if ([self canSelectLine:line]) [lines addIndex:line];
+    }
+    return lines;
+}
+
+// The chosen lines always follow each other
 - (void)toggleLine:(NSInteger)line {
     if (![self canSelectLine:line]) return;
-    if ([self.selectedLines containsIndex:line]) {
-        [self.selectedLines removeIndex:line];
-    } else if (self.selectedLines.count >= kMaxSelected) {
-        [self showToast:[NSString stringWithFormat:LOC(@"SHARE_LYRICS_LIMIT"), (long)kMaxSelected]];
-        return;
+    NSUInteger tapped = line;
+    if ([self.selectedLines containsIndex:tapped]) {
+        // The first one alone, or this one and all after it
+        if (tapped == self.selectedLines.firstIndex) [self.selectedLines removeIndex:tapped];
+        else [self.selectedLines removeIndexesInRange:NSMakeRange(tapped, self.selectedLines.lastIndex - tapped + 1)];
+    } else if (self.selectedLines.count == 0) {
+        [self.selectedLines addIndex:tapped];
     } else {
-        [self.selectedLines addIndex:line];
+        // With those in between
+        NSMutableIndexSet *lines = [self linesFrom:MIN(tapped, self.selectedLines.firstIndex) to:MAX(tapped, self.selectedLines.lastIndex)];
+        if (lines.count <= kMaxSelected) {
+            self.selectedLines = lines;
+        } else if (self.selectedLines.count == 1) {
+            self.selectedLines = [NSMutableIndexSet indexSetWithIndex:tapped]; // Starts there instead
+        } else {
+            [self showToast:[NSString stringWithFormat:LOC(@"SHARE_LYRICS_LIMIT"), (long)kMaxSelected]];
+            return;
+        }
     }
     [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
     [self updateSelection];

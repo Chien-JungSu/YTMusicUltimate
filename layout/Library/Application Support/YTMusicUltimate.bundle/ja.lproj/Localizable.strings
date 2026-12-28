@@ -95,6 +95,9 @@
 "SHARE_LYRICS" = "歌詞を共有";
 "SHARE_LYRICS_HINT" = "共有する行をタップしてください";
 "SHARE_LYRICS_LIMIT" = "選択できるのは%ld行までです";
+"SAVE_IMAGE" = "画像を保存";
+"SAVE_IMAGE_FAILED" = "画像を保存できませんでした";
+"SAVE_IMAGE_FAILED_DESC" = "「設定」でYouTube Musicに写真の追加を許可してください。";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";

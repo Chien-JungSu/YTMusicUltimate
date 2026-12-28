@@ -95,6 +95,9 @@
 "SHARE_LYRICS" = "Share lyrics";
 "SHARE_LYRICS_HINT" = "Tap the lines to share";
 "SHARE_LYRICS_LIMIT" = "%ld lines at most";
+"SAVE_IMAGE" = "Save image";
+"SAVE_IMAGE_FAILED" = "Couldn't save the image";
+"SAVE_IMAGE_FAILED_DESC" = "Allow YouTube Music to add photos in Settings.";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";
