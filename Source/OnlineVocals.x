@@ -12,6 +12,7 @@
 static const NSUInteger kSliceFrames = 4096;
 static const double kLead = 0.25; // Seconds that are processed before they are heard, at least
 static const double kMaxPause = 0.5;
+static const double kSteadyTime = 0.3; // Seconds a song has to go on for before iOS gets less in advance
 static const uint64_t kLoopInterval = 50 * NSEC_PER_MSEC;
 static const CGFloat kButtonSize = 44;
 
@@ -190,6 +191,52 @@ static void updateLoopTimers(void) {
     }
 }
 
+// Whether a song really goes on. iOS only starts it, also after seeking, once it has enough of it. If it got
+// less then, both would wait for each other and the song would be stuck.
+@interface YTMUPlaybackProgress : NSObject
+- (BOOL)isSteadyAtTime:(double)time now:(double)now; // Of the song, called regularly while it plays
+- (double)longestPause; // Between these calls
+- (void)reset;
+@end
+
+@implementation YTMUPlaybackProgress {
+    double _lastCall, _lastTime, _lastMove, _startTime, _longestPause;
+}
+
+- (BOOL)isSteadyAtTime:(double)time now:(double)now {
+    BOOL isFirst = _lastCall == 0;
+    double pause = isFirst ? 0 : now - _lastCall;
+    double step = time - _lastTime;
+    if (isFirst || step != 0) _lastMove = now;
+    BOOL didJump = step < 0 || step > 4 * pause + 0.2; // The song can be played faster
+    if (isFirst || didJump || now - _lastMove > 0.15) _startTime = time;
+    _lastCall = now;
+    _lastTime = time;
+    _longestPause = MIN(MAX(pause, _longestPause * 0.999), kMaxPause);
+    return time - _startTime >= kSteadyTime;
+}
+
+- (double)longestPause {
+    return _longestPause;
+}
+
+- (void)reset {
+    _lastCall = 0;
+}
+@end
+
+static YTMUPlaybackProgress *progressOfRenderer(HAMSBARAudioRenderer *renderer) {
+    static const void *kKey = &kKey;
+    @synchronized (renderer) {
+        YTMUPlaybackProgress *progress = objc_getAssociatedObject(renderer, kKey);
+        if (!progress) {
+            progress = [[YTMUPlaybackProgress alloc] init];
+            objc_setAssociatedObject(renderer, kKey, progress, OBJC_ASSOCIATION_RETAIN);
+        }
+        return progress;
+    }
+}
+
 // Seconds that iOS already has, or NAN while it doesn't play
 static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
     static ptrdiff_t offset;
@@ -228,19 +275,23 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 
 // iOS takes many seconds in advance, the slider would only be heard after them. This is asked regularly.
 - (BOOL)readyForMoreMediaData {
-    static double lastTime, longestPause;
     BOOL isReady = %orig;
+    YTMUPlaybackProgress *progress = progressOfRenderer(self);
     double lead = leadOfRenderer(self);
     if (isnan(lead) || isInBackground) {
-        lastTime = 0;
+        [progress reset];
         return isReady;
     }
 
-    double now = CACurrentMediaTime();
-    double pause = lastTime > 0 ? now - lastTime : 0;
-    lastTime = now;
-    longestPause = MIN(MAX(pause, longestPause * 0.999), kMaxPause);
-    return isReady && lead < kLead + 2 * longestPause;
+    double time = CMTimeGetSeconds(CMTimebaseGetTime(self.underlyingRenderer.timebase));
+    if (![progress isSteadyAtTime:time now:CACurrentMediaTime()]) return isReady;
+    return isReady && lead < kLead + 2 * progress.longestPause;
+}
+
+// After seeking
+- (void)flush {
+    [progressOfRenderer(self) reset];
+    %orig;
 }
 %end
 

@@ -8,29 +8,55 @@ static MTAudioProcessingTapRef currentTap;
 
 #pragma mark - Audio
 
+typedef struct {
+    YTMUVocalsStream *stream;
+    double endTime; // In the song, of the last audio
+} YTMUVocalsTap;
+
+static YTMUVocalsStream *streamOfTap(MTAudioProcessingTapRef tap) {
+    YTMUVocalsTap *storage = MTAudioProcessingTapGetStorage(tap);
+    return storage ? storage->stream : NULL;
+}
+
 static void initTap(MTAudioProcessingTapRef tap, void *context, void **storageOut) {
-    *storageOut = YTMUVocalsStreamCreate();
+    YTMUVocalsTap *storage = calloc(1, sizeof(YTMUVocalsTap));
+    if (storage) {
+        storage->stream = YTMUVocalsStreamCreate();
+        storage->endTime = NAN;
+    }
+    *storageOut = storage;
 }
 
 static void finalizeTap(MTAudioProcessingTapRef tap) {
-    YTMUVocalsStreamFree(MTAudioProcessingTapGetStorage(tap));
+    YTMUVocalsStreamFree(streamOfTap(tap));
+    free(MTAudioProcessingTapGetStorage(tap));
 }
 
 static void prepareTap(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const AudioStreamBasicDescription *format) {
-    YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+    YTMUVocalsStream *stream = streamOfTap(tap);
     if (stream) YTMUVocalsStreamPrepare(stream, format);
 }
 
 static void unprepareTap(MTAudioProcessingTapRef tap) {
-    YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+    YTMUVocalsStream *stream = streamOfTap(tap);
     if (stream) YTMUVocalsStreamUnprepare(stream);
 }
 
 static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioProcessingTapFlags flags, AudioBufferList *buffers, CMItemCount *framesOut, MTAudioProcessingTapFlags *flagsOut) {
-    if (MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, NULL, framesOut) != noErr) return;
-    YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+    CMTimeRange range = kCMTimeRangeInvalid;
+    if (MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, &range, framesOut) != noErr) return;
+    YTMUVocalsTap *storage = MTAudioProcessingTapGetStorage(tap);
+    YTMUVocalsStream *stream = streamOfTap(tap);
     if (!stream || *framesOut <= 0) return;
-    if ((flags | *flagsOut) & kMTAudioProcessingTapFlag_StartOfStream) YTMUVocalsStreamReset(stream);
+
+    // What is still delayed would be heard after seeking. iOS doesn't always tell that with the flag.
+    bool isStart = (flags | *flagsOut) & kMTAudioProcessingTapFlag_StartOfStream;
+    if (CMTIMERANGE_IS_VALID(range)) {
+        double difference = CMTimeGetSeconds(range.start) - storage->endTime;
+        if (fabs(difference) > 0.05) isStart = true; // Not if one of them is unknown
+        storage->endTime = CMTimeGetSeconds(CMTimeRangeGetEnd(range));
+    }
+    if (isStart) YTMUVocalsStreamReset(stream);
     YTMUVocalsStreamProcess(stream, buffers, (UInt32)*framesOut);
 }
 
@@ -57,7 +83,7 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     });
     MTAudioProcessingTapRef tap = (MTAudioProcessingTapRef)CFRetain(currentTap);
     dispatch_async(queue, ^{
-        YTMUVocalsStream *stream = MTAudioProcessingTapGetStorage(tap);
+        YTMUVocalsStream *stream = streamOfTap(tap);
         if (stream && YTMUVocalsStreamNeedsModel(stream)) YTMUVocalsStreamLoadModel(stream);
         CFRelease(tap);
     });

@@ -16,6 +16,11 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The offline player shows the name of the song's folder at the top, which is the playlist it was downloaded with.
 - The option to hide the Library/Downloads button also removes Downloads from the account page.
 
+### Fixed
+- Online songs could get stuck after dragging the progress bar while they played, if lowering the vocals of online songs was turned on.
+- After dragging the progress bar of a downloaded song, a bit of the old position was still heard.
+- With SponsorBlock, going back to the start of a song no longer skips its intro again.
+
 ## 2026-12-27
 
 ### Added

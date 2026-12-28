@@ -168,6 +168,7 @@ struct YTMUVocalsMixer {
     bool isFresh; // Nothing was heard yet, so nothing has to fade
     bool isRunning; // The unit gets all frames
     UInt32 framesToWait; // Until its result is good
+    UInt32 framesToMute; // The unit may still have audio from before it was reset
     float level; // The last one of the unit, which it keeps while the original takes over
     float share; // Of the result in what is heard, the rest is the original
 };
@@ -223,6 +224,7 @@ static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float
     if (mixer->isFresh) {
         mixer->share = isOn ? 1 : 0;
         if (isOn) mixer->delay = unit->latency;
+        mixer->framesToMute = mixer->delay;
     } else if (!unit) {
         mixer->share = 0;
     }
@@ -268,12 +270,14 @@ static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float
             }
             buffer[frame] = share > 0 ? original + share * (result[frame] - original) : original;
         }
+        memset(buffer, 0, (frames < mixer->framesToMute ? frames : mixer->framesToMute) * sizeof(float));
     }
     mixer->position = (mixer->position + frames) % kDelayCapacity;
     mixer->share = share;
     // The original can't be heard now, so it can move to the same time as the result
     if (share == 1) mixer->delay = unit->latency;
     mixer->framesToWait -= frames < mixer->framesToWait ? frames : mixer->framesToWait;
+    mixer->framesToMute -= frames < mixer->framesToMute ? frames : mixer->framesToMute;
     return status;
 }
 

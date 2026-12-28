@@ -82,6 +82,12 @@ static void showToast(NSString *message, id action) {
             NSString *uuid = [jsonDictionary objectForKey:@"UUID"];
             NSNumber *segmentSkipValue = [segmentSkipValues objectForKey:uuid];
 
+            // Going back to it later, for example to the start of the song, is on purpose
+            if (segmentSkipValue && self.currentVideoMediaTime > [[jsonDictionary objectForKey:@"segment"][1] floatValue]) {
+                [segmentSkipValues setObject:@(0) forKey:uuid];
+                continue;
+            }
+
             if (segmentSkipValue && [segmentSkipValue isEqual:@(1)]
                 && [[jsonDictionary objectForKey:@"category"] isEqual:@"music_offtopic"]
                 && self.currentVideoMediaTime >= [[jsonDictionary objectForKey:@"segment"][0] floatValue]
