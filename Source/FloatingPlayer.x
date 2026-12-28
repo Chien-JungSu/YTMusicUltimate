@@ -82,12 +82,15 @@ static void showGlass(YTMWatchView *watchView, BOOL isVisible) {
     if (isVisible) container.layer.cornerRadius = kRadius;
     if (isVisible == wasVisible) return;
 
+    YTMUMiniProgressBar *progressBar = progressBarOf(watchView.miniPlayerView);
     if (isVisible) {
         [UIView animateWithDuration:0.2 animations:^{
             glass.effect = [YTMUGlass effect];
+            progressBar.alpha = 1;
         }];
     } else {
         glass.effect = nil;
+        progressBar.alpha = 0;
     }
 }
 
@@ -100,7 +103,7 @@ static CGRect frameLikeOffline(CGRect frame, NSInteger layout) {
 }
 
 static CGRect coverFrame(void) {
-    return CGRectMake(kGlassCoverInset, kGlassContentCenterY - kGlassCoverSize / 2, kGlassCoverSize, kGlassCoverSize);
+    return CGRectMake(kGlassCoverInset, (kGlassMiniPlayerHeight - kGlassCoverSize) / 2, kGlassCoverSize, kGlassCoverSize);
 }
 
 static void updateGlass(YTMWatchView *watchView) {
@@ -168,12 +171,13 @@ static void updateGlass(YTMWatchView *watchView) {
     self.miniPlayerView.frame = frame;
 }
 
-// The app's own progress is barely visible at the edge of the glass, so ours is shown in its place
+// The app's own progress is barely visible at the edge of the glass, so ours is shown instead, with the glass
 - (void)layoutMiniPlayerForLayout:(NSInteger)layout {
     %orig;
     YTMUMiniProgressBar *progressBar = progressBarOf(self.miniPlayerView);
     if (!progressBar) return;
-    progressBar.alpha = layout == kMinimizedLayout ? 1 : 0;
+    BOOL isVisible = YTMUGlass.isEnabled ? glassOf(self).effect != nil : layout == kMinimizedLayout;
+    progressBar.alpha = isVisible ? 1 : 0;
     ((YTMMiniPlayerView *)self.miniPlayerView).miniPlayerProgressBar.alpha = 0;
 }
 
@@ -227,15 +231,22 @@ static void updateGlass(YTMWatchView *watchView) {
             progressBar = [[YTMUMiniProgressBar alloc] init];
             progressBar.alpha = self.miniPlayerProgressBar.alpha;
             objc_setAssociatedObject(self, kProgressKey, progressBar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [self addSubview:progressBar];
+            [self insertSubview:progressBar atIndex:0];
             [progressBar setTime:self.playbackMediaTime ofDuration:self.totalTime];
         }
-        [progressBar placeInBounds:self.bounds];
+        CGRect bounds = self.bounds;
+        UIView *container = self.superview; // As wide as the glass
+        if (YTMUGlass.isEnabled && container) {
+            CGRect frame = [self convertRect:container.bounds fromView:container];
+            bounds.origin.x = CGRectGetMinX(frame);
+            bounds.size.width = CGRectGetWidth(frame);
+        }
+        [progressBar placeInBounds:bounds];
         progressBar.hidden = self.miniPlayerProgressBar.hidden; // While there is an error
         self.miniPlayerProgressBar.alpha = 0;
     }
     if (!YTMUGlass.isEnabled) return;
-    CGFloat y = kGlassContentCenterY;
+    CGFloat y = CGRectGetMidY(self.bounds);
     self.playbackButton.center = CGPointMake(self.playbackButton.center.x, y);
     self.castButton.center = CGPointMake(self.castButton.center.x, y);
     self.askMusicButtonView.center = CGPointMake(self.askMusicButtonView.center.x, y);
@@ -243,7 +254,7 @@ static void updateGlass(YTMWatchView *watchView) {
 
 - (void)layoutErrorSubviews {
     %orig;
-    if (YTMUGlass.isEnabled) self.retryButton.center = CGPointMake(self.retryButton.center.x, kGlassContentCenterY);
+    if (YTMUGlass.isEnabled) self.retryButton.center = CGPointMake(self.retryButton.center.x, CGRectGetMidY(self.bounds));
 }
 
 - (void)setTotalTime:(double)time {

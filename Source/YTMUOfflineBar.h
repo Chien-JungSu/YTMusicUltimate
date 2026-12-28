@@ -2,7 +2,6 @@
 
 static const CGFloat kMiniPlayerHeight = 64;
 static const CGFloat kGlassMiniPlayerHeight = 58; // With Liquid Glass it floats above the bars
-static const CGFloat kGlassContentCenterY = 27; // A bit higher than the middle, as the progress is below
 static const CGFloat kGlassCoverSize = 40;
 static const CGFloat kGlassCoverRadius = 12;
 static const CGFloat kGlassCoverInset = 14; // From the rounded edge

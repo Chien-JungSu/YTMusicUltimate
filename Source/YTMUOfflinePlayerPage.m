@@ -1207,14 +1207,13 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
     [contentView addSubview:stack];
 
     self.progressBar = [[YTMUMiniProgressBar alloc] init];
-    [contentView addSubview:self.progressBar];
+    [contentView insertSubview:self.progressBar atIndex:0];
 
     [NSLayoutConstraint activateConstraints:@[
         [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
-        [stack.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [stack.heightAnchor constraintEqualToConstant:2 * (isGlass ? kGlassContentCenterY : kMiniPlayerHeight / 2)],
-        [songArea.heightAnchor constraintEqualToAnchor:stack.heightAnchor],
+        [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [songArea.heightAnchor constraintEqualToAnchor:self.heightAnchor],
         [self.playButton.widthAnchor constraintEqualToConstant:44],
         [self.playButton.heightAnchor constraintEqualToConstant:44],
         [nextButton.widthAnchor constraintEqualToConstant:44],
