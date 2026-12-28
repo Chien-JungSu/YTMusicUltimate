@@ -6,52 +6,61 @@
 #import <AVFoundation/AVFoundation.h>
 #import <unistd.h>
 
-static const CGFloat kMaxHeight = 640; // 9:16, the lines are scrolled if they need more
+static const CGFloat kHeight = 360; // A square
 static const CGFloat kScale = 3;
 static const int32_t kFrameRate = 30;
-static const CGFloat kFadeHeight = 20;
-static const CGFloat kFooterMargin = 6; // Stays free above it
+static const CGFloat kFontSize = 23; // Of the current line
+static const CGFloat kOtherScale = 0.94;
+static const CGFloat kOtherAlpha = 0.4;
+static const CGFloat kMarkerAlpha = 0.22;
+static const CGFloat kTopMargin = 14;
+static const CGFloat kLineSpacing = 13;
+static const CGFloat kTopFade = 10;
+static const CGFloat kBottomFade = 30;
+static const CGFloat kFooterMargin = 4; // Stays free above it
 static const CGFloat kBarHeight = 2;
+static const NSUInteger kMaxImages = 24;
 
-static const NSTimeInterval kLead = 0.4; // Before the first line
-static const NSTimeInterval kLongestLastLine = 12; // Instead of the music after it
-static const NSTimeInterval kLastLine = 6; // Of a song, nothing says when it ends
-static const NSTimeInterval kFadeIn = 0.3;
-static const NSTimeInterval kFadeOut = 0.5;
+static const NSTimeInterval kDuration = 30;
+static const NSTimeInterval kLead = 0.25; // Before the first line
+static const NSTimeInterval kFadeIn = 0.2;
+static const NSTimeInterval kFadeOut = 1;
+static const NSTimeInterval kMove = 0.5; // To the next line
 
-static const CGFloat kNextAlpha = 0.35;
-static const CGFloat kPreviousAlpha = 0.6;
+static const CGFloat kButtonSize = 44;
+static const CGFloat kMaxSize = 330; // On the page
+static const CGFloat kLabelHeight = 44;
 
-static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInterval duration) {
-    CGFloat progress = MAX(0, MIN(1, (time - start) / duration));
-    return progress * progress * (3 - 2 * progress);
+static CGFloat clamp(CGFloat value) {
+    return MAX(0, MIN(1, value));
 }
 
 #pragma mark - Layout
 
-// Everything that is needed for a picture at any time. The background, the lines and two gradients are only
-// put together for it. It looks like the shared picture, only the line below the title shows the progress.
+// Draws the video at any position. A position is the index of the current line, and in between while the next
+// one takes its place at the top: the line gets larger, and a marker is drawn over it from left to right.
 @interface YTMULyricsVideoLayout : NSObject
-@property (nonatomic) CGFloat height;
-@property (nonatomic, strong) UIImage *background;
+@property (nonatomic, copy) NSArray<YTMULyricsLineView *> *lines; // nil if all images are there
+@property (nonatomic, copy) NSArray<NSNumber *> *tops; // Of the lines, below each other
+@property (nonatomic, copy) NSArray<NSNumber *> *heights;
+@property (nonatomic, copy) NSArray<NSArray<NSValue *> *> *rows; // What is marked of each line
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIImage *> *images; // Only made when they are needed
 @property (nonatomic, strong) UIColor *color;
-@property (nonatomic, copy) NSArray<NSNumber *> *times;
-@property (nonatomic, copy) NSArray<UIImage *> *lines;
-@property (nonatomic, copy) NSArray<NSValue *> *frames; // Of the lines in the area, before it is scrolled
-@property (nonatomic, copy) NSArray<NSNumber *> *offsets; // Where it is scrolled to for each line
-@property (nonatomic, strong) UIImage *topFade; // nil if it isn't scrolled
+@property (nonatomic, strong) UIImage *background;
+@property (nonatomic, strong) UIImage *topFade;
 @property (nonatomic, strong) UIImage *bottomFade;
 @end
 
 @implementation YTMULyricsVideoLayout
 
+// Over the line below the title
 + (CGRect)barFrame {
     return CGRectMake(YTMULyricsDesignPadding, YTMULyricsDesignHeaderHeight - 0.5 - kBarHeight / 2, YTMULyricsDesignWidth - 2 * YTMULyricsDesignPadding, kBarHeight);
 }
 
-- (CGRect)linesFrame {
++ (CGRect)linesFrame {
     CGFloat top = YTMULyricsDesignHeaderHeight + 1;
-    return CGRectMake(0, top, YTMULyricsDesignWidth, self.height - YTMULyricsDesignFooterHeight - kFooterMargin - top);
+    return CGRectMake(0, top, YTMULyricsDesignWidth, kHeight - YTMULyricsDesignFooterHeight - kFooterMargin - top);
 }
 
 + (UIImage *)imageOfSize:(CGSize)size isOpaque:(BOOL)isOpaque drawing:(void (^)(CGContextRef context))drawing {
@@ -64,93 +73,163 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     }];
 }
 
-+ (UIImage *)fadeOfColor:(UIColor *)color isTop:(BOOL)isTop {
-    return [self imageOfSize:CGSizeMake(YTMULyricsDesignWidth, kFadeHeight) isOpaque:NO drawing:^(CGContextRef context) {
++ (UIImage *)fadeOfColor:(UIColor *)color height:(CGFloat)height isTop:(BOOL)isTop {
+    return [self imageOfSize:CGSizeMake(YTMULyricsDesignWidth, height) isOpaque:NO drawing:^(CGContextRef context) {
         NSArray *colors = @[(id)color.CGColor, (id)[color colorWithAlphaComponent:0].CGColor];
         CGGradientRef gradient = CGGradientCreateWithColors(NULL, (CFArrayRef)colors, NULL);
-        CGContextDrawLinearGradient(context, gradient, CGPointMake(0, isTop ? 0 : kFadeHeight), CGPointMake(0, isTop ? kFadeHeight : 0), 0);
+        CGContextDrawLinearGradient(context, gradient, CGPointMake(0, isTop ? 0 : height), CGPointMake(0, isTop ? height : 0), 0);
         CGGradientRelease(gradient);
     }];
 }
 
-- (instancetype)initWithDesign:(YTMULyricsDesign *)design lines:(NSArray<YTMULyricsLineView *> *)lines times:(NSArray<NSNumber *> *)times {
+- (instancetype)initWithLines:(NSArray<YTMULyricsLineView *> *)lines {
     self = [super init];
     if (!self) return nil;
-    self.times = times;
-    self.color = design.color;
-
     CGFloat width = YTMULyricsDesignWidth - 2 * YTMULyricsDesignPadding;
-    NSMutableArray<UIImage *> *images = [NSMutableArray array];
-    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
-    CGFloat y = YTMULyricsDesignTopMargin - 1;
+    NSMutableArray<NSNumber *> *tops = [NSMutableArray array], *heights = [NSMutableArray array];
+    NSMutableArray<NSArray<NSValue *> *> *rows = [NSMutableArray array];
+    CGFloat y = 0;
     for (YTMULyricsLineView *line in lines) {
-        line.color = design.color;
-        line.frame = CGRectMake(0, 0, width, ceil([line heightForWidth:width]));
-        [images addObject:[YTMULyricsVideoLayout imageOfSize:line.bounds.size isOpaque:NO drawing:^(CGContextRef context) {
-            [line drawRect:line.bounds];
-        }]];
-        [frames addObject:[NSValue valueWithCGRect:CGRectOffset(line.bounds, YTMULyricsDesignPadding, y)]];
-        y += CGRectGetHeight(line.bounds) + YTMULyricsDesignLineSpacing;
+        line.fontSize = kFontSize;
+        CGFloat height = ceil([line heightForWidth:width]);
+        [tops addObject:@(y)];
+        [heights addObject:@(height)];
+        [rows addObject:[line rowFramesForWidth:width]];
+        y += height + kLineSpacing;
     }
-    CGFloat contentHeight = y - YTMULyricsDesignLineSpacing + YTMULyricsDesignBottomMargin - kFooterMargin;
-    CGFloat fullHeight = CGRectGetMinY(self.linesFrame) + contentHeight + kFooterMargin + YTMULyricsDesignFooterHeight;
-    self.height = MIN(kMaxHeight, 2 * ceil(fullHeight / 2)); // Videos need an even number of pixels
-
-    CGSize size = CGSizeMake(YTMULyricsDesignWidth, self.height);
-    self.background = [YTMULyricsVideoLayout imageOfSize:size isOpaque:YES drawing:^(CGContextRef context) {
-        [design.background setFill];
-        UIRectFill(CGRectMake(0, 0, size.width, size.height));
-        [design drawHeader];
-        [design drawFooterAtY:size.height - YTMULyricsDesignFooterHeight];
-    }];
-
-    CGFloat height = CGRectGetHeight(self.linesFrame);
-    NSMutableArray<NSNumber *> *offsets = [NSMutableArray array];
-    for (NSValue *frame in frames) {
-        [offsets addObject:@(MAX(0, MIN(contentHeight - height, CGRectGetMidY(frame.CGRectValue) - height * 0.45)))];
-    }
-    self.lines = images;
-    self.frames = frames;
-    self.offsets = offsets;
-    if (contentHeight > height) {
-        self.topFade = [YTMULyricsVideoLayout fadeOfColor:design.background isTop:YES];
-        self.bottomFade = [YTMULyricsVideoLayout fadeOfColor:design.background isTop:NO];
-    }
+    self.lines = lines;
+    self.tops = tops;
+    self.heights = heights;
+    self.rows = rows;
+    self.images = [NSMutableDictionary dictionary];
     return self;
 }
 
-// The first line is there from the beginning, also because this is the picture of the video in most apps
-- (CGFloat)alphaOfLine:(NSUInteger)line atTime:(NSTimeInterval)time {
-    CGFloat current = line == 0 ? 1 : progressOf(time, self.times[line].doubleValue - 0.1, 0.3);
-    CGFloat next = line + 1 < self.times.count ? progressOf(time, self.times[line + 1].doubleValue - 0.1, 0.3) : 0;
-    return kNextAlpha + (1 - kNextAlpha) * current - (1 - kPreviousAlpha) * next;
+- (void)setDesign:(YTMULyricsDesign *)design {
+    self.images = [NSMutableDictionary dictionary];
+    self.color = design.color;
+    self.background = [YTMULyricsVideoLayout imageOfSize:CGSizeMake(YTMULyricsDesignWidth, kHeight) isOpaque:YES drawing:^(CGContextRef context) {
+        [design.background setFill];
+        UIRectFill(CGRectMake(0, 0, YTMULyricsDesignWidth, kHeight));
+        [design drawHeader];
+        [design drawFooterAtY:kHeight - YTMULyricsDesignFooterHeight];
+    }];
+    self.topFade = [YTMULyricsVideoLayout fadeOfColor:design.background height:kTopFade isTop:YES];
+    self.bottomFade = [YTMULyricsVideoLayout fadeOfColor:design.background height:kBottomFade isTop:NO];
 }
 
-- (CGFloat)offsetAtTime:(NSTimeInterval)time {
-    CGFloat offset = self.offsets.firstObject.doubleValue;
-    for (NSUInteger i = 1; i < self.offsets.count; i++) {
-        offset += (self.offsets[i].doubleValue - self.offsets[i - 1].doubleValue) * progressOf(time, self.times[i].doubleValue - 0.2, 0.5);
+// Views are only drawn on the main thread, this one can be used on any. It has the lines from the first
+// position to the last one.
+- (YTMULyricsVideoLayout *)layoutFrom:(NSUInteger)first to:(NSUInteger)last {
+    YTMULyricsVideoLayout *layout = [[YTMULyricsVideoLayout alloc] init];
+    layout.tops = self.tops;
+    layout.heights = self.heights;
+    layout.rows = self.rows;
+    layout.color = self.color;
+    layout.background = self.background;
+    layout.topFade = self.topFade;
+    layout.bottomFade = self.bottomFade;
+    layout.images = [NSMutableDictionary dictionary];
+    CGFloat end = self.tops[last].doubleValue + CGRectGetHeight(YTMULyricsVideoLayout.linesFrame);
+    for (NSUInteger line = first; line < self.tops.count && self.tops[line].doubleValue < end; line++) {
+        layout.images[@(line)] = self.images[@(line)] ?: [self newImageOfLine:line];
     }
-    return offset;
+    return layout;
 }
 
-// Into the current context. Also used in the background.
-- (void)drawAtTime:(NSTimeInterval)time progress:(CGFloat)progress {
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    [self.background drawAtPoint:CGPointZero blendMode:kCGBlendModeCopy alpha:1.0];
+- (UIImage *)newImageOfLine:(NSUInteger)index {
+    YTMULyricsLineView *line = self.lines[index];
+    line.color = self.color;
+    line.frame = CGRectMake(0, 0, YTMULyricsDesignWidth - 2 * YTMULyricsDesignPadding, self.heights[index].doubleValue);
+    return [YTMULyricsVideoLayout imageOfSize:line.bounds.size isOpaque:NO drawing:^(CGContextRef context) {
+        [line drawRect:line.bounds];
+    }];
+}
 
-    CGRect area = self.linesFrame;
+- (UIImage *)imageOfLine:(NSUInteger)line {
+    UIImage *image = self.images[@(line)];
+    if (image || !self.lines) return image;
+    if (self.images.count >= kMaxImages) [self.images removeAllObjects];
+    return self.images[@(line)] = [self newImageOfLine:line];
+}
+
+- (CGFloat)offsetAtPosition:(CGFloat)position {
+    if (self.tops.count == 0) return 0;
+    position = MAX(0, MIN(self.tops.count - 1, position));
+    NSUInteger line = position;
+    CGFloat top = self.tops[line].doubleValue;
+    return line + 1 < self.tops.count ? top + (self.tops[line + 1].doubleValue - top) * (position - line) : top;
+}
+
+- (CGFloat)positionAtOffset:(CGFloat)offset {
+    if (offset <= 0) return 0;
+    for (NSUInteger line = 0; line + 1 < self.tops.count; line++) {
+        CGFloat top = self.tops[line].doubleValue, next = self.tops[line + 1].doubleValue;
+        if (offset < next) return line + (offset - top) / (next - top);
+    }
+    return self.tops.count > 0 ? self.tops.count - 1 : 0;
+}
+
+// Not quite straight, like drawn by hand
+static UIBezierPath *markerOf(CGRect row) {
+    CGFloat left = CGRectGetMinX(row), right = CGRectGetMaxX(row), top = CGRectGetMinY(row), bottom = CGRectGetMaxY(row);
+    CGPoint points[] = {{left - 2, top + 1.5}, {right + 8, top + 0.5}, {right + 4, bottom - 1}, {left - 6, bottom - 0.5}};
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, NULL, (points[3].x + points[0].x) / 2, (points[3].y + points[0].y) / 2);
+    for (int i = 0; i < 4; i++) CGPathAddArcToPoint(path, NULL, points[i].x, points[i].y, points[(i + 1) % 4].x, points[(i + 1) % 4].y, 4);
+    CGPathCloseSubpath(path);
+    UIBezierPath *marker = [UIBezierPath bezierPathWithCGPath:path];
+    CGPathRelease(path);
+    return marker;
+}
+
+- (void)drawMarkerOfLine:(NSUInteger)line progress:(CGFloat)progress alpha:(CGFloat)alpha {
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    NSArray<NSValue *> *rows = self.rows[line];
+    for (NSUInteger i = 0; i < rows.count; i++) {
+        // One row after the other
+        CGFloat rowProgress = clamp(progress * (1 + 0.5 * (rows.count - 1)) - 0.5 * i);
+        if (rowProgress <= 0) continue;
+        CGRect row = rows[i].CGRectValue;
+        CGContextSaveGState(context);
+        CGContextClipToRect(context, CGRectMake(CGRectGetMinX(row) - 8, CGRectGetMinY(row) - 2, (CGRectGetWidth(row) + 18) * rowProgress, CGRectGetHeight(row) + 4));
+        [[self.color colorWithAlphaComponent:kMarkerAlpha * alpha] setFill];
+        [markerOf(row) fill];
+        CGContextRestoreGState(context);
+    }
+}
+
+// Into the current context
+- (void)drawLinesAtPosition:(CGFloat)position {
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGRect area = YTMULyricsVideoLayout.linesFrame;
     CGContextSaveGState(context);
     CGContextClipToRect(context, area);
-    CGFloat offset = [self offsetAtTime:time];
-    for (NSUInteger i = 0; i < self.lines.count; i++) {
-        CGRect frame = CGRectOffset(self.frames[i].CGRectValue, 0, CGRectGetMinY(area) - offset);
-        if (CGRectIntersectsRect(frame, area)) [self.lines[i] drawInRect:frame blendMode:kCGBlendModeNormal alpha:[self alphaOfLine:i atTime:time]];
+    CGFloat offset = [self offsetAtPosition:position] - kTopMargin;
+    for (NSUInteger line = 0; line < self.tops.count; line++) {
+        CGFloat top = self.tops[line].doubleValue - offset, height = self.heights[line].doubleValue;
+        if (top + height < 0) continue;
+        if (top > CGRectGetHeight(area)) break;
+        CGFloat current = MAX(0, 1 - fabs(position - line));
+        CGFloat scale = kOtherScale + (1 - kOtherScale) * current;
+        CGContextSaveGState(context);
+        CGContextTranslateCTM(context, YTMULyricsDesignPadding, CGRectGetMinY(area) + top + height * (1 - scale) / 2);
+        CGContextScaleCTM(context, scale, scale);
+        if (current > 0) [self drawMarkerOfLine:line progress:clamp(position - line + 1) alpha:position > line ? current : 1];
+        [[self imageOfLine:line] drawAtPoint:CGPointZero blendMode:kCGBlendModeNormal alpha:kOtherAlpha + (1 - kOtherAlpha) * current];
+        CGContextRestoreGState(context);
     }
     [self.topFade drawAtPoint:area.origin];
-    [self.bottomFade drawAtPoint:CGPointMake(0, CGRectGetMaxY(area) - kFadeHeight)];
+    [self.bottomFade drawAtPoint:CGPointMake(0, CGRectGetMaxY(area) - kBottomFade)];
     CGContextRestoreGState(context);
+}
 
+- (void)drawAtPosition:(CGFloat)position progress:(CGFloat)progress {
+    [self.background drawAtPoint:CGPointZero blendMode:kCGBlendModeCopy alpha:1.0];
+    // Nothing else changes while a line is sung
+    CGRect clip = CGContextGetClipBoundingBox(UIGraphicsGetCurrentContext());
+    if (CGRectIntersectsRect(clip, YTMULyricsVideoLayout.linesFrame)) [self drawLinesAtPosition:position];
+    if (progress <= 0) return;
     CGRect bar = YTMULyricsVideoLayout.barFrame;
     bar.size.width = MAX(kBarHeight, CGRectGetWidth(bar) * progress);
     [self.color setFill];
@@ -159,15 +238,44 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 
 @end
 
+#pragma mark - Part
+
+// The seconds of the song that belong to a line
+@interface YTMULyricsVideoPart : NSObject
+@property (nonatomic) NSUInteger line;
+@property (nonatomic) NSTimeInterval start; // In the song
+@property (nonatomic) NSTimeInterval duration;
+@property (nonatomic, strong) AVAsset *asset;
+@property (nonatomic) NSTimeInterval offset; // Of the asset in the song
+@property (nonatomic, readonly) CMTimeRange range; // In the asset
+@property (nonatomic, readonly) AVAudioMix *audioMix;
+@end
+
+@implementation YTMULyricsVideoPart
+
+- (CMTimeRange)range {
+    return CMTimeRangeMake(CMTimeMakeWithSeconds(self.start - self.offset, 600), CMTimeMakeWithSeconds(self.duration, 600));
+}
+
+- (AVAudioMix *)audioMix {
+    CMTimeRange range = self.range;
+    CMTime fadeIn = CMTimeMakeWithSeconds(kFadeIn, 600), fadeOut = CMTimeMakeWithSeconds(MIN(kFadeOut, self.duration / 2), 600);
+    AVMutableAudioMixInputParameters *parameters = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:[self.asset tracksWithMediaType:AVMediaTypeAudio].firstObject];
+    [parameters setVolumeRampFromStartVolume:0 toEndVolume:1 timeRange:CMTimeRangeMake(range.start, fadeIn)];
+    [parameters setVolumeRampFromStartVolume:1 toEndVolume:0 timeRange:CMTimeRangeMake(CMTimeSubtract(CMTimeRangeGetEnd(range), fadeOut), fadeOut)];
+    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+    mix.inputParameters = @[parameters];
+    return mix;
+}
+
+@end
+
 #pragma mark - Export
 
 @interface YTMULyricsVideoExport : NSObject
 @property (nonatomic, strong) YTMULyricsVideoLayout *layout;
-@property (nonatomic, strong) AVAsset *asset;
-@property (nonatomic, strong) AVAudioMix *audioMix;
-@property (nonatomic) CMTimeRange range; // In the asset
-@property (nonatomic) NSTimeInterval start; // In the song
-@property (nonatomic) NSTimeInterval duration;
+@property (nonatomic, strong) YTMULyricsVideoPart *part;
+@property (nonatomic, copy) CGFloat (^position)(NSTimeInterval time); // In the video
 @property (nonatomic, strong) NSURL *url;
 @property (nonatomic, copy) void (^progress)(float progress);
 @property (atomic) BOOL isCancelled;
@@ -194,7 +302,7 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         CGContextTranslateCTM(context, 0, CVPixelBufferGetHeight(buffer));
         CGContextScaleCTM(context, kScale, -kScale);
         UIGraphicsPushContext(context);
-        [self.layout drawAtTime:self.start + time progress:time / self.duration];
+        [self.layout drawAtPosition:self.position(time) progress:time / self.part.duration];
         UIGraphicsPopContext();
         CGContextRelease(context);
     }
@@ -204,8 +312,8 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 
 // Takes a while
 - (BOOL)run {
-    AVAssetTrack *track = [self.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
-    AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:self.asset error:nil] : nil;
+    AVAssetTrack *track = [self.part.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:self.part.asset error:nil] : nil;
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:self.url fileType:AVFileTypeMPEG4 error:nil];
     if (!reader || !writer) return NO;
     writer.shouldOptimizeForNetworkUse = YES;
@@ -214,13 +322,13 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @44100, AVNumberOfChannelsKey: @2,
         AVLinearPCMBitDepthKey: @16, AVLinearPCMIsFloatKey: @NO, AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO
     }];
-    output.audioMix = self.audioMix;
+    output.audioMix = self.part.audioMix;
     output.alwaysCopiesSampleData = NO;
     AVAssetWriterInput *audio = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{
         AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @44100, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @192000
     }];
 
-    NSInteger width = YTMULyricsDesignWidth * kScale, height = self.layout.height * kScale;
+    NSInteger width = YTMULyricsDesignWidth * kScale, height = kHeight * kScale;
     AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
         AVVideoColorPropertiesKey: @{
@@ -235,12 +343,12 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         (id)kCVPixelBufferCGBitmapContextCompatibilityKey: @YES, (id)kCVPixelBufferIOSurfacePropertiesKey: @{}
     }];
     if (![reader canAddOutput:output] || ![writer canAddInput:audio] || ![writer canAddInput:video]) return NO;
-    reader.timeRange = self.range;
+    reader.timeRange = self.part.range;
     [reader addOutput:output];
     [writer addInput:video];
     [writer addInput:audio];
     if (![reader startReading] || ![writer startWriting]) return NO;
-    [writer startSessionAtSourceTime:self.range.start];
+    [writer startSessionAtSourceTime:self.part.range.start];
 
     // At the same time, the writer wants both
     __block BOOL hasAudio = NO;
@@ -259,13 +367,13 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         [audio markAsFinished];
     });
 
-    NSInteger frameCount = ceil(self.duration * kFrameRate);
+    NSInteger frameCount = ceil(self.part.duration * kFrameRate);
     NSInteger frame = 0;
     while (frame < frameCount && [self canAppendTo:video of:writer]) {
         @autoreleasepool {
             CVPixelBufferRef buffer = [self newPictureFromPool:adaptor.pixelBufferPool atTime:(NSTimeInterval)frame / kFrameRate];
             if (!buffer) break;
-            BOOL isAppended = [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeAdd(self.range.start, CMTimeMake(frame, kFrameRate))];
+            BOOL isAppended = [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeAdd(self.part.range.start, CMTimeMake(frame, kFrameRate))];
             CVPixelBufferRelease(buffer);
             if (!isAppended) break;
         }
@@ -285,7 +393,7 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
         return NO;
     }
-    [writer endSessionAtSourceTime:CMTimeRangeGetEnd(self.range)];
+    [writer endSessionAtSourceTime:CMTimeRangeGetEnd(self.part.range)];
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
     [writer finishWritingWithCompletionHandler:^{
         dispatch_semaphore_signal(semaphore);
@@ -300,32 +408,39 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 
 @interface YTMULyricsVideo ()
 @property (nonatomic, copy) NSArray<NSNumber *> *times;
-@property (nonatomic) NSTimeInterval start;
-@property (nonatomic) NSTimeInterval end;
 @property (nonatomic, strong) YTMUSongClip *clip;
-@property (nonatomic, strong) NSMutableArray<void (^)(BOOL)> *loadCompletions; // While it is loading
-@property (nonatomic, strong) AVAsset *asset; // Once it is loaded
-@property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) NSArray<YTMULyricsLineView *> *lines;
+@property (nonatomic, strong) YTMULyricsDesign *currentDesign;
 @property (nonatomic, strong) YTMULyricsVideoLayout *layout;
+@property (nonatomic, strong) YTMULyricsVideoPart *part; // The last one that was loaded
+@property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) YTMULyricsVideoExport *export;
 @property (nonatomic, strong) NSURL *directory;
 @property (nonatomic, strong) NSURL *exportedURL;
-@property (nonatomic, readonly) NSTimeInterval duration;
-@property (nonatomic, readonly) CMTimeRange range; // Where it is in the asset
-@property (nonatomic, readonly) AVAudioMix *audioMix;
-- (void)loadWithCompletion:(void (^)(BOOL success))completion;
+@property (nonatomic, readonly) NSTimeInterval start;
+- (void)loadWithCompletion:(void (^)(YTMULyricsVideoPart *part))completion; // nil if it failed
 @end
+
+// Out of the last line, the next one comes in
+static CGFloat positionAtTime(NSArray<NSNumber *> *times, NSUInteger startLine, NSTimeInterval time) {
+    CGFloat position = startLine;
+    for (NSUInteger line = startLine + 1; line < times.count; line++) {
+        CGFloat progress = clamp((time - times[line].doubleValue + 0.15) / kMove);
+        if (progress <= 0) break;
+        position += 1 - pow(1 - progress, 3);
+    }
+    return position;
+}
 
 @implementation YTMULyricsVideo
 
-- (instancetype)initWithTimes:(NSArray<NSNumber *> *)times end:(NSTimeInterval)end clip:(YTMUSongClip *)clip {
+- (instancetype)initWithLines:(NSArray<YTMULyricsLineView *> *)lines times:(NSArray<NSNumber *> *)times startLine:(NSUInteger)startLine clip:(YTMUSongClip *)clip {
     self = [super init];
     if (!self) return nil;
-    NSTimeInterval last = times.lastObject.doubleValue;
+    self.lines = lines;
     self.times = times;
-    self.start = MAX(0, times.firstObject.doubleValue - kLead);
-    self.end = end > last ? MIN(end + 0.15, last + kLongestLastLine) : last + kLastLine;
     self.clip = clip;
+    _startLine = startLine;
     return self;
 }
 
@@ -339,10 +454,24 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     });
 }
 
+- (void)setStartLine:(NSUInteger)startLine {
+    if (startLine == _startLine) return;
+    _startLine = startLine;
+    [self cancelExport];
+    self.exportedURL = nil;
+}
+
+- (NSTimeInterval)start {
+    return MAX(0, self.times[self.startLine].doubleValue - kLead);
+}
+
 - (void)setDesign:(YTMULyricsDesign *)design {
     [self cancelExport];
     self.exportedURL = nil;
-    self.layout = [[YTMULyricsVideoLayout alloc] initWithDesign:design lines:self.lines times:self.times];
+    design.trailingSpace = kButtonSize + 10;
+    self.currentDesign = design;
+    [_layout setDesign:design];
+
     NSString *name = design.artist.length > 0 ? [NSString stringWithFormat:@"%@ - %@", design.artist, design.title] : design.title;
     name = [[name componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/:\\\n"]] componentsJoinedByString:@" "];
     // File names have a limit in bytes
@@ -350,43 +479,33 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     self.name = name.length > 0 ? name : @"YouTube Music";
 }
 
-- (void)loadWithCompletion:(void (^)(BOOL success))completion {
-    if (self.asset) return completion(YES);
-    if (self.loadCompletions) return [self.loadCompletions addObject:completion];
-    self.loadCompletions = [NSMutableArray arrayWithObject:completion];
-    [self.clip loadFrom:self.start to:self.end completion:^(BOOL success) {
-        AVURLAsset *asset = success ? [AVURLAsset URLAssetWithURL:self.clip.url options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}] : nil;
+// All lines are measured for it
+- (YTMULyricsVideoLayout *)layout {
+    if (!_layout) {
+        _layout = [[YTMULyricsVideoLayout alloc] initWithLines:self.lines];
+        [_layout setDesign:self.currentDesign];
+    }
+    return _layout;
+}
+
+- (void)loadWithCompletion:(void (^)(YTMULyricsVideoPart *))completion {
+    NSUInteger line = self.startLine;
+    if (self.part && self.part.line == line) return completion(self.part);
+    NSTimeInterval start = self.start;
+    [self.clip loadFrom:start to:start + kDuration completion:^(NSURL *url, NSTimeInterval offset) {
+        AVURLAsset *asset = url ? [AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}] : nil;
         AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
-        if (track) {
-            NSTimeInterval end = MIN(self.end, self.clip.offset + CMTimeGetSeconds(CMTimeRangeGetEnd(track.timeRange)));
-            if (end - self.start > 1) { // Otherwise they are the lyrics of a longer version
-                self.end = end;
-                self.asset = asset;
-            }
-        }
-        NSArray<void (^)(BOOL)> *completions = self.loadCompletions;
-        self.loadCompletions = nil;
-        for (void (^loadCompletion)(BOOL) in completions) loadCompletion(self.asset != nil);
+        if (!track) return completion(nil);
+        YTMULyricsVideoPart *part = [[YTMULyricsVideoPart alloc] init];
+        part.line = line;
+        part.start = start;
+        part.duration = MIN(kDuration, offset + CMTimeGetSeconds(CMTimeRangeGetEnd(track.timeRange)) - start);
+        part.asset = asset;
+        part.offset = offset;
+        if (part.duration < 1) return completion(nil); // They are the lyrics of a longer version
+        if (line == self.startLine) self.part = part;
+        completion(part);
     }];
-}
-
-- (NSTimeInterval)duration {
-    return self.end - self.start;
-}
-
-- (CMTimeRange)range {
-    return CMTimeRangeMake(CMTimeMakeWithSeconds(self.start - self.clip.offset, 600), CMTimeMakeWithSeconds(self.duration, 600));
-}
-
-- (AVAudioMix *)audioMix {
-    CMTimeRange range = self.range;
-    CMTime fadeIn = CMTimeMakeWithSeconds(kFadeIn, 600), fadeOut = CMTimeMakeWithSeconds(kFadeOut, 600);
-    AVMutableAudioMixInputParameters *parameters = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:[self.asset tracksWithMediaType:AVMediaTypeAudio].firstObject];
-    [parameters setVolumeRampFromStartVolume:0 toEndVolume:1 timeRange:CMTimeRangeMake(range.start, fadeIn)];
-    [parameters setVolumeRampFromStartVolume:1 toEndVolume:0 timeRange:CMTimeRangeMake(CMTimeSubtract(CMTimeRangeGetEnd(range), fadeOut), fadeOut)];
-    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
-    mix.inputParameters = @[parameters];
-    return mix;
 }
 
 - (void)exportWithProgress:(void (^)(float))progress completion:(void (^)(NSURL *, BOOL))completion {
@@ -396,9 +515,9 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     export.progress = progress;
     self.export = export;
 
-    [self loadWithCompletion:^(BOOL success) {
+    [self loadWithCompletion:^(YTMULyricsVideoPart *part) {
         if (export.isCancelled) return completion(nil, YES);
-        if (!success) {
+        if (!part) {
             self.export = nil;
             return completion(nil, NO);
         }
@@ -408,12 +527,12 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
         NSURL *directory = [self.directory URLByAppendingPathComponent:[NSUUID UUID].UUIDString];
         [[NSFileManager defaultManager] createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil];
         export.url = [directory URLByAppendingPathComponent:[self.name stringByAppendingString:@".mp4"]];
-        export.layout = self.layout;
-        export.asset = self.asset;
-        export.audioMix = self.audioMix;
-        export.range = self.range;
-        export.start = self.start;
-        export.duration = self.duration;
+        export.part = part;
+        NSArray<NSNumber *> *times = self.times;
+        export.position = ^CGFloat(NSTimeInterval time) {
+            return positionAtTime(times, part.line, part.start + time);
+        };
+        export.layout = [self.layout layoutFrom:part.line to:(NSUInteger)ceil(export.position(part.duration))];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             BOOL isExported = [export run];
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -435,25 +554,54 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
 
 #pragma mark - Preview
 
+@interface YTMULyricsVideoCanvas : UIView
+@property (nonatomic, strong) YTMULyricsVideoLayout *layout;
+@property (nonatomic) CGFloat position;
+@property (nonatomic) CGFloat progress;
+@end
+
+@implementation YTMULyricsVideoCanvas
+
+- (void)setPosition:(CGFloat)position {
+    if (fabs(position - _position) < 0.0005) return;
+    _position = position;
+    [self setNeedsDisplay];
+}
+
+- (void)setProgress:(CGFloat)progress {
+    if (fabs(progress - _progress) < 0.001 && (progress > 0) == (_progress > 0)) return;
+    _progress = progress;
+    [self setNeedsDisplayInRect:CGRectInset(YTMULyricsVideoLayout.barFrame, -1, -1)];
+}
+
+- (void)drawRect:(CGRect)rect {
+    [self.layout drawAtPosition:self.position progress:self.progress];
+}
+
+@end
+
 @interface YTMULyricsVideoTicker : NSObject // A display link would keep the view
 @property (nonatomic, weak) YTMULyricsVideoView *view;
 @end
 
-@interface YTMULyricsVideoView ()
+@interface YTMULyricsVideoView () <UIScrollViewDelegate>
 @property (nonatomic, strong) YTMULyricsVideo *video;
 @property (nonatomic, strong) UIView *content; // In the size of the design
-@property (nonatomic, strong) CALayer *linesLayer;
-@property (nonatomic, copy) NSArray<CALayer *> *lineLayers;
-@property (nonatomic, strong) CALayer *barLayer;
-@property (nonatomic, strong) UIView *overlay; // While it doesn't play
-@property (nonatomic, strong) UIImageView *icon;
+@property (nonatomic, strong) YTMULyricsVideoCanvas *canvas;
+@property (nonatomic, strong) UIScrollView *scroller; // Over the lines, but empty
+@property (nonatomic, strong) UIButton *button;
+@property (nonatomic, copy) NSString *buttonIcon;
 @property (nonatomic, strong) UIActivityIndicatorView *indicator;
-@property (nonatomic, strong) UILabel *errorLabel;
+@property (nonatomic, strong) UILabel *label;
 @property (nonatomic, strong) AVPlayer *player;
+@property (nonatomic, strong) YTMULyricsVideoPart *part; // In the player
 @property (nonatomic, strong) CADisplayLink *displayLink;
 @property (nonatomic) BOOL shouldPlay; // Once it is loaded
 @property (nonatomic) BOOL isPlaying;
 @property (nonatomic) BOOL isLoading;
+@property (nonatomic) BOOL hasFailed;
+@property (nonatomic) BOOL isChoosing; // Another start
+@property (nonatomic) BOOL shouldResume; // After it was chosen
 @property (nonatomic) BOOL didTakeOver;
 @property (nonatomic) BOOL didTakeSession;
 @property (nonatomic) BOOL wasAppPlaying;
@@ -475,53 +623,47 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     if (!self) return nil;
     self.video = video;
 
-    self.content = [[UIView alloc] initWithFrame:CGRectMake(0, 0, YTMULyricsDesignWidth, kMaxHeight)];
+    self.content = [[UIView alloc] initWithFrame:CGRectMake(0, 0, YTMULyricsDesignWidth, kHeight)];
     self.content.layer.cornerRadius = 20;
     self.content.layer.masksToBounds = YES;
-    self.content.userInteractionEnabled = NO;
     [self addSubview:self.content];
 
-    self.overlay = [[UIView alloc] init];
-    self.overlay.userInteractionEnabled = NO;
-    self.overlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
-    self.overlay.layer.cornerRadius = 32;
-    self.icon = [[UIImageView alloc] init];
-    self.icon.tintColor = [UIColor whiteColor];
-    self.icon.contentMode = UIViewContentModeCenter;
-    self.indicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    self.indicator.color = [UIColor whiteColor];
-    self.errorLabel = [[UILabel alloc] init];
-    self.errorLabel.textColor = [UIColor whiteColor];
-    self.errorLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-    self.errorLabel.textAlignment = NSTextAlignmentCenter;
-    self.errorLabel.numberOfLines = 0;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.indicator, self.icon, self.errorLabel]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 10;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    self.overlay.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.overlay addSubview:stack];
-    [self addSubview:self.overlay];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.overlay.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [self.overlay.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [self.overlay.widthAnchor constraintGreaterThanOrEqualToConstant:64],
-        [self.overlay.heightAnchor constraintGreaterThanOrEqualToConstant:64],
-        [self.overlay.widthAnchor constraintLessThanOrEqualToAnchor:self.widthAnchor constant:-48],
-        [stack.centerXAnchor constraintEqualToAnchor:self.overlay.centerXAnchor],
-        [stack.centerYAnchor constraintEqualToAnchor:self.overlay.centerYAnchor],
-        [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.overlay.leadingAnchor constant:18],
-        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:self.overlay.topAnchor constant:18]
-    ]];
+    self.canvas = [[YTMULyricsVideoCanvas alloc] initWithFrame:self.content.bounds];
+    self.canvas.contentScaleFactor = kScale;
+    self.canvas.opaque = YES;
+    self.canvas.userInteractionEnabled = NO;
+    [self.content addSubview:self.canvas];
 
-    [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggle)]];
-    self.isAccessibilityElement = YES;
-    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.scroller = [[UIScrollView alloc] initWithFrame:YTMULyricsVideoLayout.linesFrame];
+    self.scroller.showsVerticalScrollIndicator = NO;
+    self.scroller.alwaysBounceVertical = YES;
+    self.scroller.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.scroller.decelerationRate = UIScrollViewDecelerationRateFast;
+    self.scroller.scrollsToTop = NO;
+    self.scroller.delegate = self;
+    [self.scroller addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapLine:)]];
+    [self.content addSubview:self.scroller];
+
+    self.button = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.button.frame = CGRectMake(YTMULyricsDesignWidth - YTMULyricsDesignPadding - kButtonSize, 30, kButtonSize, kButtonSize);
+    self.button.layer.cornerRadius = kButtonSize / 2;
+    [self.button addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
+    [self.content addSubview:self.button];
+    self.indicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.indicator.center = self.button.center;
+    [self.content addSubview:self.indicator];
+
+    self.label = [[UILabel alloc] init];
+    self.label.textColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+    self.label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    self.label.textAlignment = NSTextAlignmentCenter;
+    self.label.numberOfLines = 2;
+    [self addSubview:self.label];
+
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self selector:@selector(pause) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionRouteChangeNotification object:nil];
-    [self refresh];
     return self;
 }
 
@@ -529,12 +671,15 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     [_displayLink invalidate];
 }
 
+// The card with the label below it
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGSize size = self.content.bounds.size;
-    CGFloat scale = MAX(0.01, MIN(CGRectGetWidth(self.bounds) / size.width, CGRectGetHeight(self.bounds) / size.height));
-    self.content.transform = CGAffineTransformMakeScale(scale, scale);
-    self.content.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    CGFloat width = CGRectGetWidth(self.bounds), height = CGRectGetHeight(self.bounds);
+    CGFloat size = MAX(1, MIN(kMaxSize, MIN(width, height - kLabelHeight - 10)));
+    self.content.transform = CGAffineTransformMakeScale(size / YTMULyricsDesignWidth, size / kHeight);
+    CGFloat top = MAX(0, (height - size - 10 - kLabelHeight) / 2);
+    self.content.center = CGPointMake(width / 2, top + size / 2);
+    self.label.frame = CGRectMake(0, top + size + 10, width, kLabelHeight);
 }
 
 - (void)didMoveToWindow {
@@ -548,126 +693,190 @@ static CGFloat progressOf(NSTimeInterval time, NSTimeInterval start, NSTimeInter
     [self.displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
 }
 
-#pragma mark - Picture
-
-static CALayer *layerWithImage(UIImage *image, CGRect frame) {
-    CALayer *layer = [CALayer layer];
-    layer.contents = (id)image.CGImage;
-    layer.contentsScale = image.scale;
-    layer.frame = frame;
-    return layer;
-}
-
-// The same as drawAtTime:progress:, but iOS puts it together
 - (void)refresh {
     YTMULyricsVideoLayout *layout = self.video.layout;
-    for (CALayer *layer in [self.content.layer.sublayers copy]) [layer removeFromSuperlayer];
-    if (!layout) return;
-    self.content.bounds = CGRectMake(0, 0, YTMULyricsDesignWidth, layout.height);
-    [self setNeedsLayout];
-    [self.content.layer addSublayer:layerWithImage(layout.background, self.content.bounds)];
-
-    CGRect area = layout.linesFrame;
-    CALayer *areaLayer = [CALayer layer];
-    areaLayer.frame = area;
-    areaLayer.masksToBounds = YES;
-    [self.content.layer addSublayer:areaLayer];
-    self.linesLayer = [CALayer layer];
-    self.linesLayer.anchorPoint = CGPointZero;
-    [areaLayer addSublayer:self.linesLayer];
-    NSMutableArray<CALayer *> *lineLayers = [NSMutableArray array];
-    for (NSUInteger i = 0; i < layout.lines.count; i++) {
-        CALayer *layer = layerWithImage(layout.lines[i], layout.frames[i].CGRectValue);
-        [self.linesLayer addSublayer:layer];
-        [lineLayers addObject:layer];
+    if (!self.canvas.layout) {
+        CGFloat height = layout.tops.lastObject.doubleValue + CGRectGetHeight(self.scroller.bounds);
+        self.scroller.contentSize = CGSizeMake(CGRectGetWidth(self.scroller.bounds), height);
+        self.canvas.position = self.video.startLine;
+        [self scrollToPosition];
     }
-    self.lineLayers = lineLayers;
-    if (layout.topFade) {
-        [areaLayer addSublayer:layerWithImage(layout.topFade, CGRectMake(0, 0, CGRectGetWidth(area), kFadeHeight))];
-        [areaLayer addSublayer:layerWithImage(layout.bottomFade, CGRectMake(0, CGRectGetHeight(area) - kFadeHeight, CGRectGetWidth(area), kFadeHeight))];
-    }
-
-    self.barLayer = [CALayer layer];
-    self.barLayer.backgroundColor = layout.color.CGColor;
-    self.barLayer.cornerRadius = kBarHeight / 2;
-    [self.content.layer addSublayer:self.barLayer];
+    self.canvas.layout = layout;
+    [self.canvas setNeedsDisplay];
+    self.button.backgroundColor = [layout.color colorWithAlphaComponent:0.12];
+    self.button.tintColor = layout.color;
+    self.indicator.color = layout.color;
+    [self updateLabel];
     [self tick];
 }
 
+- (void)scrollToPosition {
+    self.scroller.contentOffset = CGPointMake(0, [self.video.layout offsetAtPosition:self.canvas.position]);
+}
+
 - (void)tick {
-    BOOL isPlaying = self.isPlaying;
-    if (isPlaying) {
+    if (!self.canvas.layout) return;
+    if (self.isPlaying) {
         // Such as from the lock screen
         BOOL isOtherPlaying = [YTMUOfflinePlayer sharedInstance].isPlaying || [YTMUAutoDownloader sharedInstance].isAppPlaying;
         if (!isOtherPlaying) self.areOthersPaused = YES;
         else if (self.areOthersPaused) [self pause];
     }
 
-    YTMULyricsVideoLayout *layout = self.video.layout;
-    NSTimeInterval position = self.player.currentItem ? CMTimeGetSeconds(CMTimeSubtract(self.player.currentTime, self.video.range.start)) : 0;
-    if (!isfinite(position)) position = 0;
-    position = MAX(0, MIN(self.video.duration, position));
-    NSTimeInterval time = self.video.start + position;
+    if (!self.isChoosing) {
+        YTMULyricsVideoPart *part = self.part.line == self.video.startLine ? self.part : nil;
+        NSTimeInterval time = part ? CMTimeGetSeconds(CMTimeSubtract(self.player.currentTime, part.range.start)) : 0;
+        time = isfinite(time) ? MAX(0, MIN(part.duration, time)) : 0;
+        self.canvas.position = positionAtTime(self.video.times, self.video.startLine, self.video.start + time);
+        self.canvas.progress = part ? time / part.duration : 0;
+        if (!self.scroller.isTracking) [self scrollToPosition];
+    }
 
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    self.linesLayer.position = CGPointMake(0, -[layout offsetAtTime:time]);
-    for (NSUInteger i = 0; i < self.lineLayers.count; i++) self.lineLayers[i].opacity = [layout alphaOfLine:i atTime:time];
-    CGRect bar = YTMULyricsVideoLayout.barFrame;
-    bar.size.width = MAX(kBarHeight, CGRectGetWidth(bar) * position / self.video.duration);
-    self.barLayer.frame = bar;
-    [CATransaction commit];
-    [self updateOverlay];
+    if (self.isLoading != self.indicator.isAnimating) self.isLoading ? [self.indicator startAnimating] : [self.indicator stopAnimating];
+    BOOL isPlaying = self.isPlaying || (self.isChoosing && self.shouldResume);
+    NSString *icon = self.isLoading ? @"" : self.hasFailed ? @"arrow.clockwise" : isPlaying ? @"pause.fill" : @"play.fill";
+    if ([icon isEqualToString:self.buttonIcon]) return;
+    self.buttonIcon = icon;
+    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightBold];
+    [self.button setImage:icon.length > 0 ? [UIImage systemImageNamed:icon withConfiguration:configuration] : nil forState:UIControlStateNormal];
+    self.button.accessibilityLabel = LOC(isPlaying ? @"PAUSE" : @"PLAY");
 }
 
-- (void)updateOverlay {
-    BOOL isPlaying = self.isPlaying, hasFailed = self.errorLabel.text.length > 0;
-    BOOL isHidden = isPlaying && !self.isLoading;
-    if (self.overlay.hidden != isHidden) self.overlay.hidden = isHidden;
-    if (self.isLoading != self.indicator.isAnimating) self.isLoading ? [self.indicator startAnimating] : [self.indicator stopAnimating];
-    if (self.icon.hidden != self.isLoading) self.icon.hidden = self.isLoading;
-    if (self.errorLabel.hidden == hasFailed) self.errorLabel.hidden = !hasFailed;
-    NSString *name = hasFailed ? @"arrow.clockwise" : @"play.fill";
-    if (![self.icon.accessibilityIdentifier isEqualToString:name]) {
-        self.icon.accessibilityIdentifier = name;
-        self.icon.image = [UIImage systemImageNamed:name withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightBold]];
+static NSString *timeText(NSTimeInterval time) {
+    NSInteger seconds = time;
+    return [NSString stringWithFormat:@"%ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
+}
+
+- (void)updateLabel {
+    if (self.hasFailed) {
+        self.label.text = LOC(@"VIDEO_SONG_FAILED");
+        return;
     }
-    self.accessibilityLabel = hasFailed ? self.errorLabel.text : LOC(isPlaying ? @"PAUSE" : @"PLAY");
+    NSUInteger line = self.isChoosing ? (NSUInteger)lround(self.canvas.position) : self.video.startLine;
+    YTMULyricsVideoPart *part = self.part.line == line ? self.part : nil;
+    NSTimeInterval start = MAX(0, self.video.times[line].doubleValue - kLead);
+    NSString *time = [NSString stringWithFormat:@"%@ – %@", timeText(start), timeText(start + (part ? part.duration : kDuration))];
+    self.label.text = [NSString stringWithFormat:@"%@\n%@", time, LOC(@"VIDEO_HINT")];
+}
+
+#pragma mark - Choosing the start
+
+- (void)beginChoosing {
+    if (self.isChoosing) return;
+    BOOL shouldResume = self.isPlaying || self.shouldPlay;
+    [self pause];
+    self.shouldResume = shouldResume;
+    self.isChoosing = YES;
+    self.canvas.progress = 0;
+}
+
+- (void)endChoosing {
+    if (!self.isChoosing) return;
+    NSUInteger line = lround([self.video.layout positionAtOffset:self.scroller.contentOffset.y]);
+    self.isChoosing = NO;
+    self.canvas.position = line;
+    self.hasFailed = NO;
+    BOOL isChanged = line != self.video.startLine;
+    self.video.startLine = line;
+    if (isChanged) {
+        self.isLoading = NO; // That was the last one
+        [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+        if (self.didChooseStart) self.didChooseStart();
+    } else if (self.part) {
+        [self.player seekToTime:self.part.range.start toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    }
+    [self updateLabel];
+    BOOL shouldResume = self.shouldResume;
+    self.shouldResume = NO;
+    if (shouldResume) [self play];
+}
+
+- (void)didTapLine:(UITapGestureRecognizer *)recognizer {
+    YTMULyricsVideoLayout *layout = self.video.layout;
+    CGFloat y = [recognizer locationInView:self.scroller].y - kTopMargin;
+    for (NSUInteger line = 0; line < layout.tops.count; line++) {
+        CGFloat top = layout.tops[line].doubleValue - kLineSpacing / 2;
+        if (y < top || y >= top + layout.heights[line].doubleValue + kLineSpacing) continue;
+        [self beginChoosing];
+        CGPoint offset = CGPointMake(0, layout.tops[line].doubleValue);
+        if (fabs(offset.y - self.scroller.contentOffset.y) < 1) [self endChoosing];
+        else [self.scroller setContentOffset:offset animated:YES];
+        return;
+    }
+}
+
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
+    [self beginChoosing];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if (!self.isChoosing) return;
+    self.canvas.position = [self.video.layout positionAtOffset:scrollView.contentOffset.y];
+    [self updateLabel];
+}
+
+- (void)scrollViewWillEndDragging:(UIScrollView *)scrollView withVelocity:(CGPoint)velocity targetContentOffset:(inout CGPoint *)targetContentOffset {
+    YTMULyricsVideoLayout *layout = self.video.layout;
+    targetContentOffset->y = [layout offsetAtPosition:round([layout positionAtOffset:targetContentOffset->y])];
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)willDecelerate {
+    if (!willDecelerate) [self endChoosing];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    [self endChoosing];
+}
+
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {
+    if (!scrollView.isDragging) [self endChoosing];
 }
 
 #pragma mark - Playing
 
 - (void)toggle {
-    self.isPlaying || self.shouldPlay ? [self pause] : [self play];
+    self.isPlaying || self.shouldPlay || self.shouldResume ? [self pause] : [self play];
 }
 
 - (void)play {
+    if (self.isChoosing) {
+        self.shouldResume = YES;
+        return;
+    }
     self.shouldPlay = YES;
-    if (self.isLoading) return;
-    if (self.player) return [self start];
+    NSUInteger line = self.video.startLine;
+    if (self.part && self.part.line == line) return [self start];
 
     self.isLoading = YES;
-    self.errorLabel.text = nil;
+    self.hasFailed = NO;
+    [self updateLabel];
     __weak YTMULyricsVideoView *weakSelf = self;
-    [self.video loadWithCompletion:^(BOOL success) {
-        [weakSelf didLoad:success];
+    [self.video loadWithCompletion:^(YTMULyricsVideoPart *part) {
+        if (weakSelf.video.startLine == line) [weakSelf didLoad:part];
     }];
 }
 
-- (void)didLoad:(BOOL)success {
+- (void)didLoad:(YTMULyricsVideoPart *)part {
     self.isLoading = NO;
-    if (!success) {
+    if (!part) {
         self.shouldPlay = NO;
-        self.errorLabel.text = LOC(@"VIDEO_SONG_FAILED");
-        return;
+        self.hasFailed = YES;
+        return [self updateLabel];
     }
-    AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:self.video.asset];
-    item.audioMix = self.video.audioMix;
-    item.forwardPlaybackEndTime = CMTimeRangeGetEnd(self.video.range);
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didReachEnd) name:AVPlayerItemDidPlayToEndTimeNotification object:item];
-    self.player = [AVPlayer playerWithPlayerItem:item];
-    [self.player seekToTime:self.video.range.start toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
-    if (self.shouldPlay) [self start];
+    if (part != self.part) {
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
+        AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:part.asset];
+        item.audioMix = part.audioMix;
+        item.forwardPlaybackEndTime = CMTimeRangeGetEnd(part.range);
+        [center addObserver:self selector:@selector(didReachEnd) name:AVPlayerItemDidPlayToEndTimeNotification object:item];
+        if (!self.player) self.player = [[AVPlayer alloc] init];
+        [self.player replaceCurrentItemWithPlayerItem:item];
+        [self.player seekToTime:part.range.start toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+        self.part = part;
+    }
+    [self updateLabel];
+    if (self.shouldPlay && !self.isChoosing) [self start];
 }
 
 - (void)start {
@@ -679,9 +888,10 @@ static CALayer *layerWithImage(UIImage *image, CGRect frame) {
 
 - (void)didReachEnd {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.isChoosing || self.part.line != self.video.startLine) return;
         AVPlayer *player = self.player;
         __weak YTMULyricsVideoView *weakSelf = self;
-        [player seekToTime:self.video.range.start toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+        [player seekToTime:self.part.range.start toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (finished && weakSelf.isPlaying) [player play];
             });
@@ -691,6 +901,7 @@ static CALayer *layerWithImage(UIImage *image, CGRect frame) {
 
 - (void)pause {
     self.shouldPlay = NO;
+    self.shouldResume = NO;
     self.isPlaying = NO;
     [self.player pause];
 }
@@ -724,7 +935,7 @@ static CALayer *layerWithImage(UIImage *image, CGRect frame) {
 
 - (void)stop {
     [self pause];
-    [self.player seekToTime:self.video.range.start toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    self.shouldResume = NO;
     if (!self.didTakeOver) return;
 
     YTMUOfflinePlayer *offlinePlayer = [YTMUOfflinePlayer sharedInstance];

@@ -503,21 +503,36 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     return button;
 }
 
-// nil without times
+- (YTMULyricsLineView *)newViewOfLine:(NSUInteger)index {
+    YTMULyricsLineView *line = [[YTMULyricsLineView alloc] init];
+    NSString *text = self.lyrics.lines[index].text;
+    if ([self showsReadingsOfLine:index]) [self setUpLineView:line line:index];
+    else [line setText:text.length > 0 ? text : @"♪"];
+    return line;
+}
+
+// Has the whole song, but starts with the first selected line. nil without times.
 - (YTMULyricsVideo *)videoOfSelectedLines:(YTMULyricsSource *)source {
     if (!self.lyrics.isSynced) return nil;
+    NSMutableArray<YTMULyricsLineView *> *lines = [NSMutableArray array];
     NSMutableArray<NSNumber *> *times = [NSMutableArray array];
-    [self.selectedLines enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
-        [times addObject:@(self.lyrics.lines[index].time)];
-    }];
-    NSUInteger next = self.selectedLines.lastIndex + 1;
-    NSTimeInterval end = next < self.lyrics.lines.count ? self.lyrics.lines[next].time : 0;
+    NSUInteger start = 0;
+    BOOL wasEmpty = NO;
+    for (NSUInteger index = 0; index < self.lyrics.lines.count; index++) {
+        BOOL isEmpty = self.lyrics.lines[index].text.length == 0;
+        if (index == self.selectedLines.firstIndex) start = lines.count;
+        if (!isEmpty || !wasEmpty) {
+            [lines addObject:[self newViewOfLine:index]];
+            [times addObject:@(self.lyrics.lines[index].time)];
+        }
+        wasEmpty = isEmpty;
+    }
 
     YTMUOfflineSong *song = self.song;
     YTMUAutoDownloader *app = [YTMUAutoDownloader sharedInstance];
     if (self.isForApp) song = [app savedSongForVideoID:app.openVideoID title:source.title artist:source.artist];
     YTMUSongClip *clip = song ? [YTMUSongClip clipOfSong:song] : [YTMUSongClip clipOfManifestURL:app.manifestURLOfOpenVideo];
-    return [[YTMULyricsVideo alloc] initWithTimes:times end:end clip:clip];
+    return [[YTMULyricsVideo alloc] initWithLines:lines times:times startLine:start clip:clip];
 }
 
 // With the readings that are shown
@@ -527,10 +542,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
     NSMutableArray<YTMULyricsLineView *> *lines = [NSMutableArray array];
     [self.selectedLines enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
-        YTMULyricsLineView *line = [[YTMULyricsLineView alloc] init];
-        if ([self showsReadingsOfLine:index]) [self setUpLineView:line line:index];
-        else [line setText:self.lyrics.lines[index].text];
-        [lines addObject:line];
+        [lines addObject:[self newViewOfLine:index]];
     }];
 
     UIViewController *controller = self.window.rootViewController;

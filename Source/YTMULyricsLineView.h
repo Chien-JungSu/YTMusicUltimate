@@ -12,6 +12,7 @@
 @property (nonatomic) BOOL isCentered;
 - (void)setText:(NSString *)text; // Instead of words, for other languages
 - (CGFloat)heightForWidth:(CGFloat)width;
+- (NSArray<NSValue *> *)rowFramesForWidth:(CGFloat)width; // Only of the text, without its readings
 // Of a single line with all of it, even if it has no kanji
 - (CGFloat)rowHeightWithFurigana:(BOOL)hasFurigana romaji:(BOOL)hasRomaji;
 @end

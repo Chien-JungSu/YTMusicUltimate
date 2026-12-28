@@ -61,7 +61,7 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
         CGContextRestoreGState(context);
         textX = CGRectGetMaxX(frame) + 14;
     }
-    CGFloat textWidth = YTMULyricsDesignWidth - padding - textX;
+    CGFloat textWidth = YTMULyricsDesignWidth - padding - self.trailingSpace - textX;
     NSStringDrawingOptions options = NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine;
     NSDictionary *titleAttributes = attributesOf(16, UIFontWeightSemibold, color);
     NSDictionary *artistAttributes = attributesOf(14, UIFontWeightRegular, [color colorWithAlphaComponent:0.65]);

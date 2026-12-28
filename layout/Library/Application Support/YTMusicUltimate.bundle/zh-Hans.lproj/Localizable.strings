@@ -102,6 +102,7 @@
 "SAVE_VIDEO_FAILED" = "无法保存视频";
 "VIDEO_FAILED" = "无法制作视频";
 "VIDEO_FAILED_DESC" = "制作期间请保持 App 打开；若歌曲没有下载，请检查网络连接。";
+"VIDEO_HINT" = "拖动歌词选择起点";
 "VIDEO_SONG_FAILED" = "无法加载歌曲。请检查网络连接，或先播放一下这首歌。";
 "SEARCH_SONGS" = "搜索歌曲或歌手";
 "NO_RESULTS" = "没有符合的歌曲";

@@ -5,6 +5,7 @@
 #import "Headers/Localization.h"
 
 static const CGFloat kColorSize = 40;
+static const CGFloat kPageMargin = 24;
 
 static UIColor *colorOf(NSUInteger rgb) {
     return [UIColor colorWithRed:(rgb >> 16 & 0xff) / 255.0 green:(rgb >> 8 & 0xff) / 255.0 blue:(rgb & 0xff) / 255.0 alpha:1.0];
@@ -40,6 +41,8 @@ static UIColor *colorOfCover(UIImage *cover) {
 @property (nonatomic, strong) YTMULyricsVideoView *videoView;
 @property (nonatomic, strong) UIButton *saveButton;
 @property (nonatomic, strong) UIButton *shareButton;
+@property (nonatomic) CGSize pageSize;
+@property (nonatomic) BOOL didAppear;
 @property (nonatomic) BOOL isExporting;
 @end
 
@@ -138,10 +141,6 @@ static UIColor *colorOfCover(UIImage *cover) {
 
     self.preview = [[UIImageView alloc] init];
     self.preview.contentMode = UIViewContentModeScaleAspectFit;
-    [self.preview setContentCompressionResistancePriority:1 forAxis:UILayoutConstraintAxisVertical];
-    [self.preview setContentCompressionResistancePriority:1 forAxis:UILayoutConstraintAxisHorizontal];
-    [self.preview setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisVertical];
-    [self.preview setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     [self setUpPager];
 
     self.colorButtons = [[UIStackView alloc] init];
@@ -217,28 +216,35 @@ static UIColor *colorOfCover(UIImage *cover) {
     [self.pageControl addTarget:self action:@selector(choosePage) forControlEvents:UIControlEventValueChanged];
     if (self.video) self.videoView = [[YTMULyricsVideoView alloc] initWithVideo:self.video];
 
-    // Always from left to right
-    UILayoutGuide *frame = self.pager.frameLayoutGuide, *content = self.pager.contentLayoutGuide;
-    NSLayoutXAxisAnchor *left = content.leftAnchor;
-    for (UIView *view in self.videoView ? @[self.preview, self.videoView] : @[self.preview]) {
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.pager addSubview:view];
-        UILayoutGuide *page = [[UILayoutGuide alloc] init];
-        [self.pager addLayoutGuide:page];
-        [NSLayoutConstraint activateConstraints:@[
-            [page.leftAnchor constraintEqualToAnchor:left],
-            [page.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
-            [page.topAnchor constraintEqualToAnchor:content.topAnchor],
-            [page.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
-            [page.heightAnchor constraintEqualToAnchor:frame.heightAnchor],
-            [view.leftAnchor constraintEqualToAnchor:page.leftAnchor constant:24],
-            [view.rightAnchor constraintEqualToAnchor:page.rightAnchor constant:-24],
-            [view.topAnchor constraintEqualToAnchor:page.topAnchor],
-            [view.bottomAnchor constraintEqualToAnchor:page.bottomAnchor]
-        ]];
-        left = page.rightAnchor;
-    }
-    [content.rightAnchor constraintEqualToAnchor:left].active = YES;
+    __weak YTMULyricsCard *weakSelf = self;
+    self.videoView.didChooseStart = ^{
+        [weakSelf setIsExporting:NO];
+        [weakSelf setIsSaved:NO];
+    };
+    [self.pager addSubview:self.preview];
+    if (self.videoView) [self.pager addSubview:self.videoView];
+}
+
+// Set by hand, with layout guides they didn't move with the finger
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGSize size = self.pager.bounds.size;
+    if (size.width <= 0 || CGSizeEqualToSize(size, self.pageSize)) return;
+    BOOL isNewWidth = size.width != self.pageSize.width;
+    self.pageSize = size;
+    self.preview.frame = CGRectMake(kPageMargin, 0, size.width - 2 * kPageMargin, size.height);
+    self.videoView.frame = CGRectOffset(self.preview.frame, size.width, 0);
+    self.pager.contentSize = CGSizeMake(self.video ? 2 * size.width : size.width, size.height);
+    if (isNewWidth) self.pager.contentOffset = CGPointMake(self.pageControl.currentPage * size.width, 0);
+}
+
+// Not earlier, all lyrics of the song are measured for it
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (self.didAppear) return;
+    self.didAppear = YES;
+    [self.videoView refresh];
+    if (self.isVideo) [self.videoView play];
 }
 
 - (BOOL)isVideo {
@@ -260,18 +266,11 @@ static UIColor *colorOfCover(UIImage *cover) {
     [self pageDidChange];
 }
 
-- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
-    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
-    [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-        [self.view layoutIfNeeded];
-        self.pager.contentOffset = CGPointMake(self.pageControl.currentPage * CGRectGetWidth(self.pager.bounds), 0);
-    } completion:nil];
-}
-
 - (void)pageDidChange {
     [self.video cancelExport];
     [self setIsExporting:NO];
     [self setIsSaved:NO];
+    if (self.isVideo && !self.didAppear) return;
     self.isVideo ? [self.videoView play] : [self.videoView pause];
 }
 
@@ -300,9 +299,8 @@ static UIColor *colorOfCover(UIImage *cover) {
 - (void)update {
     if (!self.isViewLoaded) return;
     self.preview.image = [self pictureWithRadius:20];
-    self.video.lines = self.lines;
     [self.video setDesign:[self design]];
-    [self.videoView refresh];
+    if (self.didAppear) [self.videoView refresh];
     [self setIsExporting:NO];
     [self setIsSaved:NO]; // Not this picture
 

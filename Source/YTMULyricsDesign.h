@@ -16,6 +16,7 @@ extern const CGFloat YTMULyricsDesignLineSpacing;
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic, strong) UIImage *cover;
 @property (nonatomic, strong) UIColor *background;
+@property (nonatomic) CGFloat trailingSpace; // Stays free next to the title
 @property (nonatomic, readonly) UIColor *color; // Black or white, whatever can be read on the background
 - (void)drawHeader;
 - (void)drawFooterAtY:(CGFloat)y;

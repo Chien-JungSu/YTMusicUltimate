@@ -8,7 +8,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-28
 
 ### Added
-- **Share lyrics as a video**: a swipe on the page for sharing lyrics turns the picture into a video with the same card, which plays the chosen lines of the song, where each line lights up when it is sung. It can be saved to Photos or shared like the picture, in the same colors, and is only there for lyrics with times. For songs that aren't downloaded, only the chosen part is loaded. What was playing is paused meanwhile and goes on afterwards.
+- **Share lyrics as a video**: a swipe on the page for sharing lyrics turns the picture into a video of 30 seconds of the song. The current line is at the top with a marker drawn over it, and the next ones move up when they are sung. It starts with the first chosen line, and dragging the lyrics or tapping a line chooses another start. It can be saved to Photos or shared like the picture, in the same colors, and is only there for lyrics with times. For songs that aren't downloaded, only this part is loaded. What was playing is paused meanwhile and goes on afterwards.
 
 ## 2026-12-27
 

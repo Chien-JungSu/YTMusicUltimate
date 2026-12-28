@@ -102,6 +102,7 @@
 "SAVE_VIDEO_FAILED" = "動画を保存できませんでした";
 "VIDEO_FAILED" = "動画を作成できませんでした";
 "VIDEO_FAILED_DESC" = "作成中はアプリを開いたままにしてください。未ダウンロードの曲の場合は接続を確認してください。";
+"VIDEO_HINT" = "歌詞をドラッグして開始位置を選択";
 "VIDEO_SONG_FAILED" = "曲を読み込めませんでした。接続を確認するか、先に少し再生してください。";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";

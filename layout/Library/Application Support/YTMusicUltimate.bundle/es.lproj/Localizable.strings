@@ -102,6 +102,7 @@
 "SAVE_VIDEO_FAILED" = "Couldn't save the video";
 "VIDEO_FAILED" = "Couldn't create the video";
 "VIDEO_FAILED_DESC" = "Keep the app open meanwhile, and check your connection if the song isn't downloaded.";
+"VIDEO_HINT" = "Drag the lyrics to choose the start";
 "VIDEO_SONG_FAILED" = "The song couldn't be loaded. Check your connection, or play it for a moment first.";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";

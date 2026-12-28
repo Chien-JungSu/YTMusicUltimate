@@ -153,6 +153,21 @@ static const CGFloat kRomajiSpacing = 4;
     return height + (romajiHeight > 0 ? [self sizeOf:kRomajiSpacing] + romajiHeight : 0);
 }
 
+- (NSArray<NSValue *> *)rowFramesForWidth:(CGFloat)width {
+    NSArray<YTMULyricsUnit *> *units = [self units];
+    NSUInteger rows = [self layOutUnits:units width:width];
+    CGFloat rubyHeight = [self rubyHeightOfUnits:units], height = ceil([self font].lineHeight);
+    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    for (NSUInteger row = 0; row < rows; row++) {
+        CGFloat rowWidth = 0;
+        for (YTMULyricsUnit *unit in units) {
+            if (unit.row == row) rowWidth = MAX(rowWidth, unit.x + unit.width);
+        }
+        [frames addObject:[NSValue valueWithCGRect:CGRectMake(0, row * (rubyHeight + height) + rubyHeight, MIN(rowWidth, width), height)]];
+    }
+    return frames;
+}
+
 - (CGFloat)rowHeightWithFurigana:(BOOL)hasFurigana romaji:(BOOL)hasRomaji {
     _scale = 1; // Drawing sets it again
     CGFloat height = ceil([self font].lineHeight);
