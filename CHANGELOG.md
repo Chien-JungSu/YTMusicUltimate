@@ -10,6 +10,9 @@ This file lists what was changed in this fork and when. Like the original, all o
 ### Added
 - **Share lyrics as a video**: a swipe on the page for sharing lyrics turns the picture into a video of 30 seconds of the song. The current line is at the top with a marker drawn over it, and the next ones move up when they are sung. It starts with the first chosen line, and dragging the lyrics or tapping a line chooses another start. It can be saved to Photos or shared like the picture, in the same colors, and is only there for lyrics with times. For songs that aren't downloaded, only this part is loaded. What was playing is paused meanwhile and goes on afterwards.
 
+### Changed
+- **Always portrait** on the iPhone, also without the rotation lock, because the app has no design for landscape. Only a video that is put in full screen with its button or a gesture still turns.
+
 ## 2026-12-27
 
 ### Added
