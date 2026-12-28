@@ -1,5 +1,7 @@
 #import "YTMUGlass.h"
+#import "YTMUMiniProgressBar.h"
 #import "YTMUOfflineBar.h"
+#import "YTMUOfflineMode.h"
 #import "YTMUTabBar.h"
 #import <objc/runtime.h>
 
@@ -10,6 +12,7 @@ static const CGFloat kRadius = kGlassMiniPlayerHeight / 2;
 static const CGFloat kAppCoverRadius = 4;
 static const CGFloat kAppMargin = 8;
 static const void *kGlassKey = &kGlassKey;
+static const void *kProgressKey = &kProgressKey;
 
 @interface YTMPlayerPageColorScheme : NSObject
 - (UIColor *)miniPlayerColor;
@@ -38,6 +41,9 @@ static const void *kGlassKey = &kGlassKey;
 - (UIView *)castButton;
 - (UIView *)askMusicButtonView;
 - (UIView *)retryButton;
+- (UIView *)miniPlayerProgressBar;
+- (double)totalTime;
+- (double)playbackMediaTime;
 @end
 
 // Contains the mini player, as glass only reacts to touches of what is in it
@@ -54,6 +60,10 @@ static const void *kGlassKey = &kGlassKey;
 
 static YTMUPlayerGlassView *glassOf(YTMWatchView *watchView) {
     return objc_getAssociatedObject(watchView, kGlassKey);
+}
+
+static YTMUMiniProgressBar *progressBarOf(UIView *miniPlayerView) {
+    return objc_getAssociatedObject(miniPlayerView, kProgressKey);
 }
 
 static void showGlass(YTMWatchView *watchView, BOOL isVisible) {
@@ -90,7 +100,7 @@ static CGRect frameLikeOffline(CGRect frame, NSInteger layout) {
 }
 
 static CGRect coverFrame(void) {
-    return CGRectMake(kGlassCoverInset, (kGlassMiniPlayerHeight - kGlassCoverSize) / 2, kGlassCoverSize, kGlassCoverSize);
+    return CGRectMake(kGlassCoverInset, kGlassContentCenterY - kGlassCoverSize / 2, kGlassCoverSize, kGlassCoverSize);
 }
 
 static void updateGlass(YTMWatchView *watchView) {
@@ -158,6 +168,15 @@ static void updateGlass(YTMWatchView *watchView) {
     self.miniPlayerView.frame = frame;
 }
 
+// The app's own progress is barely visible at the edge of the glass, so ours is shown in its place
+- (void)layoutMiniPlayerForLayout:(NSInteger)layout {
+    %orig;
+    YTMUMiniProgressBar *progressBar = progressBarOf(self.miniPlayerView);
+    if (!progressBar) return;
+    progressBar.alpha = layout == kMinimizedLayout ? 1 : 0;
+    ((YTMMiniPlayerView *)self.miniPlayerView).miniPlayerProgressBar.alpha = 0;
+}
+
 // Also while it shrinks
 - (void)layoutContainerForLayout:(NSInteger)layout {
     %orig;
@@ -202,8 +221,21 @@ static void updateGlass(YTMWatchView *watchView) {
 %hook YTMMiniPlayerView
 - (void)layoutDefaultSubviews {
     %orig;
+    if (YTMUGlass.isEnabled || YTMUOfflineMode.isAvailable) {
+        YTMUMiniProgressBar *progressBar = progressBarOf(self);
+        if (!progressBar) {
+            progressBar = [[YTMUMiniProgressBar alloc] init];
+            progressBar.alpha = self.miniPlayerProgressBar.alpha;
+            objc_setAssociatedObject(self, kProgressKey, progressBar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [self addSubview:progressBar];
+            [progressBar setTime:self.playbackMediaTime ofDuration:self.totalTime];
+        }
+        [progressBar placeInBounds:self.bounds];
+        progressBar.hidden = self.miniPlayerProgressBar.hidden; // While there is an error
+        self.miniPlayerProgressBar.alpha = 0;
+    }
     if (!YTMUGlass.isEnabled) return;
-    CGFloat y = CGRectGetMidY(self.bounds);
+    CGFloat y = kGlassContentCenterY;
     self.playbackButton.center = CGPointMake(self.playbackButton.center.x, y);
     self.castButton.center = CGPointMake(self.castButton.center.x, y);
     self.askMusicButtonView.center = CGPointMake(self.askMusicButtonView.center.x, y);
@@ -211,7 +243,17 @@ static void updateGlass(YTMWatchView *watchView) {
 
 - (void)layoutErrorSubviews {
     %orig;
-    if (YTMUGlass.isEnabled) self.retryButton.center = CGPointMake(self.retryButton.center.x, CGRectGetMidY(self.bounds));
+    if (YTMUGlass.isEnabled) self.retryButton.center = CGPointMake(self.retryButton.center.x, kGlassContentCenterY);
+}
+
+- (void)setTotalTime:(double)time {
+    %orig;
+    [progressBarOf(self) setTime:self.playbackMediaTime ofDuration:time];
+}
+
+- (void)setPlaybackMediaTime:(double)time {
+    %orig;
+    [progressBarOf(self) setTime:time ofDuration:self.totalTime];
 }
 %end
 

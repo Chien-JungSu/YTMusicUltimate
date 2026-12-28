@@ -12,6 +12,8 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ### Changed
 - **Always portrait** on the iPhone, also without the rotation lock, because the app has no design for landscape. Only a video that is put in full screen with its button or a gesture still turns.
+- Both mini players show the progress of the song in the same way: a line at the bottom with some space to the text and the edge.
+- The offline player shows the name of the song's folder at the top, which is the playlist it was downloaded with.
 
 ## 2026-12-27
 

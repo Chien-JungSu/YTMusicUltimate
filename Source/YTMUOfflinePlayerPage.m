@@ -5,6 +5,7 @@
 #import "YTMULyricsView.h"
 #import "YTMUNowLyrics.h"
 #import "YTMUGlass.h"
+#import "YTMUMiniProgressBar.h"
 #import "YTMUPlayerIcons.h"
 #import "YTMUOfflineBar.h"
 #import "YTMUVocals.h"
@@ -391,6 +392,7 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) UIButton *queueButton; // A line at the bottom to pull up
 @property (nonatomic) BOOL isPullingUp;
 @property (nonatomic, strong) UIButton *menuButton;
+@property (nonatomic, strong) UILabel *headerLabel; // The folder of the song, which is its playlist
 @property (nonatomic, strong) YTMUCaptionView *captionView; // The current line of the lyrics
 @property (nonatomic, strong) NSLayoutConstraint *captionHeight;
 @property (nonatomic, strong) UILabel *durationLabel;
@@ -490,11 +492,12 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
         self.menuButton = [self glassButtonWithIcon:@"ellipsis" label:LOC(@"MORE") action:NULL];
     }
     if (@available(iOS 14.0, *)) self.menuButton.showsMenuAsPrimaryAction = YES;
-    UILabel *headerLabel = [self labelWithFont:[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold] color:[UIColor whiteColor]];
-    headerLabel.text = LOC(@"DOWNLOADS");
-    headerLabel.textAlignment = NSTextAlignmentCenter;
+    self.headerLabel = [self labelWithFont:[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold] color:[UIColor whiteColor]];
+    self.headerLabel.textAlignment = NSTextAlignmentCenter;
+    [self.headerLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, headerLabel, self.menuButton]];
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, self.headerLabel, self.menuButton]];
+    header.spacing = 12;
 
     self.coverView = [[YTMUCoverView alloc] init];
     self.otherCoverView = [[YTMUCoverView alloc] init];
@@ -852,6 +855,7 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
 
     self.titleLabel.text = song.title;
     self.artistLabel.text = song.artist;
+    self.headerLabel.text = [YTMUOfflineLibrary displayNameOfFolder:song.folder];
 
     [self.playButton setImage:[UIImage systemImageNamed:player.isPlaying ? @"pause.fill" : @"play.fill"] forState:UIControlStateNormal];
     self.playButton.accessibilityLabel = player.isPlaying ? LOC(@"PAUSE") : LOC(@"PLAY");
@@ -1141,7 +1145,7 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
 @property (nonatomic, strong) YTMUOfflineMiniSongView *songView; // Moves with the finger
 @property (nonatomic, strong) YTMUOfflineMiniSongView *otherSongView; // Next to it, the one that a swipe leads to
 @property (nonatomic, strong) UIButton *playButton;
-@property (nonatomic, strong) UIProgressView *progressView;
+@property (nonatomic, strong) YTMUMiniProgressBar *progressBar;
 @property (nonatomic, strong) YTMUSongSwiper *songSwiper;
 @property (nonatomic) BOOL isSwipingUp;
 @end
@@ -1202,24 +1206,19 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:stack];
 
-    self.progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
-    self.progressView.progressTintColor = [UIColor whiteColor];
-    self.progressView.trackTintColor = [UIColor colorWithWhite:1.0 alpha:0.2];
-    self.progressView.translatesAutoresizingMaskIntoConstraints = NO;
-    [contentView addSubview:self.progressView];
+    self.progressBar = [[YTMUMiniProgressBar alloc] init];
+    [contentView addSubview:self.progressBar];
 
     [NSLayoutConstraint activateConstraints:@[
         [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
-        [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [songArea.heightAnchor constraintEqualToAnchor:self.heightAnchor],
+        [stack.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [stack.heightAnchor constraintEqualToConstant:2 * (isGlass ? kGlassContentCenterY : kMiniPlayerHeight / 2)],
+        [songArea.heightAnchor constraintEqualToAnchor:stack.heightAnchor],
         [self.playButton.widthAnchor constraintEqualToConstant:44],
         [self.playButton.heightAnchor constraintEqualToConstant:44],
         [nextButton.widthAnchor constraintEqualToConstant:44],
-        [nextButton.heightAnchor constraintEqualToConstant:44],
-        isGlass ? [self.progressView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-3] : [self.progressView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [self.progressView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:isGlass ? 28 : 0],
-        [self.progressView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:isGlass ? -28 : 0]
+        [nextButton.heightAnchor constraintEqualToConstant:44]
     ]];
 
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openPage)]];
@@ -1234,6 +1233,7 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self.progressBar placeInBounds:self.bounds];
     if (!YTMUGlass.isEnabled) return;
     BOOL isRTL = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     self.songArea.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2;
@@ -1255,7 +1255,7 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
 - (void)refreshTime {
     if (self.hidden || !self.window) return;
     YTMUOfflinePlayer *player = [YTMUOfflinePlayer sharedInstance];
-    self.progressView.progress = player.duration > 0 ? player.currentTime / player.duration : 0;
+    [self.progressBar setTime:player.currentTime ofDuration:player.duration];
 }
 
 - (void)togglePlaying {
