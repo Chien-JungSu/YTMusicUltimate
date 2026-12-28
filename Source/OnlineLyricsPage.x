@@ -16,14 +16,12 @@ static const NSTimeInterval kInterval = 0.25;
 
 @interface YTEngagementPanelView : UIView
 - (YTEngagementPanelIdentifier *)panelIdentifier;
-- (UIView *)contentView;
 - (UIView *)currentHeaderView;
 @end
 
 @interface YTMUOnlineLyricsPage : UIView
 @property (nonatomic, strong) YTMULyricsView *lyricsView;
 @property (nonatomic, weak) YTEngagementPanelView *panel;
-@property (nonatomic, weak) UIView *appView; // The app's lyrics
 @property (nonatomic, strong) YTMULyrics *lyrics;
 @property (nonatomic, copy) NSString *status; // Instead of lyrics
 @property (nonatomic, strong) NSTimer *timer;
@@ -42,10 +40,11 @@ static const NSTimeInterval kInterval = 0.25;
     return self;
 }
 
-- (void)setAppView:(UIView *)appView {
-    if (_appView != appView) _appView.alpha = 1;
-    _appView = appView;
-    _appView.alpha = 0;
+// The app's lyrics are the other views of the panel's container. Its contentView is the container itself.
+- (void)setAppLyricsHidden:(BOOL)isHidden {
+    for (UIView *view in self.superview.subviews) {
+        if (view != self) view.alpha = isHidden ? 0 : 1;
+    }
 }
 
 - (void)didMoveToWindow {
@@ -94,10 +93,8 @@ static const NSTimeInterval kInterval = 0.25;
     UIView *container = [panel valueForKey:@"_contentContainerView"];
     if (!container) return;
 
-    UIView *content = panel.contentView;
-    NSArray<UIView *> *views = container.subviews;
-    if (self.superview != container || (content.superview == container && [views indexOfObject:self] < [views indexOfObject:content])) [container addSubview:self];
-    self.appView = content;
+    if (container.subviews.lastObject != self) [container addSubview:self];
+    [self setAppLyricsHidden:YES];
 
     // The app's lyrics may continue behind the header
     UIView *header = panel.currentHeaderView;
@@ -109,7 +106,7 @@ static const NSTimeInterval kInterval = 0.25;
 }
 
 - (void)remove {
-    self.appView = nil;
+    [self setAppLyricsHidden:NO];
     [self removeFromSuperview];
 }
 
