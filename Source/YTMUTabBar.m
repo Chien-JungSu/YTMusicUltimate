@@ -25,6 +25,7 @@ static CGFloat glassMargin = 21;
 @property (nonatomic, weak) UIView *pivotBar;
 @property (nonatomic, copy) NSArray<YTPivotBarItemView *> *itemViews;
 @property (nonatomic) CGFloat offset;
+@property (nonatomic) BOOL isOutdated;
 @end
 
 static YTMUTabBar *tabBarOf(UIView *pivotBar) {
@@ -34,7 +35,47 @@ static YTMUTabBar *tabBarOf(UIView *pivotBar) {
     return nil;
 }
 
+static BOOL isInBackground(void) {
+    return [UIApplication sharedApplication].applicationState == UIApplicationStateBackground;
+}
+
 @implementation YTMUTabBar
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.isOutdated = isInBackground();
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center addObserver:self selector:@selector(didEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+        [center addObserver:self selector:@selector(replaceIfOutdated) name:UIApplicationDidBecomeActiveNotification object:nil];
+    }
+    return self;
+}
+
+#pragma mark - Replacing it
+
+// The system sometimes draws the glass above the icons, which makes them dark, and it stays like that. A new one is
+// used whenever the system had to set up its glass again: after the background, after it was away from the screen and
+// with another number of tabs.
+
+- (void)didEnterBackground {
+    self.isOutdated = YES;
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window) {
+        [self replaceIfOutdated];
+    } else {
+        self.isOutdated = YES;
+    }
+}
+
+- (void)replaceIfOutdated {
+    if (self.isOutdated) [self.pivotBar setNeedsLayout]; // Calls updateInPivotBar:
+}
+
+#pragma mark - Pivot bar
 
 + (void)updateInPivotBar:(UIView *)pivotBar {
     if (![pivotBar respondsToSelector:@selector(contentView)] || ![pivotBar respondsToSelector:@selector(itemViews)]) return;
@@ -54,8 +95,15 @@ static YTMUTabBar *tabBarOf(UIView *pivotBar) {
         return;
     }
 
+    CGFloat offset = tabBar.offset;
+    if (tabBar && !isInBackground() && (tabBar.isOutdated || tabBar.items.count != itemViews.count)) {
+        [tabBar removeFromSuperview];
+        tabBar = nil;
+    }
+
     if (!tabBar) {
         tabBar = [[YTMUTabBar alloc] initWithFrame:CGRectZero];
+        tabBar.offset = offset;
         tabBar.pivotBar = pivotBar;
         tabBar.delegate = tabBar;
         tabBar.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;

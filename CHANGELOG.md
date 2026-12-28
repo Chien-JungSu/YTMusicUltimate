@@ -29,6 +29,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - Romaji keeps the double consonant of a small っ that is followed by a quotation mark: 「ぎゅっ」て is "gyut" te.
 - No more error message although the lyrics are shown in Picture in Picture.
 - The app could freeze and be closed by iOS if its window changed while a menu was open.
+- The icons of the floating tab bar no longer stay dark behind its glass after the app was in the background.
 
 ## 2026-12-26
 
