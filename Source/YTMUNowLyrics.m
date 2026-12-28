@@ -85,7 +85,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 
 + (void)updateForApp {
     YTMUAutoDownloader *app = [YTMUAutoDownloader sharedInstance];
-    NSString *videoID = app.appVideoID;
+    NSString *videoID = app.openVideoID;
     if (videoID.length == 0 || [YTMUOfflinePlayer sharedInstance].isActive) return;
 
     if (![videoID isEqualToString:appVideoID]) {
@@ -107,7 +107,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 }
 
 + (void)loadVideoID:(NSString *)videoID title:(NSString *)title artist:(NSString *)artist duration:(NSTimeInterval)duration {
-    YTMUOfflineSong *savedSong = [[YTMUAutoDownloader sharedInstance] savedSongOfApp];
+    YTMUOfflineSong *savedSong = [[YTMUAutoDownloader sharedInstance] savedSongForVideoID:videoID title:title artist:artist];
     isSearchingForApp = NO;
     appResult = YTMULyricsNotFound; // Also if they were searched before
     if (savedSong) {
@@ -135,7 +135,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 
 + (NSString *)statusOfApp {
     if (allLyrics) return nil;
-    return LOC(isSearchingForApp ? @"LYRICS_SEARCHING" : appResult == YTMULyricsFailed ? @"LYRICS_FAILED" : @"LYRICS_NOT_FOUND");
+    return LOC(isSearchingForApp || !appVideoID ? @"LYRICS_SEARCHING" : appResult == YTMULyricsFailed ? @"LYRICS_FAILED" : @"LYRICS_NOT_FOUND");
 }
 
 + (YTMULyricsSource *)sourceOfApp {

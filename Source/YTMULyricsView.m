@@ -560,7 +560,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     if (!self.lyrics.isSynced || self.hidden || !self.window) return;
 
     // The time is only refreshed a few times per second, being early looks better than being late
-    NSTimeInterval time = self.isForApp ? [YTMUAutoDownloader sharedInstance].appTime : [YTMUOfflinePlayer sharedInstance].currentTime;
+    NSTimeInterval time = self.isForApp ? [YTMUAutoDownloader sharedInstance].openTime : [YTMUOfflinePlayer sharedInstance].currentTime;
     NSInteger line = [self.lyrics lineIndexAtTime:time + 0.25];
     if (line == self.currentLine) return;
     self.currentLine = line;

@@ -19,6 +19,13 @@
 }
 %end
 
+%hook YTMWatchViewController
+- (void)loadView {
+    %orig;
+    [YTMUAutoDownloader sharedInstance].watchController = self;
+}
+%end
+
 // Mutes the players themselves, so that nothing can be heard before a song is paused
 @interface MLHAMQueuePlayer : NSObject
 - (BOOL)muted;

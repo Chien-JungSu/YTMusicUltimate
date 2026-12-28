@@ -13,6 +13,35 @@ static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 
 static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
+@interface YTIFormattedString : NSObject
+- (NSString *)stringWithFormattingRemoved;
+@end
+
+@interface YTIPlaylistPanelVideoRenderer : NSObject
+@property (nonatomic, strong, readwrite) YTIFormattedString *title;
+@property (nonatomic, strong, readwrite) YTIFormattedString *shortBylineText;
+@property (nonatomic, strong, readwrite) YTIFormattedString *lengthText;
+@property (nonatomic, strong, readwrite) YTIThumbnailDetails *thumbnail;
+- (NSString *)yt_videoID;
+@end
+
+@interface YTQueueController : NSObject
+- (YTIPlaylistPanelVideoRenderer *)nowPlayingVideo;
+@end
+
+@interface YTIWatchEndpoint : NSObject
+@property (nonatomic, readwrite) float startTimeSeconds;
+@end
+
+@interface YTIQueuedCommand : NSObject // YTICommand
+@property (nonatomic, strong, readwrite) YTIWatchEndpoint *watchEndpoint;
+@end
+
+@interface YTMWatchViewController ()
+- (YTQueueController *)queueController;
+- (YTIQueuedCommand *)navigationEndpoint;
+@end
+
 @class YTMUAutoDownloadItem;
 
 @protocol YTMUMediaPlayer
@@ -170,15 +199,19 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 - (YTMUOfflineSong *)savedSongOfApp {
     NSString *videoID = self.playerVC.contentVideoID;
     if (videoID.length == 0) return nil;
+    YTIVideoDetails *details = YTMUPlayerResponse(self.playerVC).playerData.videoDetails;
+    if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) details = nil;
+    return [self savedSongForVideoID:videoID title:details.title artist:details.author];
+}
+
+- (YTMUOfflineSong *)savedSongForVideoID:(NSString *)videoID title:(NSString *)title artist:(NSString *)artist {
     NSString *name = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSavedNamesKey][videoID];
     YTMUOfflineSong *song = name ? [YTMUOfflineLibrary songForName:name] : nil;
     if (song) return song;
 
     // Songs that were renamed or saved by older versions
-    YTIVideoDetails *details = YTMUPlayerResponse(self.playerVC).playerData.videoDetails;
-    if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) return nil;
-    if (details.title.length == 0) return nil;
-    name = [NSString stringWithFormat:@"%@ - %@", details.author ?: @"", details.title];
+    if (title.length == 0) return nil;
+    name = [NSString stringWithFormat:@"%@ - %@", artist ?: @"", title];
     return [YTMUOfflineLibrary songForName:[name stringByReplacingOccurrencesOfString:@"/" withString:@""]];
 }
 
@@ -186,8 +219,41 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     if ([self.playerVC.currentVideoID isEqualToString:self.playerVC.contentVideoID]) [self.playerVC seekToTime:time];
 }
 
-- (NSString *)appVideoID {
-    return self.playerVC.contentVideoID;
+// nil once something was played
+- (YTIPlaylistPanelVideoRenderer *)queuedVideo {
+    if (self.playerVC.contentVideoID.length > 0 || ![self.watchController respondsToSelector:@selector(queueController)]) return nil;
+    YTQueueController *queue = self.watchController.queueController;
+    YTIPlaylistPanelVideoRenderer *video = [queue respondsToSelector:@selector(nowPlayingVideo)] ? queue.nowPlayingVideo : nil;
+    for (NSString *name in @[@"yt_videoID", @"title", @"shortBylineText", @"lengthText", @"thumbnail"]) {
+        if (![video respondsToSelector:NSSelectorFromString(name)]) return nil;
+    }
+    return video;
+}
+
+- (NSString *)openVideoID {
+    NSString *videoID = self.playerVC.contentVideoID;
+    return videoID.length > 0 ? videoID : [self queuedVideo].yt_videoID;
+}
+
+- (NSTimeInterval)openTime {
+    if (self.playerVC.contentVideoID.length > 0) return self.appTime;
+    // Where the song will be continued
+    if (![self.watchController respondsToSelector:@selector(navigationEndpoint)]) return 0;
+    YTIQueuedCommand *command = self.watchController.navigationEndpoint;
+    YTIWatchEndpoint *endpoint = [command respondsToSelector:@selector(watchEndpoint)] ? command.watchEndpoint : nil;
+    return [endpoint respondsToSelector:@selector(startTimeSeconds)] ? endpoint.startTimeSeconds : 0;
+}
+
+- (void)getQueuedSong:(void (^)(NSString *, NSString *, NSString *, NSTimeInterval, NSTimeInterval))handler {
+    YTIPlaylistPanelVideoRenderer *video = [self queuedVideo];
+    NSString *title = video.title.stringWithFormattingRemoved;
+    if (title.length == 0) return;
+    NSTimeInterval duration = 0; // Such as 4:36
+    for (NSString *part in [video.lengthText.stringWithFormattingRemoved componentsSeparatedByString:@":"]) {
+        duration = duration * 60 + part.integerValue;
+    }
+    NSString *coverURL = [(YTIThumbnailDetails_Thumbnail *)video.thumbnail.thumbnailsArray.lastObject URL];
+    handler(title, video.shortBylineText.stringWithFormattingRemoved, coverURL, self.openTime, duration);
 }
 
 - (void)getPlayingSong:(void (^)(NSString *, NSString *, NSString *, NSTimeInterval, NSTimeInterval))handler {
@@ -196,7 +262,8 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
 - (void)getOpenSong:(void (^)(NSString *, NSString *, NSString *, NSTimeInterval, NSTimeInterval))handler {
     NSString *videoID = self.playerVC.contentVideoID;
-    if (videoID.length == 0 || self.isMuting || ![self.playerVC.currentVideoID isEqualToString:videoID]) return;
+    if (videoID.length == 0 && !self.isMuting) return [self getQueuedSong:handler];
+    if (self.isMuting || ![self.playerVC.currentVideoID isEqualToString:videoID]) return;
 
     YTIVideoDetails *details = YTMUPlayerResponse(self.playerVC).playerData.videoDetails;
     if ([details respondsToSelector:@selector(videoId)] && details.videoId.length > 0 && ![details.videoId isEqualToString:videoID]) return;

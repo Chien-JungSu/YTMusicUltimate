@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "Headers/YTPlayerViewController.h"
+#import "Headers/YTMWatchViewController.h"
 #import "YTMUOfflineLibrary.h"
 
 // Saves songs that get played, one at a time, without interrupting playback.
@@ -35,9 +36,14 @@
 // What the app plays, or would go on with
 @property (nonatomic, readonly) BOOL isAppPlaying;
 @property (nonatomic, readonly) NSTimeInterval appTime;
-@property (nonatomic, readonly) NSString *appVideoID;
 - (void)seekAppToTime:(NSTimeInterval)time; // Not during ads
 - (YTMUOfflineSong *)savedSongOfApp; // nil if it isn't saved
+
+// The same, but after a launch and before anything was played, it is the song that the app would start with
+@property (nonatomic, weak) YTMWatchViewController *watchController;
+@property (nonatomic, readonly) NSString *openVideoID;
+@property (nonatomic, readonly) NSTimeInterval openTime;
+- (YTMUOfflineSong *)savedSongForVideoID:(NSString *)videoID title:(NSString *)title artist:(NSString *)artist;
 // Not called if the app is silent, plays an ad or doesn't know the song yet. The duration is 0 for live streams.
 - (void)getOpenSong:(void (^)(NSString *title, NSString *artist, NSString *coverURL, NSTimeInterval time, NSTimeInterval duration))handler;
 // Also not if it is paused
