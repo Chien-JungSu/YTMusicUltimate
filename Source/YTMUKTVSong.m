@@ -205,7 +205,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 - (void)endAfterLine:(NSUInteger)line {
     // Before the next one is sung, but not cut off
     NSTimeInterval end = self.lines[line].endTime > 0 ? self.lines[line].endTime + self.lyricsDelay : self.duration;
-    [self setStart:self.start < end - kMinPart ? self.start : 0 end:end];
+    [self setStart:self.start < end ? self.start : 0 end:end];
 }
 
 - (void)chooseAll {

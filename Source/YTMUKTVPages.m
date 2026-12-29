@@ -558,9 +558,10 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     [self partDidChange];
 }
 
-- (void)chooseLineFrom:(UIView *)button title:(NSString *)title handler:(void (^)(NSUInteger line))handler {
+- (void)chooseLineFrom:(UIView *)button title:(NSString *)title first:(NSUInteger)first handler:(void (^)(NSUInteger line))handler {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     [self.song.lines enumerateObjectsUsingBlock:^(YTMUKTVLine *line, NSUInteger index, BOOL *stop) {
+        if (index < first) return;
         NSString *text = [NSString stringWithFormat:@"%@  %@", [YTMUKTVControls textOfTime:[self.song startOfLine:index] hasTenths:NO], line.text];
         [sheet addAction:[UIAlertAction actionWithTitle:text style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             handler(index);
@@ -574,13 +575,14 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 }
 
 - (void)chooseStartLine:(UIButton *)button {
-    [self chooseLineFrom:button title:LOC(@"KTV_START_LINE") handler:^(NSUInteger line) {
+    [self chooseLineFrom:button title:LOC(@"KTV_START_LINE") first:0 handler:^(NSUInteger line) {
         [self.song startAtLine:line];
     }];
 }
 
 - (void)chooseEndLine:(UIButton *)button {
-    [self chooseLineFrom:button title:LOC(@"KTV_END_LINE") handler:^(NSUInteger line) {
+    // Not before the start
+    [self chooseLineFrom:button title:LOC(@"KTV_END_LINE") first:self.song.linesInPart.location handler:^(NSUInteger line) {
         [self.song endAfterLine:line];
     }];
 }
