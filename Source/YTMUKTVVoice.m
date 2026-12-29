@@ -23,7 +23,9 @@ static const float kPeriodWeight = 0.5, kMostPeriodCost = 0.3;
 static const float kQuiet = 0.03; // Of the loudest
 static const float kEcho = 0.12; // Of the loudest one shortly before it
 static const float kSlide = 1.2, kReached = 1; // Semitones
-enum { kEchoValues = 60, kShortNote = 15 };
+enum { kEchoValues = 60, kShortNote = 15, kTouching = 3 };
+static const float kClearCost = 0.3, kSameNote = 0.7, kArrived = 0.7;
+enum { kMostTooEarly = 25, kShortestLeft = 8, kAttack = 3 };
 static const float kSilenceStrength = 0.2, kLoudStrength = 0.12; // As strong as silence, less if it is loud
 static const float kSwitchCost = 0.2, kJumpCost = 0.08, kMaxJumpCost = 0.8;
 
@@ -150,7 +152,7 @@ static float oddOf(const float *spectrum, float pitch, bool isSure) {
 void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, YTMUKTVVoiceFrame *frame) {
     YTMUKTVPitchFrame periods;
     YTMUKTVGetPitch(window + (kLongest - YTMUKTVPitchWindow) / 2, &periods);
-    *frame = (YTMUKTVVoiceFrame){.loudness = periods.loudness};
+    *frame = (YTMUKTVVoiceFrame){.loudness = periods.loudness, .periods = periods};
     if (periods.loudness < 0.0001f) return;
 
     float samples[kLongest], spectrum[kLongest / 2], bands[kBands], strengths[kPitches] = {0};
@@ -330,7 +332,6 @@ static void correctOctaves(const YTMUKTVVoiceFrame *frames, const int8_t *chosen
 
 // What only slides to the next note isn't one itself. Returns how many are left.
 static size_t withoutSlides(const float *pitches, YTMUKTVNote *notes, size_t noteCount) {
-    enum { kTouching = 3 };
     size_t left = 0;
     for (size_t i = 0; i < noteCount; i++) {
         YTMUKTVNote note = notes[i];
@@ -359,6 +360,34 @@ static size_t withoutSlides(const float *pitches, YTMUKTVNote *notes, size_t not
     return left;
 }
 
+static bool hasPitch(const YTMUKTVVoiceFrame *frame, float pitch) {
+    for (int i = 0; i < frame->periods.count; i++) {
+        float difference = YTMUKTVPitchDifference(frame->periods.pitches[i], pitch);
+        if (frame->periods.costs[i] < kClearCost && fabsf(difference) < kArrived) return true;
+    }
+    return false;
+}
+
+// The way up to a note, or what the long windows already see of it, isn't the note yet
+static void correctStarts(const YTMUKTVVoiceFrame *frames, YTMUKTVNote *notes, size_t noteCount) {
+    for (size_t i = 0; i < noteCount; i++) {
+        YTMUKTVNote *note = notes + i;
+        bool isTouching = i > 0 && note->start - notes[i - 1].end <= kTouching;
+        // The same note again starts with a consonant
+        if (isTouching && fabsf(YTMUKTVPitchDifference(note->pitch, notes[i - 1].pitch)) < kSameNote) continue;
+        int last = MIN(note->start + kMostTooEarly, note->end - kShortestLeft);
+        for (int start = note->start; start <= last; start++) {
+            int found = 0;
+            for (int j = 0; j < 4; j++) found += hasPitch(frames + start + j, note->pitch);
+            if (found < 3 || !hasPitch(frames + start, note->pitch)) continue;
+            start = MAX(note->start, start - kAttack);
+            if (isTouching) notes[i - 1].end += start - note->start;
+            note->start = start;
+            break;
+        }
+    }
+}
+
 size_t YTMUKTVVoiceFindNotes(const YTMUKTVVoiceFrame *frames, size_t count, float *pitches, YTMUKTVNote *notes) {
     int8_t *chosen = malloc(MAX(count, 1));
     float *loudness = malloc(MAX(count, 1) * sizeof(float));
@@ -370,6 +399,7 @@ size_t YTMUKTVVoiceFindNotes(const YTMUKTVVoiceFrame *frames, size_t count, floa
         correctOctaves(frames, chosen, pitches, notes, noteCount);
         noteCount = YTMUKTVFindNotes(pitches, loudness, count, notes); // They may belong together now
         noteCount = withoutSlides(pitches, notes, noteCount);
+        correctStarts(frames, notes, noteCount);
     }
     free(chosen);
     free(loudness);

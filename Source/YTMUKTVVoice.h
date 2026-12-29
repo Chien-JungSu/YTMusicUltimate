@@ -14,6 +14,7 @@ typedef struct {
     float odd[YTMUKTVVoiceCandidates], oddBelow[YTMUKTVVoiceCandidates];
     int count;
     float loudness;
+    YTMUKTVPitchFrame periods; // Less often right, but of a much shorter time
 } YTMUKTVVoiceFrame;
 
 typedef struct YTMUKTVVoice YTMUKTVVoice; // Can be used by many threads at once
