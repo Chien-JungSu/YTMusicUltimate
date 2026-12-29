@@ -13,8 +13,8 @@ enum {
 _Static_assert(YTMUKTVPitchWindow == 2 * (kSamples + kFilter), "The window has to fit");
 
 static const float kMaxCost = 0.5; // Of a candidate
-static const float kOctaveCost = 0.12; // Two periods look like one, so the higher one is right
-static const float kSilenceCost = 0.28, kSwitchCost = 0.12, kJumpCost = 0.12, kMaxJumpCost = 0.8;
+static const float kOctaveCost = 0.04; // Two periods look like one, so the higher one is right
+static const float kSilenceCost = 0.28, kSwitchCost = 0.2, kJumpCost = 0.07, kMaxJumpCost = 0.6;
 static const float kQuiet = 0.03; // Of the loudest
 static const float kHighPass = 0.975; // About 90 Hz, twice
 
@@ -147,7 +147,7 @@ static int compare(const void *first, const void *second) {
 static const float kTolerance = 0.5;
 enum {
     kVibrato = 9, // Values on each side that are longer than one wave
-    kBeforeRight = 6, kAfterRight = 3, // Around what is right, the first consonant isn't wrong
+    kBeforeRight = 4, kAfterRight = 2, // Around what is right, the first consonant isn't wrong
     kBreak = 12, kEarly = 30, kLate = 45, // Where a note after a break may start
     kLong = 70
 };
@@ -290,9 +290,9 @@ void YTMUKTVJudge(const YTMUKTVNote *notes, size_t noteCount, size_t first, floa
 }
 
 int YTMUKTVFindNoteDelay(const YTMUKTVNote *notes, size_t noteCount, float key, const float *pitches, size_t count) {
-    enum { kMost = 10, kStep = 2 };
+    enum { kMost = 10 };
     int best = 0, bestRight = 0, rightWithout = 0, total = 0;
-    for (int delay = -kMost; delay <= kMost; delay += kStep) {
+    for (int delay = -kMost; delay <= kMost; delay++) {
         int right = 0;
         total = 0;
         for (size_t i = 0; i < noteCount; i++) {
@@ -316,8 +316,9 @@ static float limited(float value) {
     return fmaxf(0, fminf(1, value));
 }
 
+// Passing by isn't singing a note, and the way to it doesn't have to be right
 float YTMUKTVShareOf(YTMUKTVNoteResult result) {
-    return limited(result.share / 0.8f);
+    return limited((result.share - 0.25f) / 0.5f);
 }
 
 size_t YTMUKTVFindPhrases(const YTMUKTVNote *notes, size_t noteCount, YTMUKTVPhrase *phrases) {
