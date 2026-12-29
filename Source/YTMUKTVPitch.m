@@ -13,8 +13,9 @@ _Static_assert(YTMUKTVPitchWindow == 2 * (kSamples + kFilter), "The window has t
 
 static const float kMaxCost = 0.5; // Of a candidate
 static const float kOctaveCost = 0.08; // Two periods look like one, so the higher one is right
-static const float kSilenceCost = 0.12, kSwitchCost = 0.12, kJumpCost = 0.12, kMaxJumpCost = 0.8;
+static const float kSilenceCost = 0.28, kSwitchCost = 0.12, kJumpCost = 0.12, kMaxJumpCost = 0.8;
 static const float kQuiet = 0.03; // Of the loudest
+static const float kHighPass = 0.975; // About 90 Hz, twice
 
 #pragma mark - Pitch
 
@@ -32,10 +33,19 @@ void YTMUKTVGetPitch(const float *window, YTMUKTVPitchFrame *frame) {
         for (int j = 1; j <= kFilter; j += 2) sum += filter[j] * (center[-j] + center[j]);
         samples[i] = sum;
     }
+    // Rooms hum, and that is loud when the voice is far away
+    for (int pass = 0; pass < 2; pass++) {
+        float last = samples[0], value = 0;
+        for (int i = 0; i < kSamples; i++) {
+            float sample = samples[i];
+            samples[i] = value = kHighPass * (value + sample - last);
+            last = sample;
+        }
+    }
     for (int i = 0; i < kCompared; i++) energy += samples[kMaxPeriod / 2 + i] * samples[kMaxPeriod / 2 + i];
     frame->loudness = sqrtf(energy / kCompared);
     frame->count = 0;
-    if (frame->loudness < 0.0005f) return;
+    if (frame->loudness < 0.0001f) return;
 
     float differences[kMaxPeriod + 2] = {1}, total = 0;
     for (int period = 1; period <= kMaxPeriod + 1; period++) {
@@ -124,88 +134,6 @@ void YTMUKTVFindPitches(const YTMUKTVPitchFrame *frames, size_t count, float lou
         state = origins[i][state];
     }
     free(origins);
-}
-
-#pragma mark - Notes
-
-enum { kLowest = 36, kNotes = 61, kShortestNote = 7, kGap = 4 };
-static const float kChangeCost = 6; // Semitones times values, so that vibrato is one note
-
-// Not all songs are tuned to 440 Hz
-static float tuningOf(const float *pitches, size_t count) {
-    double x = 0, y = 0, steady = 0;
-    for (size_t i = 1; i < count; i++) {
-        if (isnan(pitches[i]) || isnan(pitches[i - 1]) || fabsf(pitches[i] - pitches[i - 1]) > 0.1f) continue;
-        x += cos(2 * M_PI * pitches[i]);
-        y += sin(2 * M_PI * pitches[i]);
-        steady++;
-    }
-    return steady > 200 && hypot(x, y) > 0.1 * steady ? atan2(y, x) / (2 * M_PI) : 0;
-}
-
-// Voices without a break, into notes
-static size_t findNotesIn(const float *pitches, size_t start, size_t end, float tuning, YTMUKTVNote *notes) {
-    size_t length = end - start, found = 0;
-    uint8_t *isNew = malloc(length * kNotes), *lastBest = malloc(length);
-    int *path = malloc(length * sizeof(int));
-    if (isNew && lastBest && path) {
-        float costs[kNotes] = {0};
-        int best = 0;
-        for (size_t i = 0; i < length; i++) {
-            float lowest = costs[best] + (i > 0 ? kChangeCost : 0);
-            lastBest[i] = best;
-            for (int note = 0; note < kNotes; note++) {
-                bool changes = lowest < costs[note];
-                isNew[i * kNotes + note] = changes;
-                costs[note] = (changes ? lowest : costs[note]) + fminf(3, fabsf(pitches[start + i] - tuning - kLowest - note));
-            }
-            best = 0;
-            for (int note = 1; note < kNotes; note++) if (costs[note] < costs[best]) best = note;
-        }
-        int note = best;
-        for (size_t i = length; i-- > 0;) {
-            path[i] = note;
-            if (isNew[i * kNotes + note]) note = lastBest[i];
-        }
-        for (size_t first = 0, i = 1; i <= length; i++) {
-            if (i < length && path[i] == path[first]) continue;
-            if (i - first >= kShortestNote) notes[found++] = (YTMUKTVNote){(int32_t)(start + first), (int32_t)(start + i), kLowest + path[first] + tuning};
-            first = i;
-        }
-    }
-    free(isNew);
-    free(lastBest);
-    free(path);
-    return found;
-}
-
-size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t count, YTMUKTVNote *notes) {
-    float tuning = tuningOf(pitches, count), quiet = 0.14f * YTMUKTVTypicalLoudness(loudness, count);
-    size_t found = 0;
-    for (size_t start = 0; start < count;) {
-        if (isnan(pitches[start])) {
-            start++;
-            continue;
-        }
-        size_t end = start;
-        while (end < count && !isnan(pitches[end])) end++;
-        if (end - start >= kShortestNote) found += findNotesIn(pitches, start, end, tuning, notes + found);
-        start = end;
-    }
-    // Without what is left of instruments, and without tiny breaks
-    size_t kept = 0;
-    for (size_t i = 0; i < found; i++) {
-        YTMUKTVNote note = notes[i];
-        float sum = 0;
-        for (int32_t j = note.start; j < note.end; j++) sum += loudness[j];
-        if (sum < quiet * (note.end - note.start)) continue;
-        if (kept > 0 && notes[kept - 1].pitch == note.pitch && note.start - notes[kept - 1].end <= kGap) {
-            notes[kept - 1].end = note.end;
-        } else {
-            notes[kept++] = note;
-        }
-    }
-    return kept;
 }
 
 #pragma mark - Judging

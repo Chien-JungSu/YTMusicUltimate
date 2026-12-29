@@ -5,6 +5,7 @@ static NSString *const kOffKey = @"YTMUKTVScoreOff";
 static const NSUInteger kPast = 100, kSettled = 50; // Values that are looked at again, and those that don't change anymore
 static const NSUInteger kMostAtOnce = 60; // So that the lyrics don't stop
 static const NSTimeInterval kSamePart = 5;
+static const float kForget = 0.993, kFarAway = 0.25, kQuiet = 0.03; // 6 dB in a second, at most 12 dB, and 30 dB below that is no voice
 
 // Half of the window is on each side of the middle of a value
 static int64_t firstFrameOf(NSUInteger value) {
@@ -49,7 +50,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 @property (nonatomic) NSUInteger count;
 @property (nonatomic, strong) NSData *noteData, *phraseData;
 @property (nonatomic, strong) NSMutableData *frameData, *pitchData, *loudnessData, *rightData, *resultData;
-@property (nonatomic) float loudest; // Without what isn't a voice
+@property (nonatomic) float loudest, recentLoudest; // Without what isn't a voice
 @property (nonatomic) BOOL isFinished;
 @property (nonatomic) float previousTotal, previousBest;
 @end
@@ -132,7 +133,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 
 - (void)removeVoice {
     self.count = 0;
-    self.loudest = 0;
+    self.loudest = self.recentLoudest = 0;
     self.isFinished = NO;
     [self judgeFrom:0];
 
@@ -153,7 +154,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     NSUInteger first = value > kPast ? value - kPast : 0, settled = value > kSettled ? value - kSettled : 0;
     if (self.count <= first) return;
     NSMutableData *pitches = [NSMutableData dataWithLength:(self.count - first) * sizeof(float)];
-    YTMUKTVFindPitches((const YTMUKTVPitchFrame *)self.frameData.bytes + first, self.count - first, self.loudest, pitches.mutableBytes);
+    YTMUKTVFindPitches((const YTMUKTVPitchFrame *)self.frameData.bytes + first, self.count - first, 0, pitches.mutableBytes);
     memcpy((float *)self.pitchData.mutableBytes + settled, (const float *)pitches.bytes + settled - first, (self.count - settled) * sizeof(float));
 }
 
@@ -168,8 +169,12 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
         YTMUKTVGetPitch(window, values + i);
         loudness[i] = values[i].loudness;
         BOOL isVoice = NO; // Not something that touched the microphone
-        for (int j = 0; j < values[i].count; j++) isVoice |= values[i].costs[j] < 0.15f;
+        for (int j = 0; j < values[i].count; j++) isVoice |= values[i].costs[j] < 0.3f;
         if (isVoice) self.loudest = MAX(self.loudest, loudness[i]);
+        // Somebody who steps back from the phone is still singing, so only what was heard lately counts
+        self.recentLoudest = MAX(kForget * self.recentLoudest, kFarAway * self.loudest);
+        if (isVoice) self.recentLoudest = MAX(self.recentLoudest, loudness[i]);
+        if (loudness[i] < kQuiet * self.recentLoudest) values[i].count = 0;
     }
     self.count = MAX(self.count, end);
 }
@@ -200,7 +205,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     self.isFinished = YES;
     NSUInteger count = self.count;
     float *pitches = self.pitchData.mutableBytes, *loudness = self.loudnessData.mutableBytes;
-    YTMUKTVFindPitches(self.frameData.bytes, count, self.loudest, pitches);
+    YTMUKTVFindPitches(self.frameData.bytes, count, 0, pitches);
     // iOS doesn't always know exactly how late the microphone is
     int delay = YTMUKTVFindNoteDelay(self.notes, self.noteCount, self.song.key, pitches, count);
     const YTMUKTVPitchFrame *frames = self.frameData.bytes;

@@ -180,8 +180,7 @@
 "KTV_HIGHER_KEY" = "The low notes were a bit too high, a higher key may fit you better.";
 "KTV_BETWEEN_SENTENCES" = " ";
 "KTV_SING_AGAIN" = "Sing again";
-"KTV_MAKE_VIDEO" = "Make the video";
-"KTV_LOOK" = "Video";
+"KTV_MAKE_VIDEO" = "Make video";
 "KTV_CLASSIC" = "Classic";
 "KTV_LARGE" = "Large lyrics";
 "KTV_HINT_SPEAKER" = "Headphones sound better. Without them, the song has to be removed from what the microphone records.";

@@ -73,7 +73,7 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
         [YTMUKTVControls buttonWithTitle:LOC(@"KTV_SING_AGAIN") icon:@"arrow.counterclockwise" size:15 height:52 target:self action:@selector(singAgain)],
         [YTMUKTVControls mainButtonWithTitle:LOC(@"KTV_MAKE_VIDEO") icon:@"film" target:self action:@selector(makeVideo)]
     ] axis:UILayoutConstraintAxisHorizontal spacing:12];
-    buttons.distribution = UIStackViewDistributionFillEqually;
+    [buttons.arrangedSubviews.lastObject.widthAnchor constraintEqualToAnchor:buttons.arrangedSubviews.firstObject.widthAnchor multiplier:1.15].active = YES;
     for (UIView *view in @[scroller, buttons]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
