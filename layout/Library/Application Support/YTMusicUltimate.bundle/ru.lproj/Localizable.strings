@@ -94,10 +94,10 @@
 "MARK_NEXT" = "Tap when this line starts";
 "MARK_PAUSE" = "Instrumental";
 "MARK_UNDO" = "Undo";
-"MARK_DONE" = "All lines have a time";
-"MARK_DONE_HINT" = "Play the song to check the times, or save the lyrics.";
+"MARK_DONE_HINT" = "All lines have a time. Play the song to check them, or save the lyrics.";
 "MARK_TOO_EARLY" = "This has to be after the line before";
-"MARK_SONG_FAILED" = "The song could not be loaded. Play it once, then open this page again.";
+"MARK_SONG_FAILED" = "The song could not be loaded. Tap the button in the middle to try again.";
+"MARK_LOAD_AGAIN" = "Try again";
 "MARK_MISSING" = "Lines without a time: %ld";
 "MARK_MISSING_DESC" = "Without the times of all lines, the lyrics can't follow the song.";
 "SAVE_WITHOUT_TIMES" = "Save without times";

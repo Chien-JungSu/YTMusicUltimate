@@ -94,10 +94,10 @@
 "MARK_NEXT" = "唱到這句時按下";
 "MARK_PAUSE" = "間奏";
 "MARK_UNDO" = "上一步";
-"MARK_DONE" = "全部標記完成";
-"MARK_DONE_HINT" = "可以播放歌曲確認，或直接儲存。";
+"MARK_DONE_HINT" = "全部標記完成。可以播放歌曲確認，或直接儲存。";
 "MARK_TOO_EARLY" = "必須在播放中，而且要晚於上一句";
-"MARK_SONG_FAILED" = "無法載入歌曲。請先播放一次這首歌，再重新打開。";
+"MARK_SONG_FAILED" = "無法載入歌曲。按中間的按鈕再試一次。";
+"MARK_LOAD_AGAIN" = "再試一次";
 "MARK_MISSING" = "還有 %ld 句沒有標記時間";
 "MARK_MISSING_DESC" = "沒有全部標記的話，歌詞不會跟著歌曲捲動。";
 "SAVE_WITHOUT_TIMES" = "只存歌詞，不含時間";

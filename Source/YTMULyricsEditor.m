@@ -23,11 +23,12 @@ static const CGFloat kMarkHeight = 84;
 @property (nonatomic) NSTimeInterval duration;
 @property (nonatomic) NSTimeInterval seekTime; // While it isn't there yet, otherwise NAN
 @property (nonatomic) NSUInteger seekCount;
-@property (nonatomic) BOOL hasFailed;
+@property (nonatomic) BOOL isLoading, hasFailed;
 @property (nonatomic, readonly) BOOL isPlaying;
 @property (nonatomic, readonly) NSTimeInterval time;
 @property (nonatomic) BOOL didTakeSession, wasOfflinePlaying, wasAppPlaying;
 @property (nonatomic, strong) NSTimer *timer;
+- (void)loadSong; // Again if it failed
 - (void)play;
 - (void)pause;
 - (void)seekToTime:(NSTimeInterval)time;
@@ -89,7 +90,7 @@ static const CGFloat kMarkHeight = 84;
     self.saveButton = [YTMUKTVControls buttonWithTitle:LOC(@"SAVE") icon:@"checkmark" size:16 height:52 target:self action:@selector(save)];
     self.nextButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"MARK_TIMES") icon:@"timer" target:self action:@selector(markTimes)];
     UIStackView *buttons = [YTMUKTVControls stackOf:@[self.saveButton, self.nextButton] axis:UILayoutConstraintAxisHorizontal spacing:12];
-    buttons.distribution = UIStackViewDistributionFillEqually;
+    [self.nextButton.widthAnchor constraintEqualToAnchor:self.saveButton.widthAnchor multiplier:1.65].active = YES;
     UIStackView *bottom = [YTMUKTVControls stackOf:@[self.countLabel, buttons] axis:UILayoutConstraintAxisVertical spacing:10];
 
     for (UIView *view in @[hintLabel, card, bottom]) {
@@ -202,7 +203,7 @@ static const CGFloat kMarkHeight = 84;
 @interface YTMULyricsTimesPage ()
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UILabel *hintLabel, *timeLabel, *durationLabel, *actionLabel, *nextLabel;
-@property (nonatomic, strong) UIButton *markButton, *undoButton, *playButton, *pauseButton, *saveButton;
+@property (nonatomic, strong) UIButton *markButton, *doneButton, *undoButton, *playButton, *pauseButton, *saveButton;
 @property (nonatomic, strong) UISlider *slider;
 @property (nonatomic) BOOL didStart; // Then the button is for the lines
 @property (nonatomic) BOOL wasPlaying, wasLoaded, hadFailed;
@@ -243,10 +244,11 @@ static const CGFloat kMarkHeight = 84;
     self.playButton = [YTMUKTVControls buttonWithTitle:nil icon:@"play.fill" size:17 height:44 target:self action:@selector(togglePlaying)];
     self.pauseButton = [YTMUKTVControls buttonWithTitle:LOC(@"MARK_PAUSE") icon:@"music.note" size:14 height:44 target:self action:@selector(addPause)];
     UIStackView *buttons = [YTMUKTVControls stackOf:@[self.undoButton, self.playButton, self.pauseButton] axis:UILayoutConstraintAxisHorizontal spacing:10];
-    [self.undoButton.widthAnchor constraintEqualToAnchor:self.pauseButton.widthAnchor].active = YES;
+    [self.pauseButton.widthAnchor constraintEqualToAnchor:self.undoButton.widthAnchor multiplier:1.4].active = YES;
     [self.playButton.widthAnchor constraintEqualToConstant:64].active = YES;
 
-    UIStackView *bottom = [YTMUKTVControls stackOf:@[timeRow, buttons, [self setUpMarkButton]] axis:UILayoutConstraintAxisVertical spacing:12];
+    self.doneButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"SAVE") icon:@"checkmark" target:self action:@selector(finish)];
+    UIStackView *bottom = [YTMUKTVControls stackOf:@[timeRow, buttons, [self setUpMarkButton], self.doneButton] axis:UILayoutConstraintAxisVertical spacing:12];
     for (UIView *view in @[self.saveButton, self.hintLabel, self.tableView, bottom]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
@@ -302,6 +304,7 @@ static const CGFloat kMarkHeight = 84;
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    if (self.editor.hasFailed) [self.editor loadSong];
     [self scrollToNext];
 }
 
@@ -314,11 +317,7 @@ static const CGFloat kMarkHeight = 84;
 
 - (void)mark {
     YTMULyricsDraft *draft = self.editor.draft;
-    if (draft.next >= draft.lines.count) {
-        if (CACurrentMediaTime() - self.markDate > kSaveDelay) [self save];
-        return;
-    }
-    if (!self.editor.player) return;
+    if (!self.editor.player || draft.next >= draft.lines.count) return;
     if (!self.didStart) {
         [self playFromLine:draft.next];
         return;
@@ -332,6 +331,11 @@ static const CGFloat kMarkHeight = 84;
     if (![draft markAtTime:self.editor.time]) return [self refuse];
     [self didMark];
     if (draft.next < marked) [self playFromLine:draft.next];
+}
+
+// In place of the button for the lines
+- (void)finish {
+    if (CACurrentMediaTime() - self.markDate > kSaveDelay) [self save];
 }
 
 - (void)addPause {
@@ -372,6 +376,10 @@ static const CGFloat kMarkHeight = 84;
 }
 
 - (void)togglePlaying {
+    if (self.editor.hasFailed) {
+        [self.editor loadSong];
+        return [self update];
+    }
     self.editor.isPlaying ? [self.editor pause] : [self.editor play];
 }
 
@@ -407,28 +415,29 @@ static const CGFloat kMarkHeight = 84;
     if (self.editor.hasFailed) hint = LOC(@"MARK_SONG_FAILED");
     else if (!isLoaded) hint = LOC(@"KTV_LOADING");
     else if (CACurrentMediaTime() < self.hintEnd) hint = LOC(@"MARK_TOO_EARLY");
-    else if (isDone) hint = LOC(@"MARK_DONE_HINT");
+    else if (isDone) hint = draft.missingCount == 0 ? LOC(@"MARK_DONE_HINT") : [NSString stringWithFormat:LOC(@"MARK_MISSING"), (long)draft.missingCount];
     self.hintLabel.text = hint;
 
-    if (isDone) {
-        self.actionLabel.text = LOC(draft.missingCount == 0 ? @"MARK_DONE" : @"MARK_TIMES");
-        self.nextLabel.text = LOC(@"SAVE");
-    } else if (!self.didStart || !self.editor.isPlaying) {
+    self.markButton.hidden = self.saveButton.hidden = isDone;
+    self.doneButton.hidden = !isDone;
+    if (!self.didStart || !self.editor.isPlaying) {
         self.actionLabel.text = LOC(self.didStart ? @"PAUSE" : @"MARK_START_HINT");
         self.nextLabel.text = LOC(self.didStart ? @"KTV_CONTINUE" : @"MARK_START");
     } else {
         self.actionLabel.text = LOC(@"MARK_NEXT");
-        self.nextLabel.text = [self textOfLine:draft.lines[draft.next]];
+        self.nextLabel.text = isDone ? nil : [self textOfLine:draft.lines[draft.next]];
     }
     self.markButton.accessibilityLabel = self.nextLabel.text;
     self.markButton.accessibilityHint = self.actionLabel.text;
-    self.markButton.enabled = isLoaded || isDone;
+    self.markButton.enabled = isLoaded;
     self.markButton.backgroundColor = [YTMUPlayerIcons.activeColor colorWithAlphaComponent:self.markButton.enabled ? 1 : 0.4];
     self.undoButton.enabled = isLoaded && draft.canUndo;
     self.pauseButton.enabled = isLoaded && self.didStart && draft.next > 0;
-    self.playButton.enabled = self.slider.enabled = isLoaded;
-    [YTMUKTVControls setTitle:nil icon:self.editor.isPlaying ? @"pause.fill" : @"play.fill" ofButton:self.playButton];
-    self.playButton.accessibilityLabel = LOC(self.editor.isPlaying ? @"PAUSE" : @"PLAY");
+    self.slider.enabled = isLoaded;
+    self.playButton.enabled = isLoaded || self.editor.hasFailed;
+    NSString *icon = self.editor.hasFailed ? @"arrow.clockwise" : self.editor.isPlaying ? @"pause.fill" : @"play.fill";
+    [YTMUKTVControls setTitle:nil icon:icon ofButton:self.playButton];
+    self.playButton.accessibilityLabel = LOC(self.editor.hasFailed ? @"MARK_LOAD_AGAIN" : self.editor.isPlaying ? @"PAUSE" : @"PLAY");
     self.slider.maximumValue = MAX(1, self.editor.duration);
     self.durationLabel.text = [YTMUKTVControls textOfTime:self.editor.duration hasTenths:NO];
 }
@@ -508,6 +517,8 @@ static const CGFloat kMarkHeight = 84;
     self.modalPresentationStyle = UIModalPresentationFullScreen;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.navigationBarHidden = YES;
+    // While the user is still writing. Not in viewDidLoad, which iOS may already call before the clip is there.
+    [self loadSong];
     return self;
 }
 
@@ -518,19 +529,25 @@ static const CGFloat kMarkHeight = 84;
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionRouteChangeNotification object:nil];
+}
 
-    // While the user is still writing
+- (void)loadSong {
+    if (self.player || self.isLoading) return;
+    self.isLoading = YES;
+    self.hasFailed = NO;
+    if (!self.clip) return [self didLoadURL:nil offset:0];
     __weak YTMULyricsEditor *weakSelf = self;
     [self.clip loadFrom:0 to:kMaxDuration completion:^(NSURL *url, NSTimeInterval offset) {
         [weakSelf didLoadURL:url offset:offset];
     }];
-    if (!self.clip) self.hasFailed = YES;
 }
 
 - (void)didLoadURL:(NSURL *)url offset:(NSTimeInterval)offset {
+    self.isLoading = NO;
     AVURLAsset *asset = url ? [AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}] : nil;
     NSTimeInterval duration = asset ? CMTimeGetSeconds(asset.duration) : 0;
     if (!isfinite(duration) || duration < 1) {
+        NSLog(@"[YTMusicUltimate] Lyrics editor: %@ has no audio", url);
         self.hasFailed = YES;
         return;
     }

@@ -94,10 +94,10 @@
 "MARK_NEXT" = "この行の歌い出しでタップ";
 "MARK_PAUSE" = "間奏";
 "MARK_UNDO" = "元に戻す";
-"MARK_DONE" = "すべて完了";
-"MARK_DONE_HINT" = "再生して確認するか、そのまま保存できます。";
+"MARK_DONE_HINT" = "すべての行に時間が付きました。再生して確認するか、保存してください。";
 "MARK_TOO_EARLY" = "再生中に、前の行より後でタップしてください";
-"MARK_SONG_FAILED" = "曲を読み込めませんでした。一度再生してから開き直してください。";
+"MARK_SONG_FAILED" = "曲を読み込めませんでした。中央のボタンでもう一度お試しください。";
+"MARK_LOAD_AGAIN" = "もう一度試す";
 "MARK_MISSING" = "時間のない行：%ld";
 "MARK_MISSING_DESC" = "すべての行に時間がないと、歌詞は曲に合わせて動きません。";
 "SAVE_WITHOUT_TIMES" = "時間なしで保存";

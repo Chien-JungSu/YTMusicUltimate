@@ -94,10 +94,10 @@
 "MARK_NEXT" = "唱到这句时按下";
 "MARK_PAUSE" = "间奏";
 "MARK_UNDO" = "上一步";
-"MARK_DONE" = "全部标记完成";
-"MARK_DONE_HINT" = "可以播放歌曲确认，或直接保存。";
+"MARK_DONE_HINT" = "全部标记完成。可以播放歌曲确认，或直接保存。";
 "MARK_TOO_EARLY" = "必须在播放中，而且要晚于上一句";
-"MARK_SONG_FAILED" = "无法加载歌曲。请先播放一次这首歌，再重新打开。";
+"MARK_SONG_FAILED" = "无法载入歌曲。按中间的按钮再试一次。";
+"MARK_LOAD_AGAIN" = "再试一次";
 "MARK_MISSING" = "还有 %ld 句没有标记时间";
 "MARK_MISSING_DESC" = "没有全部标记的话，歌词不会跟着歌曲滚动。";
 "SAVE_WITHOUT_TIMES" = "只存歌词，不含时间";
