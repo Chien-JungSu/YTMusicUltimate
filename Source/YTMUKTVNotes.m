@@ -9,24 +9,37 @@
 //   License, or (at your option) any later version.
 //
 // Changed in December 2026 for YTMusicUltimate: rewritten in C with logarithms, for 100 values per second,
-// notes stay whole where the pitch is missing, and are cut where the loudness shows another syllable.
+// notes stay whole where the pitch is missing, are cut where the loudness shows another syllable, and are split
+// where a voice moves to other notes without a break. Vibrato is told apart from such runs.
 
 #import "YTMUKTVPitch.h"
 #import <math.h>
 #import <stdlib.h>
+#import <string.h>
+#import <sys/param.h>
 
 // Each pitch has an attack, where the voice may still be far from it, a stable part, and silence after it
 enum { kAttack, kStable, kSilent, kStates };
 enum {
     kSteps = 3, kPitches = 69 * kSteps, // Per semitone, and all
-    kFarthest = 13 * kSteps - 1, kStays = UINT8_MAX,
-    kShortestNote = 9
+    kFarthest = 24 * kSteps, kStays = UINT8_MAX,
+    kShortestNote = 9, kShortestPart = 6
 };
 _Static_assert(kPitches < kStays, "Origins have to fit");
 static const float kLowestPitch = 35;
 static const float kAttackStays = 0.83, kStableStays = 0.983, kSilentStays = 0.9998;
 static const float kAttackWidth = 5, kStableWidth = 0.8, kJumpWidth = 0.7; // Semitones
+static const float kMaxJumpCost = 18; // Singers do jump by an octave
 static const float kIsPitched = 0.8, kMayBePitched = 0.35; // With and without a pitch
+
+enum { kSmooth = 1, kRange = 37 }; // Values on each side, and semitones around the middle of a note
+enum { kMinWave = 5, kMaxWave = 14, kWaves = 3 }; // Values from one end of a wave to the other, and how many make a vibrato
+static const float kTurn = 0.15, kMaxWaveSize = 2.3, kMaxDrift = 0.4; // Semitones
+static const float kNear = 2.2, kFar = 5; // Semitones
+static const float kChangeCost = 5, kSlideCost = 20; // Semitones times values, a singer may also slowly drift away
+enum { kStep = 3 }; // Values on each side of a change
+static const float kChange = 0.7, kSlide = 0.6; // Semitones
+enum { kShortestStable = 10 };
 
 enum { kDipSide = 12, kDipWidth = 3 };
 static const float kDip = 0.3; // Of the loudness on both sides, for a consonant
@@ -65,7 +78,7 @@ static bool follow(const float *pitches, size_t count, bool *isNote, bool *isSta
             float distance = steps / (float)kSteps;
             // To the same note again or to another one, but not to one that is just a bit out of tune
             bool isPossible = steps == 0 || (steps > kSteps / 2 && steps <= kFarthest);
-            jumps[from][to] = isPossible ? distance * distance / (2 * kJumpWidth * kJumpWidth) : INFINITY;
+            jumps[from][to] = isPossible ? fminf(kMaxJumpCost, distance * distance / (2 * kJumpWidth * kJumpWidth)) : INFINITY;
             if (isPossible) sum += expf(-jumps[from][to]);
         }
         for (int to = 0; to < kPitches; to++) jumps[from][to] += logf(sum) - logf(1 - kSilentStays);
@@ -146,13 +159,128 @@ static bool isDip(const float *loudness, size_t count, size_t index) {
     return loudness[index] < kDip * fminf(before, after);
 }
 
+// A vibrato swings evenly around a pitch that stays, unlike a run of short notes. Only its middle is kept.
+static void removeVibrato(float *pitches, size_t length) {
+    typedef struct { size_t index; float pitch; } End;
+    End *ends = malloc((length + 2) * sizeof(End));
+    if (!ends) return;
+    size_t count = 0;
+    int direction = 0;
+    End high = {0, -INFINITY}, low = {0, INFINITY};
+    for (size_t i = 0; i < length; i++) {
+        float pitch = pitches[i];
+        if (isnan(pitch)) continue;
+        if (pitch > high.pitch) high = (End){i, pitch};
+        if (pitch < low.pitch) low = (End){i, pitch};
+        if (direction >= 0 && pitch < high.pitch - kTurn) {
+            ends[count++] = high;
+            direction = -1;
+            low = (End){i, pitch};
+        } else if (direction <= 0 && pitch > low.pitch + kTurn) {
+            ends[count++] = low;
+            direction = 1;
+            high = (End){i, pitch};
+        }
+    }
+    #define MIDDLE(i) ((ends[i].pitch + ends[(i) + 1].pitch) / 2)
+    for (size_t first = 0; first + kWaves < count;) {
+        size_t last = first; // The waves are first to last - 1
+        while (last + 1 < count) {
+            size_t time = ends[last + 1].index - ends[last].index;
+            if (time < kMinWave || time > kMaxWave || fabsf(ends[last + 1].pitch - ends[last].pitch) > kMaxWaveSize) break;
+            if (last > first && fabsf(MIDDLE(last) - MIDDLE(last - 1)) > kMaxDrift) break;
+            last++;
+        }
+        if (last - first < kWaves) {
+            first++;
+            continue;
+        }
+        size_t wave = first;
+        for (size_t i = ends[first].index; i <= ends[last].index; i++) {
+            if (isnan(pitches[i])) continue;
+            // Between the middles of two waves
+            while (wave + 1 < last && i * 2 >= ends[wave + 1].index + ends[wave + 2].index) wave++;
+            float value = MIDDLE(wave), start = (ends[wave].index + ends[wave + 1].index) / 2.0f;
+            if (wave + 1 < last && i > start) {
+                float end = (ends[wave + 1].index + ends[wave + 2].index) / 2.0f;
+                value += (MIDDLE(wave + 1) - value) * (i - start) / (end - start);
+            }
+            pitches[i] = value;
+        }
+        first = last;
+    }
+    #undef MIDDLE
+    free(ends);
+}
+
+// A long note may move to others without a break, also by a single semitone. The sorted values are those of the note.
+static size_t splitNote(float *pitches, size_t length, const float *sorted, size_t values, float tuning, size_t first, YTMUKTVNote *notes) {
+    float lowest = roundf(sorted[values / 2] - tuning) - kRange / 2, costs[kRange] = {0};
+    uint8_t (*origins)[kRange] = malloc(length * sizeof(*origins));
+    if (!origins) return 0;
+    removeVibrato(pitches, length);
+    for (size_t i = 0; i < length; i++) {
+        // Jumps stay sharp
+        int side = MIN(kSmooth, (int)MIN(i, length - 1 - i)), count = 0;
+        float sum = 0;
+        for (int j = -side; j <= side && !isnan(pitches[i]); j++) {
+            float pitch = pitches[i + j];
+            if (isnan(pitch) || fabsf(pitch - pitches[i]) > kNear) continue;
+            sum += pitch;
+            count++;
+        }
+        int best = 0;
+        for (int note = 1; note < kRange; note++) if (costs[note] < costs[best]) best = note;
+        size_t before = i > kStep ? i - kStep : 0, after = MIN(length - 1, i + kStep);
+        bool isSlide = fabsf(pitches[after] - pitches[before]) < kChange;
+        float change = costs[best] + (i == 0 ? 0 : isSlide ? kSlideCost : kChangeCost);
+        for (int note = 0; note < kRange; note++) {
+            bool changes = change < costs[note];
+            origins[i][note] = changes ? best : note;
+            if (changes) costs[note] = change;
+            if (count > 0) costs[note] += fminf(kFar, fabsf(sum / count - tuning - lowest - note));
+        }
+    }
+    int note = 0;
+    for (int i = 1; i < kRange; i++) if (costs[i] < costs[note]) note = i;
+    // From the end. Where the voice only slides into a note or away from it, that belongs to the note.
+    size_t found = 0, slide = 0;
+    for (size_t end = length, i = length; i-- > 0;) {
+        int origin = origins[i][note];
+        if (i > 0 && origin == note) continue;
+        bool isEdge = i == 0 || end == length;
+        float low = INFINITY, high = -INFINITY;
+        for (size_t j = i; j < end; j++) {
+            low = fminf(low, pitches[j]);
+            high = fmaxf(high, pitches[j]);
+        }
+        YTMUKTVNote *next = found > 0 ? notes + found - 1 : NULL;
+        if (end - i < kShortestPart || (isEdge && end - i < kShortestStable && high - low > kSlide)) {
+            if (next && next->start == (int32_t)(first + end)) next->start = (int32_t)(first + i);
+            else slide = end - i;
+        } else {
+            notes[found++] = (YTMUKTVNote){(int32_t)(first + i), (int32_t)(first + end + slide), lowest + note + tuning};
+            slide = 0;
+        }
+        end = i;
+        note = origin;
+    }
+    for (size_t i = 0; i < found / 2; i++) {
+        YTMUKTVNote other = notes[i];
+        notes[i] = notes[found - 1 - i];
+        notes[found - 1 - i] = other;
+    }
+    free(origins);
+    return found;
+}
+
 size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t count, YTMUKTVNote *notes) {
     if (count == 0) return 0;
     float tuning = tuningOf(pitches, count), quiet = 0.14f * YTMUKTVTypicalLoudness(loudness, count);
     bool *isNote = malloc(count * sizeof(bool)), *isStart = malloc(count * sizeof(bool));
-    float *sorted = malloc(count * sizeof(float));
+    float *sorted = malloc(count * sizeof(float)), *contour = malloc(count * sizeof(float));
     size_t found = 0;
-    if (isNote && isStart && sorted && follow(pitches, count, isNote, isStart)) {
+    if (isNote && isStart && sorted && contour && follow(pitches, count, isNote, isStart)) {
         for (size_t i = 0; i < count; i++) isStart[i] |= isDip(loudness, count, i);
         for (size_t start = 0; start < count;) {
             if (!isNote[start]) {
@@ -174,7 +302,8 @@ size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t coun
             // Without what is left of instruments
             if (values >= kShortestNote && sum >= quiet * (last - first)) {
                 qsort(sorted, values, sizeof(float), compare);
-                notes[found++] = (YTMUKTVNote){(int32_t)first, (int32_t)last, roundf(sorted[values / 2] - tuning) + tuning};
+                memcpy(contour, pitches + first, (last - first) * sizeof(float));
+                found += splitNote(contour, last - first, sorted, values, tuning, first, notes + found);
             }
             start = end;
         }
@@ -182,5 +311,6 @@ size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t coun
     free(isNote);
     free(isStart);
     free(sorted);
+    free(contour);
     return found;
 }

@@ -12,7 +12,7 @@ enum {
 _Static_assert(YTMUKTVPitchWindow == 2 * (kSamples + kFilter), "The window has to fit");
 
 static const float kMaxCost = 0.5; // Of a candidate
-static const float kOctaveCost = 0.08; // Two periods look like one, so the higher one is right
+static const float kOctaveCost = 0.12; // Two periods look like one, so the higher one is right
 static const float kSilenceCost = 0.28, kSwitchCost = 0.12, kJumpCost = 0.12, kMaxJumpCost = 0.8;
 static const float kQuiet = 0.03; // Of the loudest
 static const float kHighPass = 0.975; // About 90 Hz, twice

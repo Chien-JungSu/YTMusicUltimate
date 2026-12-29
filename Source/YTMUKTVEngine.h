@@ -3,7 +3,7 @@
 
 // What the user hears with decides how the voice is recorded
 typedef NS_ENUM(NSInteger, YTMUKTVRoute) {
-    YTMUKTVRouteSpeaker, // The song would be recorded too, so iOS takes it out again. That makes the voice sound worse.
+    YTMUKTVRouteSpeaker, // The song is recorded too, so it has to be taken out again. That makes the voice sound worse.
     YTMUKTVRouteWired, // Hardly any delay, the user can hear themselves
     YTMUKTVRouteWireless // With the microphone of the iPhone, that of the headphones would make all of it sound like a call
 };
@@ -27,6 +27,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVRoute) {
 
 // Plays from the time, and replaces everything that was recorded after recordingStart. The part without vocals must be there.
 - (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks;
+@property (class, nonatomic) BOOL isCloseToPhone; // With the speaker. Then iOS removes the song, else YTMUKTVEcho does.
 @property (nonatomic, readonly) BOOL isRecording;
 @property (nonatomic) float vocalsLevel; // Of the song, only heard while recording
 @property (nonatomic) BOOL isMonitoring; // The user hears their voice, only with YTMUKTVRouteWired

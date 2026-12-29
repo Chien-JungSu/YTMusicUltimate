@@ -183,6 +183,10 @@
 "KTV_MAKE_VIDEO" = "製作影片";
 "KTV_CLASSIC" = "經典卡拉OK";
 "KTV_LARGE" = "大字歌詞";
+"KTV_DISTANCE" = "演唱位置";
+"KTV_FAR" = "離手機遠";
+"KTV_CLOSE" = "靠近手機";
+"KTV_HINT_FAR" = "伴奏會從錄音中消除。請把手機放好不要移動，並讓前奏播一下；戴耳機的效果會更好。";
 "KTV_HINT_SPEAKER" = "建議戴耳機。用喇叭播放時會自動消除錄到的伴奏，但音質較差。";
 "KTV_HINT_WIRED" = "已接上耳機，演唱時可以開啟耳返聽到自己的聲音。";
 "KTV_HINT_WIRELESS" = "會用 iPhone 的麥克風收音，請把手機拿近一點。藍牙延遲會自動修正，錄完還可以微調。";

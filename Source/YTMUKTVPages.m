@@ -192,6 +192,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 @property (nonatomic, strong) UIButton *beatButton;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *taps;
 @property (nonatomic, strong) UILabel *hintLabel;
+@property (nonatomic, strong) UIView *distanceRow; // Only with the speaker
 @property (nonatomic) NSInteger hintRoute;
 @property (nonatomic, strong) UIButton *recordButton;
 @property (nonatomic, strong) UIActivityIndicatorView *indicator;
@@ -215,7 +216,8 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     self.hintLabel.textAlignment = NSTextAlignmentCenter;
     self.recordButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"KTV_LOADING") icon:nil target:self action:@selector(startRecording)];
     self.recordButton.enabled = NO;
-    UIStackView *bottom = [YTMUKTVControls stackOf:@[self.hintLabel, self.recordButton] axis:UILayoutConstraintAxisVertical spacing:10];
+    self.distanceRow = [self distanceSection];
+    UIStackView *bottom = [YTMUKTVControls stackOf:@[self.distanceRow, self.hintLabel, self.recordButton] axis:UILayoutConstraintAxisVertical spacing:10];
 
     self.scroller = [[YTMUKTVScrollView alloc] init];
     self.scroller.showsVerticalScrollIndicator = NO;
@@ -453,6 +455,17 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     UILabel *hint = [YTMUKTVControls labelWithText:LOC(@"KTV_METRONOME_HINT") size:12 weight:UIFontWeightRegular alpha:0.6];
     hint.numberOfLines = 0;
     return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[tempo, corrections, tapButton, self.beatButton, countInRow, hint] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
+- (UIView *)distanceSection {
+    YTMUKTVChoice *choice = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_FAR"), LOC(@"KTV_CLOSE")]];
+    choice.index = YTMUKTVEngine.isCloseToPhone;
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    choice.didChoose = ^(NSInteger index) {
+        YTMUKTVEngine.isCloseToPhone = index;
+        [weakSelf showHint];
+    };
+    return [YTMUKTVControls stackOf:@[[YTMUKTVControls labelWithText:LOC(@"KTV_DISTANCE") size:14 weight:UIFontWeightMedium alpha:0.7], spacer(), choice] axis:UILayoutConstraintAxisHorizontal spacing:8];
 }
 
 - (UIView *)scoringSection {
@@ -735,7 +748,13 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     YTMUKTVRoute route = YTMUKTVEngine.route;
     if (route == self.hintRoute) return;
     self.hintRoute = route;
-    self.hintLabel.text = LOC(route == YTMUKTVRouteWired ? @"KTV_HINT_WIRED" : route == YTMUKTVRouteWireless ? @"KTV_HINT_WIRELESS" : @"KTV_HINT_SPEAKER");
+    [self showHint];
+}
+
+- (void)showHint {
+    YTMUKTVRoute route = self.hintRoute;
+    self.distanceRow.hidden = route != YTMUKTVRouteSpeaker;
+    self.hintLabel.text = LOC(route == YTMUKTVRouteWired ? @"KTV_HINT_WIRED" : route == YTMUKTVRouteWireless ? @"KTV_HINT_WIRELESS" : YTMUKTVEngine.isCloseToPhone ? @"KTV_HINT_SPEAKER" : @"KTV_HINT_FAR");
     self.hintLabel.textColor = route == YTMUKTVRouteSpeaker ? [UIColor colorWithRed:1.0 green:0.75 blue:0.55 alpha:1.0] : [UIColor colorWithWhite:1.0 alpha:0.7];
 }
 

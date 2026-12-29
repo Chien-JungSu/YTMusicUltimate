@@ -183,6 +183,10 @@
 "KTV_MAKE_VIDEO" = "Make video";
 "KTV_CLASSIC" = "Classic";
 "KTV_LARGE" = "Large lyrics";
+"KTV_DISTANCE" = "Where you sing";
+"KTV_FAR" = "Further away";
+"KTV_CLOSE" = "Close to it";
+"KTV_HINT_FAR" = "The song is removed from what the microphone records. Put the phone down and don't move it. Headphones sound better.";
 "KTV_HINT_SPEAKER" = "Headphones sound better. Without them, the song has to be removed from what the microphone records.";
 "KTV_HINT_WIRED" = "Headphones are connected. You can also hear yourself while you sing.";
 "KTV_HINT_WIRELESS" = "The microphone of the iPhone is used, so hold it close to you. The delay of Bluetooth is corrected, and you can adjust it afterwards.";
