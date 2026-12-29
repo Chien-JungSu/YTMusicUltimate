@@ -70,7 +70,8 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     if (notes.length == 0 || !(self = [super init])) return nil;
     self.song = song;
     self.start = song.start;
-    self.noteData = notes;
+    self.noteData = notes = [self notesOfLinesIn:notes];
+    if (notes.length == 0) return nil;
     NSMutableData *phrases = [NSMutableData dataWithLength:self.noteCount * sizeof(YTMUKTVPhrase)];
     phrases.length = YTMUKTVFindPhrases(self.notes, self.noteCount, phrases.mutableBytes) * sizeof(YTMUKTVPhrase);
     self.phraseData = phrases;
@@ -82,6 +83,22 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     self.resultData = [NSMutableData dataWithLength:self.noteCount * sizeof(YTMUKTVNoteResult)];
     [self removeVoice];
     return self;
+}
+
+// Without those of the lines before and after the part. It starts a bit before its first line, and ends where the
+// next one starts.
+- (NSData *)notesOfLinesIn:(NSData *)notes {
+    YTMUKTVSong *song = self.song;
+    NSUInteger lines = song.lines.count, first = song.linesInPart.location, next = first;
+    while (next < lines && [song startOfLine:next] < song.end - 0.3) next++;
+    if (next == first) return notes;
+    NSUInteger count = notes.length / sizeof(YTMUKTVNote), start = 0, end = count;
+    NSUInteger (^startOfLine)(NSUInteger) = ^NSUInteger(NSUInteger line) {
+        return YTMUKTVFindLineStart(notes.bytes, count, ([song startOfLine:line] - song.start) * YTMUKTVEnvelopeRate, (song.end - song.start) * YTMUKTVEnvelopeRate);
+    };
+    if (first > 0) start = startOfLine(first);
+    if (next < lines) end = startOfLine(next);
+    return end > start ? [notes subdataWithRange:NSMakeRange(start * sizeof(YTMUKTVNote), (end - start) * sizeof(YTMUKTVNote))] : [NSData data];
 }
 
 - (id)copyWithZone:(NSZone *)zone {

@@ -337,6 +337,23 @@ size_t YTMUKTVFindPhrases(const YTMUKTVNote *notes, size_t noteCount, YTMUKTVPhr
     return found;
 }
 
+size_t YTMUKTVFindLineStart(const YTMUKTVNote *notes, size_t noteCount, double value, double count) {
+    const double before = 40, after = 40, longest = 60;
+    size_t result = 0;
+    while (result < noteCount && notes[result].start < value) result++;
+    double best = -INFINITY;
+    for (size_t i = 0; i <= noteCount; i++) {
+        double start = i < noteCount ? notes[i].start : count, distance = start - value;
+        if (distance < -before || distance > after) continue;
+        double gap = start - (i > 0 ? notes[i - 1].end : 0);
+        double score = fmin(longest, gap) - (distance < 0 ? -distance : 0.5 * distance);
+        if (score <= best) continue;
+        best = score;
+        result = i;
+    }
+    return result;
+}
+
 int YTMUKTVMeasuresOfPage(double beat) {
     const double shortest = 550;
     int measures = 1;
