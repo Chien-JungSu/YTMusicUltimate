@@ -11,6 +11,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 @interface YTMUKTVScore : NSObject <NSCopying>
 @property (class, nonatomic) BOOL isOn; // Remembered
 - (instancetype)initWithSong:(YTMUKTVSong *)song; // nil if nobody sings in it
+@property (nonatomic, strong, readonly) YTMUKTVSong *song;
 
 - (void)removeVoice; // For another try
 - (void)addVoice:(NSData *)voice until:(NSTimeInterval)end; // As it is recorded. What was replaced is judged again.

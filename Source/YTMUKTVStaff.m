@@ -2,20 +2,23 @@
 #import "YTMUPlayerIcons.h"
 #import "Headers/Localization.h"
 
-static const double kSpan = 800; // Values on one page
-static const double kBefore = 40; // Until its first note
+static const double kBefore = 35, kAfter = 45; // Values next to a page that can also be seen
+static const double kPreview = 200; // Until a page after an interlude
+static const int kLeastOnPage = 20; // Of a note that started before it
 static const double kGradeDelay = 35, kGradeTime = 115; // The voice arrives a bit later
 static const CGFloat kStaffHeight = 104, kRowHeight = 16, kSpacing = 8;
 
 typedef struct {
-    NSUInteger first, last; // Notes
-    double start, end; // Values, the end is when the next one is shown
+    NSUInteger first, last; // Notes that can be seen
+    double start; // Value
     float middle; // Pitch
 } Page;
 
 @interface YTMUKTVStaff ()
 @property (nonatomic, strong) YTMUKTVScore *score;
-@property (nonatomic, strong) NSData *pages;
+@property (nonatomic, strong) NSData *pages; // Only those with notes
+@property (nonatomic) double length; // Of each page
+@property (nonatomic) int measures;
 @property (nonatomic) float range; // Semitones that fit
 @end
 
@@ -29,30 +32,28 @@ typedef struct {
     NSUInteger count = score.noteCount;
     NSMutableData *pages = [NSMutableData data];
     float range = 0;
-    for (NSUInteger first = 0; first < count;) {
-        Page page = {.first = first, .last = first, .start = notes[first].start - kBefore};
-        while (page.last + 1 < count && notes[page.last + 1].end <= page.start + kSpan - kBefore / 2) page.last++;
-        if (page.last + 1 < count) {
-            // Better at a break than in the middle of a line
-            int widest = notes[page.last + 1].start - notes[page.last].end;
-            for (NSUInteger i = page.last; i > first && notes[i].start > page.start + kSpan * 0.45; i--) {
-                int gap = notes[i].start - notes[i - 1].end;
-                if (gap <= widest + 10) continue;
-                widest = gap;
-                page.last = i - 1;
+    double beat = 60 * YTMUKTVEnvelopeRate / MAX(30, score.song.tempo), start = YTMUKTVFindFirstPage(notes, count, beat, score.song.firstBeat * YTMUKTVEnvelopeRate);
+    self.measures = YTMUKTVMeasuresOfPage(beat);
+    self.length = 4 * beat * self.measures;
+    for (NSUInteger next = 0; next < count; start += self.length) {
+        double end = start + self.length;
+        BOOL hasNotes = NO;
+        for (NSUInteger i = next; i < count && notes[i].start < end; i++) hasNotes |= notes[i].start >= start || notes[i].end >= start + kLeastOnPage;
+        if (hasNotes) {
+            Page page = {.first = next, .start = start};
+            while (page.first > 0 && notes[page.first - 1].end > start - kBefore) page.first--;
+            page.last = page.first;
+            while (page.last + 1 < count && notes[page.last + 1].start < end + kAfter) page.last++;
+            float lowest = INFINITY, highest = -INFINITY;
+            for (NSUInteger i = page.first; i <= page.last; i++) {
+                lowest = MIN(lowest, notes[i].pitch);
+                highest = MAX(highest, notes[i].pitch);
             }
+            page.middle = (lowest + highest) / 2;
+            range = MAX(range, highest - lowest);
+            [pages appendBytes:&page length:sizeof(page)];
         }
-        float lowest = INFINITY, highest = -INFINITY;
-        for (NSUInteger i = page.first; i <= page.last; i++) {
-            lowest = MIN(lowest, notes[i].pitch);
-            highest = MAX(highest, notes[i].pitch);
-        }
-        page.middle = (lowest + highest) / 2;
-        range = MAX(range, highest - lowest);
-        double end = notes[page.last].end;
-        page.end = page.last + 1 < count ? MAX(end + 5, MIN(end + kGradeDelay + kGradeTime, notes[page.last + 1].start - 60)) : INFINITY;
-        [pages appendBytes:&page length:sizeof(page)];
-        first = page.last + 1;
+        while (next < count && notes[next].end <= end) next++;
     }
     self.pages = pages;
     self.range = MAX(12, MIN(22, range + 4));
@@ -167,8 +168,14 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
     const Page *pages = self.pages.bytes;
     NSUInteger count = self.pages.length / sizeof(Page), index = 0;
     double value = [self valueAtTime:time];
-    while (index + 1 < count && value >= pages[index].end) index++;
+    while (index + 1 < count && value >= pages[index + 1].start) index++;
     if (count == 0) return;
+    // During an interlude, until shortly before the next notes
+    BOOL isEmpty = index + 1 < count && value >= pages[index].start + self.length;
+    if (isEmpty && value >= pages[index + 1].start - kPreview) {
+        isEmpty = NO;
+        index++;
+    }
     Page page = pages[index];
 
     CGContextRef context = UIGraphicsGetCurrentContext();
@@ -178,13 +185,21 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
     CGFloat edge = 7 * scale, height = CGRectGetHeight(rect) - 2 * edge;
     for (int i = 0; i < kLines; i++) [[UIBezierPath bezierPathWithRect:CGRectMake(CGRectGetMinX(rect), CGRectGetMinY(rect) + edge + i * height / (kLines - 1), CGRectGetWidth(rect), 1)] fill];
 
-    CGFloat width = CGRectGetWidth(rect) / kSpan, row = height / self.range, thickness = MIN(9 * scale, MAX(5 * scale, row * 1.15));
+    if (isEmpty) {
+        CGContextRestoreGState(context);
+        return [self drawGradeInRect:rect atValue:value x:CGRectGetMidX(rect) scale:scale];
+    }
+
+    CGFloat width = CGRectGetWidth(rect) / (self.length + kBefore + kAfter), row = height / self.range, thickness = MIN(9 * scale, MAX(5 * scale, row * 1.15));
     CGFloat (^xOf)(double) = ^CGFloat(double position) {
-        return CGRectGetMinX(rect) + (position - page.start) * width;
+        return CGRectGetMinX(rect) + (position - page.start + kBefore) * width;
     };
     CGFloat (^yOf)(float) = ^CGFloat(float pitch) {
         return MAX(CGRectGetMinY(rect) + 2, MIN(CGRectGetMaxY(rect) - 2, CGRectGetMidY(rect) - (pitch - page.middle) * row));
     };
+
+    [[UIColor colorWithWhite:1.0 alpha:0.1] setFill];
+    for (int i = 0; i <= self.measures; i++) [[UIBezierPath bezierPathWithRect:CGRectMake(xOf(page.start + i * self.length / self.measures), CGRectGetMinY(rect) + edge, 1, height)] fill];
 
     NSInteger heard = MIN((NSInteger)score.count, (NSInteger)value);
     const uint8_t *isRight = score.isRight;
@@ -220,7 +235,7 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
     CGPoint last = CGPointZero;
     float lastPitch = NAN;
     NSUInteger note = page.first;
-    NSInteger firstValue = MAX(0, (NSInteger)page.start), end = MIN(heard, (NSInteger)(page.start + kSpan));
+    NSInteger firstValue = MAX(0, (NSInteger)(page.start - kBefore)), end = MIN(heard, (NSInteger)(page.start + self.length + kAfter));
     for (NSInteger i = firstValue; i < end; i++) {
         while (note < page.last && i > (score.notes[note].end + score.notes[note + 1].start) / 2) note++;
         if (isnan(pitches[i])) {

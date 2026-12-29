@@ -337,6 +337,34 @@ size_t YTMUKTVFindPhrases(const YTMUKTVNote *notes, size_t noteCount, YTMUKTVPhr
     return found;
 }
 
+int YTMUKTVMeasuresOfPage(double beat) {
+    const double shortest = 550;
+    int measures = 1;
+    while (measures < 16 && 4 * beat * measures < shortest) measures *= 2;
+    return measures;
+}
+
+double YTMUKTVFindFirstPage(const YTMUKTVNote *notes, size_t noteCount, double beat, double firstBeat) {
+    const double enough = 40; // Values of silence at the start of a page
+    int beats = 4 * YTMUKTVMeasuresOfPage(beat);
+    double length = beats * beat, best = -INFINITY, result = firstBeat;
+    for (int i = 0; i < beats && noteCount > 0; i++) {
+        double first = firstBeat + i * beat, sum = 0;
+        first -= ceil((first - notes[0].start) / length) * length; // Not after the first note
+        size_t note = 0;
+        for (double start = first + length; start < notes[noteCount - 1].end; start += length) {
+            while (note + 1 < noteCount && notes[note].end <= start) note++;
+            // The page before it still shows a note that nearly ended, and one may start a bit too early
+            if (notes[note].start >= start) sum += fmin(enough, notes[note].start - (note > 0 ? notes[note - 1].end : 0));
+            else sum -= fmin(enough, fmin(start - notes[note].start, notes[note].end - start));
+        }
+        if (sum <= best) continue;
+        best = sum;
+        result = first;
+    }
+    return result;
+}
+
 YTMUKTVGrade YTMUKTVGradeOf(YTMUKTVPhrase phrase, const YTMUKTVNote *notes, const YTMUKTVNoteResult *results) {
     float length = 0, right = 0;
     for (int32_t i = phrase.first; i <= phrase.last; i++) {

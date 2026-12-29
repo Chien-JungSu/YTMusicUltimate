@@ -47,6 +47,10 @@ typedef struct {
     int32_t first, last; // Notes
 } YTMUKTVPhrase;
 size_t YTMUKTVFindPhrases(const YTMUKTVNote *notes, size_t noteCount, YTMUKTVPhrase *phrases); // Space for noteCount
+// Pages with the same number of measures for the whole song. Their length in measures of four beats, so that a page
+// takes a few seconds, and where the first one starts, on a beat and not in the middle of notes. Both in values.
+int YTMUKTVMeasuresOfPage(double beat);
+double YTMUKTVFindFirstPage(const YTMUKTVNote *notes, size_t noteCount, double beat, double firstBeat);
 typedef enum {
     YTMUKTVGradeNone,
     YTMUKTVGradeGood,

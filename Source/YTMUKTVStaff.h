@@ -2,7 +2,7 @@
 #import "YTMUKTVScore.h"
 
 // The notes of the song as bars, what was right of them, and the voice as a line. Like in Japanese karaoke bars,
-// a few seconds at once stay where they are, and a line moves over them. Draws into the current context, on any
+// a few measures at once stay where they are, and a line moves over them. It is only empty while nobody sings. Draws into the current context, on any
 // thread if nothing changes the score meanwhile.
 @interface YTMUKTVStaff : NSObject
 - (instancetype)initWithScore:(YTMUKTVScore *)score;
