@@ -5,10 +5,20 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2026-12-29
+
+### Added
+- **Timing of the lyrics**: if they are too early or too late, the clock on the lyrics page moves all of them. A tap on a line means that it is heard now, and − and + move them by a tenth of a second. It is saved with the lyrics, and also used for the current line in the players, picture in picture, shared videos and karaoke mode.
+
+### Changed
+- With Liquid Glass, the buttons on the lyrics page are behind a single one that opens them. Any touch next to them closes them, also one that scrolls.
+- Lyrics keep their times if the song is up to 30 seconds longer or shorter than the version they were made for, instead of 3. Those that fit are still preferred. Lyrics that are chosen by hand always keep them.
+- Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
+
 ## 2026-12-28
 
 ### Added
-- **KTV mode** (iOS 16.2 and later): the microphone on the lyrics page opens a page for singing a song, if its lyrics have times. It works for songs that are downloaded and for those that are played online, and everything is done on the device.
+- **Karaoke mode** (iOS 16.2 and later): the microphone on the lyrics page opens a page for singing a song, if its lyrics have times. It works for songs that are downloaded and for those that are played online, and everything is done on the device.
   - The part is chosen on a picture of the song, in steps of a tenth of a second, or by its first and last line. The lyrics can be moved if they don't fit the music, also by tapping when a word is heard.
   - A metronome counts 4 or 8 beats before the recording starts. Its tempo is found in the song, and can be changed by hand or by tapping along.
   - While singing, a slider changes how loud the original vocals are, which only the user hears. After a pause, a tap on a line goes on from there and replaces what was recorded after it.

@@ -12,6 +12,7 @@
 + (UIView *)cardAround:(UIView *)content;
 + (void)pin:(UIView *)view to:(UIView *)container insets:(UIEdgeInsets)insets; // Adds it
 + (NSString *)textOfTime:(NSTimeInterval)time hasTenths:(BOOL)hasTenths;
++ (NSString *)textOfDelay:(NSTimeInterval)delay; // "0.30 s later"
 @end
 
 // One of a few options

@@ -52,6 +52,7 @@ typedef struct {
 
 // When the lyrics are sung
 @property (nonatomic) NSTimeInterval lyricsDelay;
+@property (nonatomic, copy) void (^didMoveLyrics)(NSTimeInterval delay); // To save it
 - (NSTimeInterval)startOfLine:(NSUInteger)line;
 - (NSTimeInterval)endOfLine:(NSUInteger)line; // Of the voice, if the vocals are known
 - (CGFloat)progressOfLine:(NSUInteger)line atTime:(NSTimeInterval)time;

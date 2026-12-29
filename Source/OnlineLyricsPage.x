@@ -76,14 +76,14 @@ static const NSTimeInterval kInterval = 0.25;
     if (lyrics) status = nil;
     if (lyrics == self.lyrics && (status == self.status || [status isEqualToString:self.status])) return;
 
-    // They are also loaded again for another reading, which must not scroll to the top
+    // They are also loaded again for another reading or offset, which must not scroll to the top
     BOOL isSame = lyrics && self.lyrics && lyrics.isSynced == self.lyrics.isSynced;
-    for (NSString *key in @[@"text", @"time"]) {
+    for (NSString *key in @[@"text", @"savedTime"]) {
         isSame = isSame && [[lyrics.lines valueForKey:key] isEqualToArray:[self.lyrics.lines valueForKey:key]];
     }
     self.lyrics = lyrics;
     self.status = status;
-    if (isSame) return;
+    if (isSame) return [self.lyricsView reloadLyrics];
     [self.lyricsView showLyrics:lyrics];
     if (status) [self.lyricsView showStatus:status];
 }

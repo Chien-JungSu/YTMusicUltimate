@@ -94,6 +94,8 @@
 "READING_HINT" = "Hold a line to correct a reading";
 "SHARE_LYRICS" = "Share lyrics";
 "SHARE_LYRICS_HINT" = "Tap the lines to share";
+"RESET" = "Reset";
+"LYRICS_TIME_HINT" = "Tap a line when you hear it, or use − and +";
 "SHARE_LYRICS_LIMIT" = "%ld lines at most";
 "SAVE_IMAGE" = "Save image";
 "SAVE_IMAGE_FAILED" = "Couldn't save the image";
@@ -104,7 +106,7 @@
 "VIDEO_FAILED_DESC" = "Keep the app open meanwhile, and check your connection if the song isn't downloaded.";
 "VIDEO_HINT" = "Drag the lyrics to choose the start";
 "VIDEO_SONG_FAILED" = "The song couldn't be loaded. Check your connection, or play it for a moment first.";
-"KTV" = "KTV mode";
+"KTV" = "Karaoke Mode";
 "KTV_COVER" = "Karaoke cover";
 "KTV_COVER_BY" = "Cover: %@";
 "KTV_SINGER" = "Your name (optional)";

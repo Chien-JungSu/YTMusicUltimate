@@ -140,11 +140,6 @@ static UIView *spacer(void) {
     return view;
 }
 
-static NSString *delayText(NSTimeInterval delay) {
-    if (fabs(delay) < 0.005) return LOC(@"KTV_ON_TIME");
-    return [NSString stringWithFormat:LOC(delay > 0 ? @"KTV_LATER" : @"KTV_EARLIER"), fabs(delay)];
-}
-
 #pragma mark - Preparing
 
 typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
@@ -457,7 +452,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     self.startLabel.text = [YTMUKTVControls textOfTime:self.song.start hasTenths:YES];
     self.endLabel.text = [YTMUKTVControls textOfTime:self.song.end hasTenths:YES];
     self.totalLabel.text = [NSString stringWithFormat:LOC(@"KTV_TOTAL"), [YTMUKTVControls textOfTime:self.song.end - self.song.start hasTenths:NO]];
-    self.delayLabel.text = delayText(self.song.lyricsDelay);
+    self.delayLabel.text = [YTMUKTVControls textOfDelay:self.song.lyricsDelay];
     self.tempoLabel.text = self.song.tempo > 0 ? [NSString stringWithFormat:@"%g BPM", self.song.tempo] : @"– BPM";
     [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewLyrics ? @"KTV_STOP" : @"KTV_PREVIEW") icon:self.preview == YTMUKTVPreviewLyrics ? @"stop.fill" : @"play.fill" ofButton:self.lyricsButton];
     [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewBeat ? @"KTV_STOP" : @"KTV_PREVIEW_BEAT") icon:self.preview == YTMUKTVPreviewBeat ? @"stop.fill" : @"metronome" ofButton:self.beatButton];

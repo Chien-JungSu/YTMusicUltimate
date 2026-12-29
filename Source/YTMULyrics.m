@@ -5,16 +5,23 @@
 #import <AVFoundation/AVFoundation.h>
 
 NSString *const YTMULyricsDidSave = @"YTMULyricsDidSave";
+NSString *const YTMULyricsDidMove = @"YTMULyricsDidMove";
 
 // Kana, han and hangul, which are written without spaces
 #define CJK @"\\u2e80-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff"
 
-// Lyrics of a version with another length would be shown at the wrong time
-static const NSTimeInterval kMaxDifference = 3;
+// The times of a version with about the same length fit. Those of others may be wrong, for example if a video
+// has an intro, but the user can move them.
+static const NSTimeInterval kFittingDifference = 3;
+static const NSTimeInterval kMaxDifference = 30;
+static const NSTimeInterval kMaxDifferenceOfPart = 10; // If only a part of the title is the same
+static const NSTimeInterval kMaxOffset = 600;
 
 // Readings are lines like [ytmu-reading:運命=さだめ] in the lyrics, or in the settings for all songs
 static NSString *const kReadingTag = @"[ytmu-reading:";
 static NSString *const kReadingsKey = @"YTMUltimateLyricsReadings";
+
+static NSString *const kOffsetTag = @"[ytmu-offset:"; // In seconds
 
 // In romanized lyrics that stay, because they were chosen by hand or there are no others
 static NSString *const kKeepTag = @"[ytmu-keep]";
@@ -138,6 +145,13 @@ static NSTimeInterval durationOf(NSDictionary *result) {
     return [result[@"duration"] isKindOfClass:[NSNumber class]] ? [result[@"duration"] doubleValue] : 0;
 }
 
+// 2 if it has times that fit, 1 if they may have to be moved, 0 if it has none for this length
+static NSInteger timesRank(NSDictionary *result, NSTimeInterval duration) {
+    if (stringValue(result, @"syncedLyrics").length == 0) return 0;
+    NSTimeInterval difference = fabs(durationOf(result) - duration);
+    return difference <= kFittingDifference ? 2 : difference <= kMaxDifference ? 1 : 0;
+}
+
 // nil without a connection. Must not be called on the main thread.
 static id responseOf(NSURLRequest *request) {
     static NSURLSession *session; // Without the cookies of the app
@@ -214,16 +228,16 @@ static NSDictionary *bestResult(NSString *artist, NSString *otherArtist, NSStrin
             NSInteger rank = titleRank(stringValue(result, @"trackName"), foundArtist, title, titles);
             // Those with the original text often have the Japanese title too
             if (rank < 0 && skippedRomanized && containsTitle(stringValue(result, @"trackName"), titles)) rank = 0;
-            if (rank < 0 || (rank == 0 && difference > kMaxDifference) || !(isSameArtist(foundArtist, artist, title) || (otherArtist.length > 0 && isSameArtist(foundArtist, otherArtist, title)))) continue;
+            if (rank < 0 || (rank == 0 && difference > kMaxDifferenceOfPart) || !(isSameArtist(foundArtist, artist, title) || (otherArtist.length > 0 && isSameArtist(foundArtist, otherArtist, title)))) continue;
             if (isRomanized(result)) {
                 if (!skippedRomanized) [queries addObject:@{@"q": [NSString stringWithFormat:@"%@ %@", artist, titles.lastObject]}];
                 skippedRomanized = YES;
                 continue;
             }
 
-            // Synced lyrics that fit, then the better title, then the closer length
-            BOOL isSynced = difference <= kMaxDifference && stringValue(result, @"syncedLyrics").length > 0;
-            double score = (isSynced ? 10 : 0) + rank + 1 / (1 + difference);
+            // Synced lyrics that fit, then those that may have to be moved, then the better title, then the closer length
+            NSInteger times = timesRank(result, duration);
+            double score = (times == 2 ? 10 : times == 1 && rank > 0 ? 5 : 0) + rank + 1 / (1 + difference);
             if (score > bestScore) {
                 best = result;
                 bestScore = score;
@@ -288,14 +302,15 @@ static id youTubeWebResponse(NSString *endpoint, NSDictionary *parameters) {
 }
 
 // The app translates titles to its language, but the search of YouTube Music understands them.
-// nil if unknown, otherwise with "id", "artist" and "title".
-static NSDictionary<NSString *, NSString *> *youTubeSong(NSString *artist, NSString *title, NSTimeInterval duration) {
+// nil if unknown, otherwise with "id", "artist", "title" and "duration". One with the same length is preferred.
+static NSDictionary *youTubeSong(NSString *artist, NSString *title, NSTimeInterval duration) {
     NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
     collectItems(youTubeWebResponse(@"search", @{
         @"query": [NSString stringWithFormat:@"%@ %@", artist, title],
         @"params": @"EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D" // Only songs
     }), items);
 
+    NSDictionary *other;
     for (NSUInteger i = 0; i < MIN(items.count, 5); i++) {
         NSArray *columns = items[i][@"flexColumns"];
         if (![columns isKindOfClass:[NSArray class]] || columns.count < 2) continue;
@@ -303,15 +318,21 @@ static NSDictionary<NSString *, NSString *> *youTubeSong(NSString *artist, NSStr
         // "Artist • Album • 4:22"
         NSArray<NSString *> *details = [textOfRuns(columns[1]) componentsSeparatedByString:@" • "];
         NSArray<NSString *> *time = [details.lastObject componentsSeparatedByString:@":"];
-        if (details.count < 2 || time.count != 2 || fabs(time[0].doubleValue * 60 + time[1].doubleValue - duration) > 2) continue;
+        if (details.count < 2 || time.count != 2) continue;
+        NSTimeInterval foundDuration = time[0].doubleValue * 60 + time[1].doubleValue, difference = fabs(foundDuration - duration);
+        NSString *foundTitle = textOfRuns(columns[0]);
+        if (difference > kMaxDifference || foundTitle.length == 0) continue;
 
         // The title may be in another language, but then only the first one is likely the right song
-        NSString *foundTitle = textOfRuns(columns[0]);
-        if (foundTitle.length == 0 || (i > 0 && !containsTitle(foundTitle, possibleTitles(title)))) continue;
+        BOOL hasTitle = containsTitle(foundTitle, possibleTitles(title)), hasDuration = difference <= 2;
+        if (!hasTitle && (i > 0 || !hasDuration)) continue;
+        if (!hasDuration && (other || !isSameArtist(details[0], artist, title))) continue;
         id videoID = [items[i] valueForKeyPath:@"playlistItemData.videoId"];
-        return @{@"id": [videoID isKindOfClass:[NSString class]] ? videoID : @"", @"artist": details[0], @"title": foundTitle};
+        NSDictionary *song = @{@"id": [videoID isKindOfClass:[NSString class]] ? videoID : @"", @"artist": details[0], @"title": foundTitle, @"duration": hasDuration ? @(duration) : @(foundDuration)};
+        if (hasDuration) return song;
+        other = song;
     }
-    return nil;
+    return other;
 }
 
 static id firstValue(id json, NSString *key, BOOL (^test)(id value)) {
@@ -548,6 +569,18 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     return [YTMULyrics lyricsAtURL:self.url] ?: self;
 }
 
+// Instead of the lines that start with the tag, nil only removes them
+- (BOOL)saveLine:(NSString *)newLine forTag:(NSString *)tag {
+    NSString *text = [NSString stringWithContentsOfURL:self.url encoding:NSUTF8StringEncoding error:nil];
+    if (!text) return NO;
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if (![line hasPrefix:tag]) [lines addObject:line];
+    }
+    if (newLine) [lines addObject:newLine];
+    return [[lines componentsJoinedByString:@"\n"] writeToURL:self.url atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 - (instancetype)initWithText:(NSString *)text {
     self = [super init];
     if (!self) return nil;
@@ -560,6 +593,10 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 
     for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
         if ([line isEqualToString:kKeepTag]) continue;
+        if ([line hasPrefix:kOffsetTag]) {
+            _offset = [line substringFromIndex:kOffsetTag.length].doubleValue;
+            continue;
+        }
         if ([line hasPrefix:kReadingTag]) {
             NSString *pair = [line substringFromIndex:kReadingTag.length];
             NSArray<NSString *> *parts = [[pair stringByReplacingOccurrencesOfString:@"]" withString:@""] componentsSeparatedByString:@"="];
@@ -573,7 +610,7 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 
         for (NSTextCheckingResult *tag in tags) {
             YTMULyricsLine *syncedLine = [[YTMULyricsLine alloc] init];
-            syncedLine.time = [line substringWithRange:[tag rangeAtIndex:1]].doubleValue * 60 + [line substringWithRange:[tag rangeAtIndex:2]].doubleValue;
+            syncedLine.savedTime = [line substringWithRange:[tag rangeAtIndex:1]].doubleValue * 60 + [line substringWithRange:[tag rangeAtIndex:2]].doubleValue;
             syncedLine.text = lineText;
             [syncedLines addObject:syncedLine];
         }
@@ -586,12 +623,22 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 
     _isSynced = syncedLines.count > 0;
     [syncedLines sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(YTMULyricsLine *a, YTMULyricsLine *b) {
-        return a.time < b.time ? NSOrderedAscending : a.time > b.time ? NSOrderedDescending : NSOrderedSame;
+        return a.savedTime < b.savedTime ? NSOrderedAscending : a.savedTime > b.savedTime ? NSOrderedDescending : NSOrderedSame;
     }];
+    for (YTMULyricsLine *line in syncedLines) line.time = line.savedTime + _offset;
     _lines = [_isSynced ? syncedLines : plainLines copy];
     _isJapanese = [YTMUJapanese isJapanese:[[_lines valueForKey:@"text"] componentsJoinedByString:@"\n"]];
     _readings = [readings copy];
     return self;
+}
+
+- (void)setOffset:(NSTimeInterval)offset {
+    offset = round(MAX(-kMaxOffset, MIN(kMaxOffset, offset)) * 100) / 100;
+    if (offset == _offset || !self.isSynced) return;
+    _offset = offset;
+    for (YTMULyricsLine *line in self.lines) line.time = line.savedTime + offset;
+    [self saveLine:offset != 0 ? [NSString stringWithFormat:@"%@%.2f]", kOffsetTag, offset] : nil forTag:kOffsetTag];
+    [[NSNotificationCenter defaultCenter] postNotificationName:YTMULyricsDidMove object:self];
 }
 
 - (NSInteger)lineIndexAtTime:(NSTimeInterval)time {
@@ -638,20 +685,10 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 }
 
 - (BOOL)setReading:(NSString *)reading forWord:(NSString *)word {
-    NSString *text = [NSString stringWithContentsOfURL:self.url encoding:NSUTF8StringEncoding error:nil];
-    if (!text) return NO;
-
     NSString *tag = [NSString stringWithFormat:@"%@%@=", kReadingTag, word];
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
-        if (![line hasPrefix:tag]) [lines addObject:line];
-    }
-    if (reading) {
-        [lines addObject:[NSString stringWithFormat:@"%@%@]", tag, reading]];
-    } else {
-        [YTMULyrics saveReadingInAllSongs:nil forWord:word];
-    }
-    return [[lines componentsJoinedByString:@"\n"] writeToURL:self.url atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    if (![self saveLine:reading ? [NSString stringWithFormat:@"%@%@]", tag, reading] : nil forTag:tag]) return NO;
+    if (!reading) [YTMULyrics saveReadingInAllSongs:nil forWord:word];
+    return YES;
 }
 
 - (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word {
@@ -686,21 +723,21 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     return queue;
 }
 
-static NSString *textOfResult(NSDictionary *result, NSTimeInterval duration) {
+static NSString *textOfResult(NSDictionary *result, BOOL hasTimes) {
     NSString *syncedText = stringValue(result, @"syncedLyrics");
     NSString *plainText = stringValue(result, @"plainLyrics");
-    if (syncedText.length > 0 && fabs(durationOf(result) - duration) <= kMaxDifference) return syncedText;
+    if (syncedText.length > 0 && hasTimes) return syncedText;
     if (plainText.length > 0) return plainText;
     return stringWithoutPattern(@"(?m)^(\\s*\\[[\\d:.]+\\])+[ \\t]*", syncedText);
 }
 
 // The best of all sources. Without a videoID, a video of the song is searched.
 static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *title, NSTimeInterval duration, BOOL *failed) {
-    NSDictionary<NSString *, NSString *> *original;
+    NSDictionary *original;
     if (!videoID) original = youTubeSong(artist, title, duration);
-    NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
+    NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, videoID ? duration : durationOf(original));
     if (youTube && isRomanized(youTube)) youTube = nil;
-    if (stringValue(youTube, @"syncedLyrics").length > 0) return youTube;
+    if (timesRank(youTube, duration) == 2) return youTube;
 
     BOOL isSynced = NO;
     NSDictionary *otherResult = bestResult(artist, nil, title, duration, &isSynced, failed);
@@ -708,12 +745,12 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
         if (videoID) original = youTubeSong(artist, title, duration);
         if (original && ![tokens(original[@"title"]) isEqualToSet:tokens(title)]) {
             NSDictionary *originalResult = bestResult(original[@"artist"], artist, original[@"title"], duration, &isSynced, failed);
-            if (originalResult && (isSynced || !otherResult)) otherResult = originalResult;
+            if (originalResult && (isSynced || !otherResult || timesRank(originalResult, duration) > timesRank(otherResult, duration))) otherResult = originalResult;
         }
         if (!youTube && !otherResult && !*failed) otherResult = bestResultForCover(title, duration, failed);
         if (!youTube && !otherResult && !*failed && original) otherResult = bestResultForCover(original[@"title"], duration, failed);
     }
-    return isSynced || !youTube ? otherResult : youTube;
+    return !youTube || timesRank(otherResult, duration) > timesRank(youTube, duration) ? otherResult : youTube;
 }
 
 + (void)fetchForSong:(YTMUOfflineSong *)song completion:(void (^)(YTMULyricsResult))completion {
@@ -730,7 +767,7 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
         dispatch_async(dispatch_get_main_queue(), ^{
             if (![self shouldFetchForSong:song]) { // Chosen by hand in the meantime
                 completion(YTMULyricsFound);
-            } else if (result && [self saveText:textOfResult(result, duration) forSong:song]) {
+            } else if (result && [self saveText:textOfResult(result, timesRank(result, duration) > 0) forSong:song]) {
                 completion(YTMULyricsFound);
             } else {
                 if (!failed && !result) [self keepLyricsOfSong:song];
@@ -772,7 +809,7 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
         NSDictionary *result = bestOfAll(source.videoID, source.artist, source.title, source.duration, &failed);
         dispatch_async(dispatch_get_main_queue(), ^{
             BOOL isChosen = [self cachedForVideoID:source.videoID] != nil; // By hand in the meantime
-            BOOL isFound = isChosen || (result && [self saveText:textOfResult(result, source.duration) forVideoID:source.videoID]);
+            BOOL isFound = isChosen || (result && [self saveText:textOfResult(result, timesRank(result, source.duration) > 0) forVideoID:source.videoID]);
             completion(isFound ? YTMULyricsFound : failed ? YTMULyricsFailed : YTMULyricsNotFound);
         });
     });
@@ -785,9 +822,9 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
 
     dispatch_async([self requestQueue], ^{
         NSTimeInterval duration = source.duration;
-        NSDictionary<NSString *, NSString *> *original;
+        NSDictionary *original;
         if (!videoID) original = youTubeSong(artist, title, duration);
-        NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, duration);
+        NSDictionary *youTube = youTubeResult(videoID ?: original[@"id"], artist, title, videoID ? duration : durationOf(original));
 
         NSArray *found = results(@{@"q": query});
         if (found && found.count == 0) {
@@ -811,7 +848,7 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
 }
 
 + (BOOL)saveResult:(NSDictionary *)result forSource:(YTMULyricsSource *)source {
-    NSString *text = textOfResult(result, source.duration);
+    NSString *text = textOfResult(result, YES); // The user sees the length, and can move them
     if (isRomanized(result)) text = [text stringByAppendingFormat:@"\n%@", kKeepTag];
     return source.song ? [self saveText:text forSong:source.song] : [self saveText:text forVideoID:source.videoID];
 }
@@ -829,6 +866,10 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
 + (void)downloadForName:(NSString *)name {
     YTMUOfflineSong *song = [YTMUOfflineLibrary songForName:name];
     if (!song || ![self shouldFetchForSong:song]) return;
+    // Those that were already shown online, with what the user changed
+    NSString *videoID = [YTMUAutoDownloader videoIDForName:name];
+    NSString *text = videoID ? [NSString stringWithContentsOfURL:[self cacheURLForVideoID:videoID] encoding:NSUTF8StringEncoding error:nil] : nil;
+    if (text && [self saveText:text forSong:song] && ![self shouldFetchForSong:song]) return;
     [self fetchForSong:song completion:^(YTMULyricsResult result) {}];
 }
 

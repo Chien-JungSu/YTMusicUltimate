@@ -45,9 +45,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     _directory = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[@"ytmu_ktv_" stringByAppendingString:[NSUUID UUID].UUIDString]];
     NSNumber *countIn = [[NSUserDefaults standardUserDefaults] objectForKey:kCountInKey];
     _countIn = countIn ? countIn.integerValue : 4;
-    NSDictionary *settings = [self settings];
-    _lyricsDelay = [settings[@"delay"] doubleValue];
-    _tempo = [settings[@"tempo"] doubleValue];
+    _tempo = [[self settings][@"tempo"] doubleValue];
     return self;
 }
 
@@ -304,8 +302,8 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 #pragma mark - Lyrics
 
 - (void)setLyricsDelay:(NSTimeInterval)lyricsDelay {
-    _lyricsDelay = round(MAX(-10, MIN(10, lyricsDelay)) * 100) / 100;
-    [self remember:@(_lyricsDelay) forKey:@"delay"];
+    _lyricsDelay = round(lyricsDelay * 100) / 100;
+    if (self.didMoveLyrics) self.didMoveLyrics(_lyricsDelay);
 }
 
 - (NSTimeInterval)startOfLine:(NSUInteger)line {

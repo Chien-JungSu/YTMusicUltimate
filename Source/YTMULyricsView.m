@@ -4,6 +4,7 @@
 #import "YTMULyricsCard.h"
 #import "YTMULyricsVideo.h"
 #import "YTMUKTV.h"
+#import "YTMUKTVControls.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUNowLyrics.h"
@@ -16,6 +17,7 @@ static const CGFloat kOptionsHeight = 32;
 static const CGFloat kLineMargin = 11;
 static const CGFloat kFadeHeight = 28;
 static const CGFloat kGlassOptionSize = 44;
+static const CGFloat kGlassOptionSpacing = 6; // All of them fit next to each other
 static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 @interface YTMUJapaneseLyricsCell : UITableViewCell
@@ -64,7 +66,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 @end
 
-@interface YTMULyricsView () <UITableViewDataSource, UITableViewDelegate>
+@interface YTMULyricsView () <UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *searchButton;
@@ -77,8 +79,12 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 @property (nonatomic, strong) NSLayoutConstraint *tableTop;
 @property (nonatomic, strong) NSLayoutConstraint *statusCenter;
 @property (nonatomic, strong) UIButton *singButton;
+@property (nonatomic, strong) UIButton *adjustButton;
 @property (nonatomic, strong) UIStackView *glassOptions; // The buttons with their own glass each, instead of the options
-@property (nonatomic, copy) NSArray<UIView *> *japaneseGlassOptions; // The others are there for all lyrics
+@property (nonatomic, strong) UIButton *expandButton; // The only one that is always there
+@property (nonatomic) BOOL isExpanded;
+@property (nonatomic, strong) UIGestureRecognizer *touchObserver; // Of the window
+@property (nonatomic) BOOL didCollapseWithTouch; // The current one, which does nothing else then
 @property (nonatomic, strong) UIView *toast;
 @property (nonatomic, strong) NSLayoutConstraint *glassOptionsBottom;
 @property (nonatomic, strong) UIView *fadingView; // Contains the table
@@ -91,6 +97,10 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 @property (nonatomic, strong) UIStackView *selectionBar;
 @property (nonatomic, strong) UIButton *shareButton;
 @property (nonatomic, strong) NSLayoutConstraint *selectionBarBottom;
+@property (nonatomic) BOOL isAdjusting; // The times
+@property (nonatomic, strong) UIStackView *adjustBar;
+@property (nonatomic, strong) UIButton *offsetButton;
+@property (nonatomic, strong) NSLayoutConstraint *adjustBarBottom;
 @end
 
 @implementation YTMULyricsView
@@ -122,13 +132,14 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.romajiButton = [self optionWithTitle:@"Aa" isOn:YTMUJapanese.showsRomaji];
     self.furiganaButton.accessibilityLabel = LOC(@"FURIGANA");
     self.romajiButton.accessibilityLabel = LOC(@"ROMAJI");
-    self.singButton = [self optionWithTitle:nil isOn:NO];
-    [self.singButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
-    [self.singButton addTarget:self action:@selector(sing) forControlEvents:UIControlEventTouchUpInside];
-    [self.singButton setImage:[UIImage systemImageNamed:@"music.mic" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
-    self.singButton.tintColor = [UIColor whiteColor];
-    self.singButton.accessibilityLabel = LOC(@"KTV");
-    self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton, self.singButton]];
+    self.adjustButton = [self optionWithIcon:@"timer" size:14 label:LOC(@"KTV_LYRICS_TIME") action:@selector(startAdjusting)];
+    self.singButton = [self optionWithIcon:@"music.mic" size:14 label:LOC(@"KTV") action:@selector(sing)];
+    for (UIButton *button in @[self.adjustButton, self.singButton]) {
+        button.contentEdgeInsets = self.romajiButton.contentEdgeInsets;
+        button.layer.cornerRadius = kOptionsHeight / 2;
+        button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.15];
+    }
+    self.options = [[UIStackView alloc] initWithArrangedSubviews:@[self.furiganaButton, self.romajiButton, self.adjustButton, self.singButton]];
     self.options.spacing = 8;
     self.options.distribution = UIStackViewDistributionFillEqually;
     self.options.hidden = YES;
@@ -160,7 +171,12 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lyricsDidMove:) name:YTMULyricsDidMove object:nil];
     return self;
+}
+
+- (void)dealloc {
+    [_touchObserver.view removeGestureRecognizer:_touchObserver];
 }
 
 - (UIScrollView *)scrollView {
@@ -193,24 +209,27 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
     [self.options removeFromSuperview];
     self.glassOptions = [[UIStackView alloc] init];
-    self.glassOptions.spacing = 12;
+    self.glassOptions.spacing = kGlassOptionSpacing;
     self.glassOptions.translatesAutoresizingMaskIntoConstraints = NO;
     // Next to them instead of below the last line, where it ends up behind them
-    UIButton *shareButton = [self glassOptionWithIcon:@"square.and.arrow.up" label:LOC(@"SHARE_LYRICS") action:@selector(chooseLinesToShare)];
-    UIButton *searchButton = [self glassOptionWithIcon:@"magnifyingglass" label:LOC(@"CHOOSE_LYRICS") action:@selector(chooseLyrics)];
-    self.singButton = [self glassOptionWithIcon:@"music.mic" label:LOC(@"KTV") action:@selector(sing)];
+    UIButton *shareButton = [self optionWithIcon:@"square.and.arrow.up" size:16 label:LOC(@"SHARE_LYRICS") action:@selector(chooseLinesToShare)];
+    UIButton *searchButton = [self optionWithIcon:@"magnifyingglass" size:16 label:LOC(@"CHOOSE_LYRICS") action:@selector(chooseLyrics)];
+    self.singButton = [self optionWithIcon:@"music.mic" size:16 label:LOC(@"KTV") action:@selector(sing)];
+    self.adjustButton = [self optionWithIcon:@"timer" size:16 label:LOC(@"KTV_LYRICS_TIME") action:@selector(startAdjusting)];
+    self.expandButton = [self optionWithIcon:@"chevron.left" size:16 label:LOC(@"MORE") action:@selector(toggleExpanded)];
     self.changeButton = nil;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, kGlassOptionSize + 20)]; // The last line can be scrolled above them
 
-    for (UIButton *button in @[self.singButton, shareButton, searchButton, self.furiganaButton, self.romajiButton]) {
+    for (UIButton *button in @[self.singButton, self.adjustButton, shareButton, searchButton, self.furiganaButton, self.romajiButton, self.expandButton]) {
         button.layer.cornerRadius = kGlassOptionSize / 2;
         button.contentEdgeInsets = UIEdgeInsetsZero;
         button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-        [button.widthAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
+        NSLayoutConstraint *width = [button.widthAnchor constraintEqualToConstant:kGlassOptionSize];
+        width.priority = UILayoutPriorityRequired - 1; // Hidden ones have none
+        width.active = YES;
         [button.heightAnchor constraintEqualToConstant:kGlassOptionSize].active = YES;
         [self.glassOptions addArrangedSubview:[YTMUGlass viewAround:button insets:UIEdgeInsetsZero]];
     }
-    self.japaneseGlassOptions = [self.glassOptions.arrangedSubviews subarrayWithRange:NSMakeRange(3, 2)];
     [self updateGlassOptions];
     [self addSubview:self.glassOptions];
     self.glassOptionsBottom = [self.glassOptions.bottomAnchor constraintEqualToAnchor:self.bottomAnchor];
@@ -221,11 +240,12 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     ]];
     [self updateOption:self.furiganaButton isOn:YTMUJapanese.showsFurigana];
     [self updateOption:self.romajiButton isOn:YTMUJapanese.showsRomaji];
+    [self observeTouches];
 }
 
-- (UIButton *)glassOptionWithIcon:(NSString *)icon label:(NSString *)label action:(SEL)action {
+- (UIButton *)optionWithIcon:(NSString *)icon size:(CGFloat)size label:(NSString *)label action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setImage:[UIImage systemImageNamed:icon withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:icon withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
     button.tintColor = [UIColor whiteColor];
     button.accessibilityLabel = label;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
@@ -233,9 +253,56 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 }
 
 - (void)updateGlassOptions {
-    self.glassOptions.hidden = !self.lyrics || self.tableView.hidden || self.selectedLines;
-    self.glassOptions.arrangedSubviews.firstObject.hidden = !self.canSing;
-    for (UIView *view in self.japaneseGlassOptions) view.hidden = !self.lyrics.isJapanese;
+    if (!self.glassOptions) return;
+    self.glassOptions.hidden = !self.lyrics || self.tableView.hidden || self.selectedLines || self.isAdjusting;
+    BOOL isSynced = self.lyrics.isSynced, isJapanese = self.lyrics.isJapanese;
+    NSArray<NSNumber *> *areAvailable = @[@(self.canSing), @(isSynced), @YES, @YES, @(isJapanese), @(isJapanese)]; // In the same order
+    [areAvailable enumerateObjectsUsingBlock:^(NSNumber *isAvailable, NSUInteger index, BOOL *stop) {
+        UIView *view = self.glassOptions.arrangedSubviews[index];
+        BOOL isHidden = !self.isExpanded || !isAvailable.boolValue;
+        if (view.hidden != isHidden) view.hidden = isHidden; // Stacks count how often it is set
+        // Glass can't be faded, but what is on it
+        ((UIVisualEffectView *)view).contentView.subviews.firstObject.alpha = isHidden ? 0 : 1;
+    }];
+}
+
+- (void)toggleExpanded {
+    self.isExpanded = !self.isExpanded;
+}
+
+- (void)setIsExpanded:(BOOL)isExpanded {
+    if (isExpanded == _isExpanded || !self.glassOptions) return;
+    _isExpanded = isExpanded;
+    [self.expandButton setImage:[UIImage systemImageNamed:isExpanded ? @"chevron.right" : @"chevron.left" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    [self layoutIfNeeded];
+    [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        [self updateGlassOptions];
+        [self layoutIfNeeded];
+    } completion:nil];
+}
+
+// Any touch next to the options closes them, also one that scrolls or that is for the controls of the player
+- (void)observeTouches {
+    [self.touchObserver.view removeGestureRecognizer:self.touchObserver];
+    if (!self.glassOptions || !self.window) return;
+    if (!self.touchObserver) {
+        self.touchObserver = [[UITapGestureRecognizer alloc] init];
+        self.touchObserver.delegate = self;
+    }
+    [self.window addGestureRecognizer:self.touchObserver];
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self observeTouches];
+    if (!self.window) self.isExpanded = NO;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    if (recognizer != self.touchObserver) return YES;
+    self.didCollapseWithTouch = self.isExpanded && !CGRectContainsPoint(self.glassOptions.bounds, [touch locationInView:self.glassOptions]);
+    if (self.didCollapseWithTouch) self.isExpanded = NO;
+    return NO; // It only watches
 }
 
 - (void)setBottomInset:(CGFloat)bottomInset {
@@ -245,6 +312,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.statusCenter.constant = -bottomInset / 2;
     self.glassOptionsBottom.constant = -bottomInset - 10;
     self.selectionBarBottom.constant = -bottomInset - 10;
+    self.adjustBarBottom.constant = -bottomInset - 10;
 }
 
 - (UIButton *)buttonWithFrame:(CGRect)frame {
@@ -351,7 +419,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 // Corrects the readings of a Japanese line, or chooses it for sharing
 - (void)didHoldLine:(UILongPressGestureRecognizer *)recognizer {
-    if (recognizer.state != UIGestureRecognizerStateBegan || self.selectedLines) return;
+    if (recognizer.state != UIGestureRecognizerStateBegan || self.selectedLines || self.isAdjusting) return;
     NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:[recognizer locationInView:self.tableView]];
     if (!indexPath) return;
 
@@ -411,6 +479,8 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 - (void)startSelectionAtLine:(NSInteger)line {
     if (!self.lyrics || self.tableView.hidden) return;
+    [self endAdjusting];
+    self.isExpanded = NO;
     self.selectedLines = [NSMutableIndexSet indexSet];
     if ([self canSelectLine:line]) [self.selectedLines addIndex:line];
     [self setUpSelectionBar];
@@ -428,7 +498,10 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 - (void)setHidden:(BOOL)hidden {
     [super setHidden:hidden];
-    if (hidden) [self endSelection];
+    if (!hidden) return;
+    self.isExpanded = NO;
+    [self endSelection];
+    [self endAdjusting];
 }
 
 // Without the empty ones
@@ -482,11 +555,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 - (void)setUpSelectionBar {
     if (self.selectionBar) return;
-    UIButton *closeButton = [YTMUGlass buttonWithTitle:nil icon:@"xmark" size:16 isProminent:NO] ?: [self selectionButtonWithIcon:@"xmark" isProminent:NO];
+    UIButton *closeButton = [self barButtonWithTitle:nil icon:@"xmark" isProminent:NO action:@selector(endSelection)];
     closeButton.accessibilityLabel = LOC(@"CANCEL");
-    [closeButton addTarget:self action:@selector(endSelection) forControlEvents:UIControlEventTouchUpInside];
-    self.shareButton = [YTMUGlass buttonWithTitle:LOC(@"SHARE_LYRICS") icon:@"square.and.arrow.up" size:16 isProminent:YES] ?: [self selectionButtonWithIcon:nil isProminent:YES];
-    [self.shareButton addTarget:self action:@selector(shareSelectedLines) forControlEvents:UIControlEventTouchUpInside];
+    self.shareButton = [self barButtonWithTitle:LOC(@"SHARE_LYRICS") icon:@"square.and.arrow.up" isProminent:YES action:@selector(shareSelectedLines)];
 
     self.selectionBar = [[UIStackView alloc] initWithArrangedSubviews:@[closeButton, self.shareButton]];
     self.selectionBar.spacing = 12;
@@ -501,15 +572,23 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     ]];
 }
 
-// Without Liquid Glass
-- (UIButton *)selectionButtonWithIcon:(NSString *)icon isProminent:(BOOL)isProminent {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    button.backgroundColor = isProminent ? [UIColor whiteColor] : [UIColor colorWithWhite:0.2 alpha:0.95];
-    button.tintColor = isProminent ? [UIColor blackColor] : [UIColor whiteColor];
-    button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    button.layer.cornerRadius = kGlassOptionSize / 2;
-    if (icon) [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
-    else button.contentEdgeInsets = UIEdgeInsetsMake(0, 20, 0, 20);
+// Without Liquid Glass, either the title or the icon
+- (UIButton *)barButtonWithTitle:(NSString *)title icon:(NSString *)icon isProminent:(BOOL)isProminent action:(SEL)action {
+    UIButton *button = [YTMUGlass buttonWithTitle:title icon:icon size:16 isProminent:isProminent];
+    if (!button) {
+        button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.backgroundColor = isProminent ? [UIColor whiteColor] : [UIColor colorWithWhite:0.2 alpha:0.95];
+        button.tintColor = isProminent ? [UIColor blackColor] : [UIColor whiteColor];
+        button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+        button.layer.cornerRadius = kGlassOptionSize / 2;
+        if (title) {
+            [button setTitle:title forState:UIControlStateNormal];
+            button.contentEdgeInsets = UIEdgeInsetsMake(0, 20, 0, 20);
+        } else {
+            [button setImage:[UIImage systemImageNamed:icon] forState:UIControlStateNormal];
+        }
+    }
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
@@ -590,7 +669,108 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     [[self topController] presentViewController:card animated:YES completion:nil];
 }
 
-#pragma mark - KTV
+#pragma mark - Times
+
+// Then a tap on a line means that it is heard now
+- (void)startAdjusting {
+    if (!self.lyrics.isSynced || self.tableView.hidden) return;
+    [self endSelection];
+    self.isExpanded = NO;
+    self.isAdjusting = YES;
+    [self setUpAdjustBar];
+    [self updateAdjustBar];
+    [self updateGlassOptions];
+    [self showToast:LOC(@"LYRICS_TIME_HINT")];
+}
+
+- (void)endAdjusting {
+    if (!self.isAdjusting) return;
+    self.isAdjusting = NO;
+    self.scrollDate = nil;
+    self.currentLine = -1; // Scrolls back to it
+    [self updateAdjustBar];
+    [self updateGlassOptions];
+    [self refreshTime];
+}
+
+- (void)updateAdjustBar {
+    self.adjustBar.hidden = !self.isAdjusting;
+    if (!self.isAdjusting) return;
+    NSString *title = [YTMUKTVControls textOfDelay:self.lyrics.offset];
+    if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:nil ofButton:self.offsetButton];
+    else [self.offsetButton setTitle:title forState:UIControlStateNormal];
+}
+
+- (void)setUpAdjustBar {
+    if (self.adjustBar) return;
+    UIButton *earlierButton = [self barButtonWithTitle:nil icon:@"minus" isProminent:NO action:@selector(makeLyricsEarlier)];
+    UIButton *laterButton = [self barButtonWithTitle:nil icon:@"plus" isProminent:NO action:@selector(makeLyricsLater)];
+    UIButton *doneButton = [self barButtonWithTitle:nil icon:@"checkmark" isProminent:YES action:@selector(endAdjusting)];
+    self.offsetButton = [self barButtonWithTitle:LOC(@"KTV_ON_TIME") icon:nil isProminent:NO action:@selector(resetOffset)];
+    self.offsetButton.accessibilityHint = LOC(@"RESET");
+    earlierButton.accessibilityLabel = [YTMUKTVControls textOfDelay:-0.1];
+    laterButton.accessibilityLabel = [YTMUKTVControls textOfDelay:0.1];
+    doneButton.accessibilityLabel = LOC(@"DONE");
+    [YTMUKTVControls repeatButton:earlierButton];
+    [YTMUKTVControls repeatButton:laterButton];
+
+    self.adjustBar = [[UIStackView alloc] initWithArrangedSubviews:@[earlierButton, self.offsetButton, laterButton, doneButton]];
+    self.adjustBar.spacing = 8;
+    self.adjustBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:self.adjustBar];
+    self.adjustBarBottom = [self.adjustBar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-self.bottomInset - 10];
+    [NSLayoutConstraint activateConstraints:@[
+        [earlierButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [laterButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [doneButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [self.offsetButton.widthAnchor constraintEqualToConstant:140], // Doesn't move the others
+        [self.adjustBar.heightAnchor constraintEqualToConstant:kGlassOptionSize],
+        [self.adjustBar.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        self.adjustBarBottom
+    ]];
+}
+
+- (void)makeLyricsEarlier {
+    self.lyrics.offset = round((self.lyrics.offset - 0.1) * 10) / 10;
+}
+
+- (void)makeLyricsLater {
+    self.lyrics.offset = round((self.lyrics.offset + 0.1) * 10) / 10;
+}
+
+- (void)resetOffset {
+    self.lyrics.offset = 0;
+}
+
+- (NSTimeInterval)currentTime {
+    return self.isForApp ? [YTMUAutoDownloader sharedInstance].openTime : [YTMUOfflinePlayer sharedInstance].currentTime;
+}
+
+- (void)moveLineToNow:(NSInteger)line {
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    self.lyrics.offset = [self currentTime] - self.lyrics.lines[line].savedTime;
+}
+
+// Here or on another page
+- (void)lyricsDidMove:(NSNotification *)notification {
+    if (!self.lyrics) return;
+    if (notification.object != self.lyrics) return [self reloadLyrics];
+    [self didMove];
+}
+
+- (void)reloadLyrics {
+    self.lyrics = [self.lyrics reloaded];
+    [self didMove];
+}
+
+- (void)didMove {
+    [self updateAdjustBar];
+    self.scrollDate = nil;
+    self.currentLine = -1; // Scrolls to it
+    [self refreshTime];
+}
+
+#pragma mark - Karaoke
 
 - (BOOL)canSing {
     return self.lyrics.isSynced && YTMUKTV.isAvailable;
@@ -599,20 +779,26 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 - (void)sing {
     YTMULyricsSource *source = [self source];
     if (!source || !self.canSing) return;
+    self.isExpanded = NO;
     NSMutableArray<YTMUKTVLine *> *lines = [NSMutableArray array];
     [self.lyrics.lines enumerateObjectsUsingBlock:^(YTMULyricsLine *lyricsLine, NSUInteger index, BOOL *stop) {
         // Lines without text are where the one before ends
-        if (lines.lastObject && lines.lastObject.endTime == 0) lines.lastObject.endTime = lyricsLine.time;
+        if (lines.lastObject && lines.lastObject.endTime == 0) lines.lastObject.endTime = lyricsLine.savedTime;
         if (![self canSelectLine:index]) return;
         YTMUKTVLine *line = [[YTMUKTVLine alloc] init];
         line.view = [self newViewOfLine:index];
-        line.time = lyricsLine.time;
+        line.time = lyricsLine.savedTime;
         line.text = lyricsLine.text;
         [lines addObject:line];
     }];
     if (lines.count == 0) return;
 
     YTMUKTVSong *song = [[YTMUKTVSong alloc] initWithTitle:source.title artist:source.artist lines:lines clip:[self clipOfSource:source]];
+    YTMULyrics *lyrics = self.lyrics;
+    song.lyricsDelay = lyrics.offset;
+    song.didMoveLyrics = ^(NSTimeInterval delay) {
+        lyrics.offset = delay;
+    };
     [self findCoverURLOfSource:source handler:^(NSURL *url) {
         [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             UIImage *cover = data ? [UIImage imageWithData:data] : nil;
@@ -646,7 +832,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 }
 
 - (void)showStatus:(NSString *)status {
+    self.isExpanded = NO;
     [self endSelection];
+    [self endAdjusting];
     self.statusLabel.text = status;
     self.statusLabel.superview.hidden = NO;
     self.tableView.hidden = YES;
@@ -655,7 +843,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 }
 
 - (void)showLyrics:(YTMULyrics *)lyrics {
+    self.isExpanded = NO;
     [self endSelection]; // Of the former lyrics
+    [self endAdjusting];
     self.lyrics = lyrics;
     self.currentLine = -1;
     self.scrollDate = nil;
@@ -664,8 +854,11 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.changeButton.hidden = !lyrics;
     [self.words removeAllObjects];
     self.furiganaButton.hidden = self.romajiButton.hidden = !lyrics.isJapanese;
-    if (!self.glassOptions) self.singButton.hidden = !self.canSing;
-    self.options.hidden = !lyrics.isJapanese && !self.canSing;
+    if (!self.glassOptions) {
+        self.singButton.hidden = !self.canSing;
+        self.adjustButton.hidden = !lyrics.isSynced;
+    }
+    self.options.hidden = !lyrics.isJapanese && !lyrics.isSynced;
     [self updateGlassOptions];
     self.tableTop.constant = self.options.hidden ? 0 : kOptionsHeight + 8;
     [self.tableView reloadData];
@@ -677,8 +870,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     if (!self.lyrics.isSynced || self.hidden || !self.window) return;
 
     // The time is only refreshed a few times per second, being early looks better than being late
-    NSTimeInterval time = self.isForApp ? [YTMUAutoDownloader sharedInstance].openTime : [YTMUOfflinePlayer sharedInstance].currentTime;
-    NSInteger line = [self.lyrics lineIndexAtTime:time + 0.25];
+    NSInteger line = [self.lyrics lineIndexAtTime:[self currentTime] + 0.25];
     if (line == self.currentLine) return;
     self.currentLine = line;
     if (self.selectedLines) return;
@@ -690,7 +882,8 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         } completion:nil];
     }
 
-    BOOL isUserScrolling = self.tableView.isTracking || (self.scrollDate && -self.scrollDate.timeIntervalSinceNow < 3);
+    // While the times are changed, the user may be waiting for a line that isn't the current one
+    BOOL isUserScrolling = self.tableView.isTracking || (self.scrollDate && (self.isAdjusting || -self.scrollDate.timeIntervalSinceNow < 3));
     if (line >= 0 && !isUserScrolling) {
         [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
     }
@@ -718,6 +911,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 - (void)chooseLyrics {
     YTMULyricsSource *song = [self source];
     if (!song) return;
+    self.isExpanded = NO;
 
     [YTMUFolderPicker askNameWithTitle:LOC(@"CHOOSE_LYRICS") text:[NSString stringWithFormat:@"%@ %@", song.artist, song.title] completion:^(NSString *query) {
         if ([query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) return;
@@ -840,10 +1034,12 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.didCollapseWithTouch) return;
     if (self.selectedLines) return [self toggleLine:indexPath.row];
     if (!self.lyrics.isSynced) return;
+    if (self.isAdjusting) return [self moveLineToNow:indexPath.row];
     self.scrollDate = nil;
-    NSTimeInterval time = self.lyrics.lines[indexPath.row].time;
+    NSTimeInterval time = MAX(0, self.lyrics.lines[indexPath.row].time);
     if (self.isForApp) [[YTMUAutoDownloader sharedInstance] seekAppToTime:time];
     else [[YTMUOfflinePlayer sharedInstance] seekToTime:time];
 }

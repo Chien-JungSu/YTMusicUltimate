@@ -33,6 +33,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     [center addObserver:self selector:@selector(playerDidChange) name:YTMUOfflinePlayerDidChange object:nil];
     [center addObserver:self selector:@selector(updateLine) name:YTMUOfflinePlayerDidProgress object:nil];
     [center addObserver:self selector:@selector(didSaveLyrics:) name:YTMULyricsDidSave object:nil];
+    [center addObserver:self selector:@selector(lyricsDidMove:) name:YTMULyricsDidMove object:nil];
     [center addObserver:self selector:@selector(japaneseDidChange) name:YTMUJapaneseDidChange object:nil];
     [YTMULyricsPicture start];
     [self playerDidChange];
@@ -148,6 +149,10 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     } else if ([notification.object isEqual:appVideoID]) {
         [self setLyrics:[YTMULyrics cachedForVideoID:appVideoID]];
     }
+}
+
++ (void)lyricsDidMove:(NSNotification *)notification {
+    if (allLyrics) [self setLyrics:notification.object == allLyrics ? allLyrics : [allLyrics reloaded]];
 }
 
 // The readings are part of the lyrics

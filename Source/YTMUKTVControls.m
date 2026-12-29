@@ -1,5 +1,6 @@
 #import "YTMUKTVControls.h"
 #import "YTMUGlass.h"
+#import "Headers/Localization.h"
 #import "YTMUPlayerIcons.h"
 #import <objc/runtime.h>
 
@@ -130,6 +131,11 @@ static const CGFloat kMaxTouchDistance = 30;
         [view.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:insets.left],
         [view.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-insets.right]
     ]];
+}
+
++ (NSString *)textOfDelay:(NSTimeInterval)delay {
+    if (fabs(delay) < 0.005) return LOC(@"KTV_ON_TIME");
+    return [NSString stringWithFormat:LOC(delay > 0 ? @"KTV_LATER" : @"KTV_EARLIER"), fabs(delay)];
 }
 
 + (NSString *)textOfTime:(NSTimeInterval)time hasTenths:(BOOL)hasTenths {

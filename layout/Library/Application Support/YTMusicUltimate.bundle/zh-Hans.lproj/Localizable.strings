@@ -94,6 +94,8 @@
 "READING_HINT" = "读音不对时，长按该行即可修改";
 "SHARE_LYRICS" = "分享歌词";
 "SHARE_LYRICS_HINT" = "点选要分享的歌词";
+"RESET" = "重置";
+"LYRICS_TIME_HINT" = "听到哪一句就点哪一句，再用 − / + 微调";
 "SHARE_LYRICS_LIMIT" = "最多选 %ld 行";
 "SAVE_IMAGE" = "保存图片";
 "SAVE_IMAGE_FAILED" = "无法保存图片";
@@ -104,8 +106,8 @@
 "VIDEO_FAILED_DESC" = "制作期间请保持 App 打开；若歌曲没有下载，请检查网络连接。";
 "VIDEO_HINT" = "拖动歌词选择起点";
 "VIDEO_SONG_FAILED" = "无法加载歌曲。请检查网络连接，或先播放一下这首歌。";
-"KTV" = "KTV 模式";
-"KTV_COVER" = "KTV 翻唱";
+"KTV" = "卡拉OK 模式";
+"KTV_COVER" = "卡拉OK 翻唱";
 "KTV_COVER_BY" = "翻唱：%@";
 "KTV_SINGER" = "你的名字（可不填）";
 "KTV_LOADING" = "正在加载歌曲…";
@@ -130,7 +132,7 @@
 "KTV_NONE" = "关";
 "KTV_ON" = "开";
 "KTV_LOOK" = "视频画面";
-"KTV_CLASSIC" = "经典 KTV";
+"KTV_CLASSIC" = "经典卡拉OK";
 "KTV_LARGE" = "大字歌词";
 "KTV_HINT_SPEAKER" = "建议戴耳机。用扬声器播放时会自动消除录到的伴奏，但音质较差。";
 "KTV_HINT_WIRED" = "已接上耳机，演唱时可以开启耳返听到自己的声音。";

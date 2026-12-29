@@ -141,8 +141,7 @@ static const CGFloat kPreviewScale = 2;
         [weakSelf mixDidChange];
     };
     self.delaySlider = [[YTMUKTVSlider alloc] initWithTitle:LOC(@"KTV_VOICE_TIME") from:-0.5 to:0.5 text:^NSString *(float value) {
-        if (fabsf(value) < 0.005) return LOC(@"KTV_ON_TIME");
-        return [NSString stringWithFormat:LOC(value > 0 ? @"KTV_LATER" : @"KTV_EARLIER"), fabsf(value)];
+        return [YTMUKTVControls textOfDelay:value];
     }];
     self.delaySlider.value = self.engine.voiceDelay;
     self.delaySlider.didChange = ^(float value) {
