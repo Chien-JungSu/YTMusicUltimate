@@ -322,23 +322,32 @@ static const int kFrameSize = 2 * sizeof(int16_t);
         return self.cancelledKeyChanges >= change;
     };
 
-    // The music and the vocals by themselves, so that both can still be mixed. At the same time, each
-    // takes as long as the other.
+    // The music and the vocals by themselves, so that both can still be mixed. At the same time.
     __block NSData *musicInKey, *vocalsInKey;
+    __block float musicProgress = 0, vocalsProgress = 0;
+    void (^update)(void) = ^{
+        if (!isCancelled()) progress(MIN(musicProgress, vocalsProgress));
+    };
     dispatch_group_t group = dispatch_group_create();
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_group_async(group, queue, ^{
         NSURL *file = [self.directory URLByAppendingPathComponent:[NSString stringWithFormat:@"key%lu.pcm", (unsigned long)change]];
-        musicInKey = YTMUKTVChangeKey(key, music.bytes, NULL, frames, file, isCancelled, ^(float value) {
+        musicInKey = YTMUKTVChangeKey(key, NO, music.bytes, NULL, frames, file, isCancelled, ^(float value) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!isCancelled()) progress(value);
+                musicProgress = value;
+                update();
             });
         });
         [[NSFileManager defaultManager] removeItemAtURL:file error:nil]; // Stays readable, and isn't kept for each key
     });
     dispatch_group_async(group, queue, ^{
         NSURL *file = [self.directory URLByAppendingPathComponent:[NSString stringWithFormat:@"vocals%lu.pcm", (unsigned long)change]];
-        vocalsInKey = YTMUKTVChangeKey(key, (const int16_t *)samples.bytes + 2 * start, music.bytes, frames, file, isCancelled, ^(float value) {});
+        vocalsInKey = YTMUKTVChangeKey(key, YES, (const int16_t *)samples.bytes + 2 * start, music.bytes, frames, file, isCancelled, ^(float value) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                vocalsProgress = value;
+                update();
+            });
+        });
         [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
     });
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
