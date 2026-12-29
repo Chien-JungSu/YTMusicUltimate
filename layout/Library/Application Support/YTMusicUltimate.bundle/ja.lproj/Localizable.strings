@@ -123,6 +123,12 @@
 "KTV_PREVIEW" = "試聴";
 "KTV_STOP" = "停止";
 "KTV_TAP" = "最初の言葉が聞こえたらタップ";
+"KTV_KEY" = "キー";
+"KTV_ORIGINAL_KEY" = "原曲キー";
+"KTV_KEY_HINT" = "曲の高さだけが変わり、速さは変わりません。1つで半音です。";
+"KTV_CHANGING_KEY" = "キーを変更中…";
+"KTV_KEY_FAILED" = "キーを変更できませんでした。";
+"KTV_KEY_RESTARTS" = "キーを変えると最初から録り直しになります。この録音を破棄しますか？";
 "KTV_METRONOME" = "メトロノーム";
 "KTV_FIND_TEMPO" = "自動検出";
 "KTV_TAP_TEMPO" = "拍に合わせてタップ";

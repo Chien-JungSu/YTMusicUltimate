@@ -1,4 +1,5 @@
 #import "YTMUKTVEngine.h"
+#import "YTMUKTVKey.h"
 #import "YTMUMediaControl.h"
 #import <AVFoundation/AVFoundation.h>
 #import <mach/mach_time.h>
@@ -21,7 +22,9 @@ typedef struct {
     const int16_t *song;
     int64_t songFrames;
     const int16_t *music; // From the start of the part, NULL to only play the song
-    const int16_t *voice; // The same, with one channel
+    const int16_t *vocals; // The same, only in another key. NULL if they are what the song has and the music doesn't.
+    float keyLevel; // Of the music and vocals
+    const int16_t *voice; // Also from the start of the part, with one channel
     int64_t start, end; // Nothing is heard before and after, only the clicks
     BOOL hasFades;
     const YTMUKTVClick *clicks;
@@ -95,7 +98,8 @@ static void playMusic(Playback *state, UInt32 frames, float *left, float *right)
         for (int channel = 0; channel < 2; channel++) {
             float original = state->song[2 * frame + channel];
             float music = state->music ? state->music[2 * (frame - state->start) + channel] : original;
-            values[channel] = level * (music + vocals * (original - music));
+            float singer = state->vocals ? state->vocals[2 * (frame - state->start) + channel] : original - music;
+            values[channel] = level * state->keyLevel * (music + vocals * singer);
         }
         left[i] = values[0];
         right[i] = values[1];
@@ -193,6 +197,7 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
 @property (nonatomic, strong) YTMUKTVRecording *recording;
 @property (nonatomic, strong) AVAudioMixerNode *monitor;
 @property (nonatomic, strong) AVAudioUnitReverb *reverbNode;
+@property (nonatomic, strong) AVAudioUnitTimePitch *pitchNode;
 @property (nonatomic, strong) NSMutableData *voiceData;
 @property (nonatomic) int64_t recordedFrames; // From the start of the part
 @property (nonatomic) NSTimeInterval pausedTime;
@@ -243,7 +248,7 @@ static int64_t frameAt(NSTimeInterval time) {
     playback->_state = (Playback){
         .song = samples.bytes, .songFrames = samples.length / (2 * sizeof(int16_t)),
         .start = 0, .end = INT64_MAX, .voicePosition = frameAt(time),
-        .currentVocalsLevel = 1, .currentMusicLevel = 1
+        .currentVocalsLevel = 1, .currentMusicLevel = 1, .keyLevel = 1
     };
     atomic_store(&playback->_state.position, frameAt(time));
     atomic_store(&playback->_state.vocalsLevel, 1);
@@ -258,8 +263,19 @@ static int64_t frameAt(NSTimeInterval time) {
     playback->_state.clickCount = clicks.length / sizeof(YTMUKTVClick);
 }
 
+- (BOOL)hasMusic {
+    return self.song.music && (self.song.key == 0 || (self.song.musicInKey && self.song.vocalsInKey));
+}
+
 - (void)setPartOf:(YTMUKTVPlayback *)playback {
-    NSData *music = self.song.music;
+    NSData *music = self.song.music, *vocals;
+    if (self.song.key != 0) {
+        music = self.song.musicInKey;
+        vocals = self.song.vocalsInKey;
+        playback.data = [playback.data arrayByAddingObject:vocals];
+        playback->_state.vocals = vocals.bytes;
+        playback->_state.keyLevel = 1 / YTMUKTVKeyLevel;
+    }
     playback.data = [playback.data arrayByAddingObject:music];
     playback->_state.music = music.bytes;
     playback->_state.start = frameAt(self.song.start);
@@ -336,15 +352,36 @@ static int64_t frameAt(NSTimeInterval time) {
     self.pausedTime = time;
     self.playback = [self playbackFrom:time];
     [self setClicks:clicks of:self.playback];
-    return [self playMusic];
+    return [self playMusicThrough:nil];
 }
 
-- (BOOL)playMusic {
+- (BOOL)playSongInKeyFrom:(NSTimeInterval)time {
+    [self stop];
+    [YTMUMediaControl takeSessionWithOptions:0];
+    self.pausedTime = time;
+    self.playback = [self playbackFrom:time];
+    AVAudioUnitTimePitch *pitch = [[AVAudioUnitTimePitch alloc] init];
+    pitch.pitch = 100 * self.song.key;
+    if (![self playMusicThrough:pitch]) return NO;
+    self.pitchNode = pitch;
+    return YES;
+}
+
+- (void)keyDidChange {
+    self.pitchNode.pitch = 100 * self.song.key;
+}
+
+- (BOOL)playMusicThrough:(AVAudioNode *)effect {
     AVAudioEngine *engine = [[AVAudioEngine alloc] init];
     AVAudioSourceNode *node = [YTMUKTVEngine musicNodeOf:self.playback];
+    AVAudioFormat *format = [YTMUKTVEngine formatWithChannels:2];
     @try {
         [engine attachNode:node];
-        [engine connect:node to:engine.mainMixerNode format:[YTMUKTVEngine formatWithChannels:2]];
+        if (effect) {
+            [engine attachNode:effect];
+            [engine connect:node to:effect format:format];
+        }
+        [engine connect:effect ?: node to:engine.mainMixerNode format:format];
     } @catch (NSException *exception) {
         return NO;
     }
@@ -378,6 +415,7 @@ static int64_t frameAt(NSTimeInterval time) {
     [engine stop];
     self.monitor = nil;
     self.reverbNode = nil;
+    self.pitchNode = nil;
 }
 
 - (void)stopByItself {
@@ -447,7 +485,7 @@ static int64_t frameAt(NSTimeInterval time) {
 
 - (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks {
     [self stop];
-    if (!self.song.music) return NO;
+    if (![self hasMusic]) return NO;
     [self cutRecordingAt:recordingStart];
     self.pausedTime = time;
 
@@ -641,7 +679,7 @@ static int64_t frameAt(NSTimeInterval time) {
 
 - (BOOL)playMixFrom:(NSTimeInterval)time {
     [self stop];
-    if (!self.song.music || !self.voiceData) return NO;
+    if (![self hasMusic] || !self.voiceData) return NO;
     [YTMUMediaControl takeSessionWithOptions:0];
     self.pausedTime = time;
     self.playback = [self mixFrom:time];
@@ -688,7 +726,7 @@ static int64_t frameAt(NSTimeInterval time) {
 }
 
 - (void)writeMixToURL:(NSURL *)url completion:(void (^)(BOOL))completion {
-    if (!self.song.music || !self.voiceData) return completion(NO);
+    if (![self hasMusic] || !self.voiceData) return completion(NO);
     YTMUKTVPlayback *playback = [self mixFrom:self.song.start];
     AVAudioEngine *engine = [[AVAudioEngine alloc] init];
     AVAudioFormat *format = [YTMUKTVEngine formatWithChannels:2];

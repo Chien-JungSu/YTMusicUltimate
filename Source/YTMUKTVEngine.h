@@ -21,6 +21,9 @@ typedef NS_ENUM(NSInteger, YTMUKTVRoute) {
 
 // Only the song, as it is. The clicks are those of the song, or nil.
 - (BOOL)playSongFrom:(NSTimeInterval)time clicks:(NSData *)clicks;
+// In the key of the song, which can be changed meanwhile. The time is a bit ahead of what is heard.
+- (BOOL)playSongInKeyFrom:(NSTimeInterval)time;
+- (void)keyDidChange;
 
 // Plays from the time, and replaces everything that was recorded after recordingStart. The part without vocals must be there.
 - (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks;

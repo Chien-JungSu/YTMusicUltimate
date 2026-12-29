@@ -9,6 +9,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ### Added
 - **Timing of the lyrics**: if they are too early or too late, the clock on the lyrics page moves all of them. A tap on a line means that it is heard now, and − and + move them by a tenth of a second. The cross undoes all of it. It is saved with the lyrics, and also used for the current line in the players, picture in picture, shared videos and karaoke mode.
+- **Key of the song in karaoke mode**: up to 6 semitones higher or lower without changing the speed, with a preview. It is remembered for each song, and can also be changed on the page for singing, which starts the recording again. The original vocals and the finished video have the same key.
 - **Double tap to seek** in the offline player: two quick taps on the left or right of the cover go back or forward by 10 seconds, and each further tap adds as much, like in the online player.
 
 ### Changed

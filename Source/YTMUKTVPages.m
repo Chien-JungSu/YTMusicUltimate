@@ -145,6 +145,7 @@ static UIView *spacer(void) {
 typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     YTMUKTVPreviewNone,
     YTMUKTVPreviewLyrics,
+    YTMUKTVPreviewKey,
     YTMUKTVPreviewBeat
 };
 
@@ -168,6 +169,8 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 @property (nonatomic) NSInteger shownLine; // -1 for none
 @property (nonatomic, strong) UILabel *delayLabel;
 @property (nonatomic, strong) UIButton *lyricsButton;
+@property (nonatomic, strong) UILabel *keyLabel;
+@property (nonatomic, strong) UIButton *keyButton;
 @property (nonatomic, strong) UILabel *tempoLabel;
 @property (nonatomic, strong) UIView *beatView;
 @property (nonatomic, strong) UIButton *beatButton;
@@ -178,7 +181,8 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 @property (nonatomic, strong) UIActivityIndicatorView *indicator;
 @property (nonatomic) YTMUKTVPreview preview;
 @property (nonatomic) NSTimeInterval firstBeat;
-@property (nonatomic) BOOL isSeparating;
+@property (nonatomic) BOOL isSeparating; // Until the page for singing opens
+@property (nonatomic) BOOL isChangingKey; // At the end of it
 @property (nonatomic) BOOL isSettingUp;
 @end
 
@@ -206,6 +210,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
         [self songRow],
         [self title:LOC(@"KTV_PART")], [self partSection],
         [self title:LOC(@"KTV_LYRICS_TIME")], [self lyricsSection],
+        [self title:LOC(@"KTV_KEY")], [self keySection],
         [self title:LOC(@"KTV_METRONOME")], [self metronomeSection],
         [self title:LOC(@"KTV_LOOK")], [self lookSection]
     ] axis:UILayoutConstraintAxisVertical spacing:12];
@@ -268,7 +273,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 
 - (void)goBack {
     [self stopPreview];
-    [self.song cancelSeparation];
+    [self stopPreparing];
     [(YTMUKTV *)self.navigationController close];
 }
 
@@ -382,6 +387,18 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[self.lineView, delay, buttons] axis:UILayoutConstraintAxisVertical spacing:12]];
 }
 
+- (UIView *)keySection {
+    self.keyLabel = [YTMUKTVControls labelWithText:nil size:24 weight:UIFontWeightBold alpha:1];
+    self.keyLabel.textAlignment = NSTextAlignmentCenter;
+    UIStackView *key = [YTMUKTVControls stackOf:@[
+        [self stepButton:@"minus" size:44 label:@"−1" action:@selector(lowerKey)], self.keyLabel, [self stepButton:@"plus" size:44 label:@"+1" action:@selector(raiseKey)]
+    ] axis:UILayoutConstraintAxisHorizontal spacing:8];
+    self.keyButton = [YTMUKTVControls buttonWithTitle:LOC(@"KTV_PREVIEW") icon:@"play.fill" size:14 height:42 target:self action:@selector(toggleKeyPreview)];
+    UILabel *hint = [YTMUKTVControls labelWithText:LOC(@"KTV_KEY_HINT") size:12 weight:UIFontWeightRegular alpha:0.6];
+    hint.numberOfLines = 0;
+    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[key, self.keyButton, hint] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
 - (UIView *)metronomeSection {
     self.taps = [NSMutableArray array];
     self.tempoLabel = [YTMUKTVControls labelWithText:nil size:24 weight:UIFontWeightBold alpha:1];
@@ -453,6 +470,8 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     self.endLabel.text = [YTMUKTVControls textOfTime:self.song.end hasTenths:YES];
     self.totalLabel.text = [NSString stringWithFormat:LOC(@"KTV_TOTAL"), [YTMUKTVControls textOfTime:self.song.end - self.song.start hasTenths:NO]];
     self.delayLabel.text = [YTMUKTVControls textOfDelay:self.song.lyricsDelay];
+    self.keyLabel.text = [YTMUKTVControls textOfKey:self.song.key];
+    [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewKey ? @"KTV_STOP" : @"KTV_PREVIEW") icon:self.preview == YTMUKTVPreviewKey ? @"stop.fill" : @"play.fill" ofButton:self.keyButton];
     self.tempoLabel.text = self.song.tempo > 0 ? [NSString stringWithFormat:@"%g BPM", self.song.tempo] : @"– BPM";
     [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewLyrics ? @"KTV_STOP" : @"KTV_PREVIEW") icon:self.preview == YTMUKTVPreviewLyrics ? @"stop.fill" : @"play.fill" ofButton:self.lyricsButton];
     [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewBeat ? @"KTV_STOP" : @"KTV_PREVIEW_BEAT") icon:self.preview == YTMUKTVPreviewBeat ? @"stop.fill" : @"metronome" ofButton:self.beatButton];
@@ -462,9 +481,17 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     [YTMUKTVControls setTitle:LOC(isLoaded ? @"KTV_RECORD" : @"KTV_LOADING") icon:isLoaded ? @"mic.fill" : nil ofButton:self.recordButton];
 }
 
-- (void)partDidChange {
-    self.isSeparating = NO; // The song cancels it
+- (void)stopPreparing {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
+    if (!self.isSeparating) return;
+    [self.song cancelSeparation];
+    [self.song cancelKeyChange];
+    self.isSeparating = self.isChangingKey = NO;
     [UIApplication sharedApplication].idleTimerDisabled = NO;
+}
+
+- (void)partDidChange {
+    [self stopPreparing];
     [self stopPreview];
     [self showLine:self.song.linesInPart.length > 0 ? self.song.linesInPart.location : -1];
     [self.partView setNeedsDisplay];
@@ -543,7 +570,8 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 }
 
 - (void)play:(YTMUKTVPreview)preview from:(NSTimeInterval)time clicks:(NSData *)clicks {
-    self.preview = [self.engine playSongFrom:time clicks:clicks] ? preview : YTMUKTVPreviewNone;
+    BOOL isPlaying = preview == YTMUKTVPreviewKey ? [self.engine playSongInKeyFrom:time] : [self.engine playSongFrom:time clicks:clicks];
+    self.preview = isPlaying ? preview : YTMUKTVPreviewNone;
     self.firstBeat = self.song.start + self.song.firstBeat;
     [self update];
 }
@@ -567,7 +595,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     if (self.preview == YTMUKTVPreviewNone) return;
     NSTimeInterval time = self.engine.time;
     self.partView.time = time;
-    if (time >= self.song.duration || (self.preview == YTMUKTVPreviewBeat && time >= self.song.end)) return [self stopPreview];
+    if (time >= self.song.duration || (self.preview != YTMUKTVPreviewLyrics && time >= self.song.end)) return [self stopPreview];
 
     double beat = 60 / self.song.tempo, phase = (time - self.firstBeat) / beat;
     self.beatView.alpha = 0.2 + 0.8 * MAX(0, 1 - 2.5 * (phase - floor(phase)));
@@ -607,6 +635,33 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     self.song.lyricsDelay = delay;
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     [self update];
+}
+
+#pragma mark Key
+
+- (void)changeKeyBy:(NSInteger)change {
+    self.song.key += change;
+    [self.engine keyDidChange];
+    [self update];
+    if (!self.isChangingKey) return;
+    // Again with this one, but not for each step
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
+    [self performSelector:@selector(prepareKey) withObject:nil afterDelay:0.5];
+}
+
+- (void)lowerKey {
+    [self changeKeyBy:-1];
+}
+
+- (void)raiseKey {
+    [self changeKeyBy:1];
+}
+
+- (void)toggleKeyPreview {
+    if (self.preview == YTMUKTVPreviewKey) return [self stopPreview];
+    // Where somebody sings
+    NSRange lines = self.song.linesInPart;
+    [self play:YTMUKTVPreviewKey from:lines.length > 0 ? MAX(self.song.start, [self.song startOfLine:lines.location] - 1) : self.song.start clicks:nil];
 }
 
 #pragma mark Metronome
@@ -685,21 +740,36 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 - (void)separate {
     self.isSeparating = YES;
     self.recordButton.enabled = NO;
-    __weak YTMUKTVPreparePage *weakSelf = self;
-    void (^showProgress)(float) = ^(float progress) {
-        if (weakSelf.isSeparating) [YTMUKTVControls setTitle:[NSString stringWithFormat:@"%@ %d%%", LOC(@"KTV_SEPARATING"), (int)(progress * 100)] icon:nil ofButton:weakSelf.recordButton];
-    };
-    showProgress(0);
     [UIApplication sharedApplication].idleTimerDisabled = YES;
-    [self.song separateWithProgress:showProgress completion:^(BOOL success) {
-        YTMUKTVPreparePage *page = weakSelf;
-        if (!page) return;
-        page.isSeparating = NO;
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        [page stopPreview];
-        if (!success) return [page showAlert:LOC(@"VOCALS_FAILED") text:nil hasSettings:NO];
-        [page.navigationController pushViewController:[[YTMUKTVSingPage alloc] initWithSong:page.song engine:page.engine] animated:YES];
+    [self showProgress:0 of:LOC(@"KTV_SEPARATING")];
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    [self.song separateWithProgress:^(float progress) {
+        [weakSelf showProgress:progress of:LOC(@"KTV_SEPARATING")];
+    } completion:^(BOOL success) {
+        success ? [weakSelf prepareKey] : [weakSelf endPreparing:LOC(@"VOCALS_FAILED")];
     }];
+}
+
+- (void)prepareKey {
+    self.isChangingKey = YES;
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    [self.song changeKeyWithProgress:^(float progress) {
+        [weakSelf showProgress:progress of:LOC(@"KTV_CHANGING_KEY")];
+    } completion:^(BOOL success) {
+        [weakSelf endPreparing:success ? nil : LOC(@"KTV_KEY_FAILED")];
+    }];
+}
+
+- (void)showProgress:(float)progress of:(NSString *)text {
+    if (self.isSeparating) [YTMUKTVControls setTitle:[NSString stringWithFormat:@"%@ %d%%", text, (int)(progress * 100)] icon:nil ofButton:self.recordButton];
+}
+
+- (void)endPreparing:(NSString *)error {
+    self.isSeparating = self.isChangingKey = NO;
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    [self stopPreview];
+    if (error) return [self showAlert:error text:nil hasSettings:NO];
+    [self.navigationController pushViewController:[[YTMUKTVSingPage alloc] initWithSong:self.song engine:self.engine] animated:YES];
 }
 
 @end

@@ -123,6 +123,12 @@
 "KTV_PREVIEW" = "播放试听";
 "KTV_STOP" = "停止";
 "KTV_TAP" = "听到第一个字时点这里";
+"KTV_KEY" = "升降 Key";
+"KTV_ORIGINAL_KEY" = "原调";
+"KTV_KEY_HINT" = "只改变音乐的高低，速度不变，一格是半音。唱不上去就往下调，太低就往上调。";
+"KTV_CHANGING_KEY" = "正在调整 Key…";
+"KTV_KEY_FAILED" = "无法调整 Key。";
+"KTV_KEY_RESTARTS" = "换 Key 需要从头重唱，要放弃这次的录音吗？";
 "KTV_METRONOME" = "节拍器";
 "KTV_FIND_TEMPO" = "自动检测";
 "KTV_TAP_TEMPO" = "跟着拍子点";

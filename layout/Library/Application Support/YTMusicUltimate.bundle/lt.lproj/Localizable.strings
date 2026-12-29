@@ -123,6 +123,12 @@
 "KTV_PREVIEW" = "Preview";
 "KTV_STOP" = "Stop";
 "KTV_TAP" = "Tap when you hear the first word";
+"KTV_KEY" = "Key";
+"KTV_ORIGINAL_KEY" = "Original";
+"KTV_KEY_HINT" = "Only the pitch of the song changes, not its speed. Each step is a semitone.";
+"KTV_CHANGING_KEY" = "Changing the key…";
+"KTV_KEY_FAILED" = "The key couldn't be changed.";
+"KTV_KEY_RESTARTS" = "Another key starts the recording again. Discard this one?";
 "KTV_METRONOME" = "Metronome";
 "KTV_FIND_TEMPO" = "Detect";
 "KTV_TAP_TEMPO" = "Tap along with the beat";

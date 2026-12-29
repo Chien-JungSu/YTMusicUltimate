@@ -133,6 +133,10 @@ static const CGFloat kMaxTouchDistance = 30;
     ]];
 }
 
++ (NSString *)textOfKey:(NSInteger)key {
+    return key == 0 ? LOC(@"KTV_ORIGINAL_KEY") : [NSString stringWithFormat:@"%@%ld", key > 0 ? @"+" : @"−", labs((long)key)];
+}
+
 + (NSString *)textOfDelay:(NSTimeInterval)delay {
     if (fabs(delay) < 0.005) return LOC(@"KTV_ON_TIME");
     return [NSString stringWithFormat:LOC(delay > 0 ? @"KTV_LATER" : @"KTV_EARLIER"), fabs(delay)];

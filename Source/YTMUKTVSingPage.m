@@ -10,6 +10,7 @@ static const NSTimeInterval kPreroll = 3; // Before a line that is sung again
 static const NSTimeInterval kTail = 0.35; // Until the microphone has given everything
 static const NSTimeInterval kBreak = 6; // Of singing, the next line is counted down after it
 static const NSTimeInterval kMinRecording = 2;
+static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 
 @interface YTMUKTVLineCell : UITableViewCell
 @property (nonatomic, strong) YTMUKTVLineView *lineView;
@@ -45,6 +46,9 @@ static const NSTimeInterval kMinRecording = 2;
 @property (nonatomic, strong) YTMUKTVSlider *vocalsSlider;
 @property (nonatomic, strong) YTMUKTVChoice *monitorChoice;
 @property (nonatomic, strong) UIView *monitorRow;
+@property (nonatomic, strong) UILabel *keyLabel;
+@property (nonatomic, strong) UIStackView *keyRow;
+@property (nonatomic) BOOL isChangingKey;
 @property (nonatomic, strong) UIButton *restartButton, *doneButton, *pauseButton;
 @property (nonatomic) NSTimeInterval recordingStart; // What is before it is only played
 @property (nonatomic) BOOL didStart;
@@ -137,7 +141,23 @@ static const NSTimeInterval kMinRecording = 2;
     UIView *space = [[UIView alloc] init];
     [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     self.monitorRow = [YTMUKTVControls stackOf:@[[YTMUKTVControls labelWithText:LOC(@"KTV_MONITOR") size:14 weight:UIFontWeightMedium alpha:0.7], space, self.monitorChoice] axis:UILayoutConstraintAxisHorizontal spacing:8];
-    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[meterRow, self.vocalsSlider, self.monitorRow] axis:UILayoutConstraintAxisVertical spacing:12]];
+    self.keyLabel = [YTMUKTVControls labelWithText:nil size:15 weight:UIFontWeightSemibold alpha:1];
+    self.keyLabel.textAlignment = NSTextAlignmentCenter;
+    [self.keyLabel.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    UIView *keySpace = [[UIView alloc] init];
+    [keySpace setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
+    self.keyRow = [YTMUKTVControls stackOf:@[
+        [YTMUKTVControls labelWithText:LOC(@"KTV_KEY") size:14 weight:UIFontWeightMedium alpha:0.7], keySpace,
+        [self keyButton:@"minus" label:@"−1" action:@selector(lowerKey)], self.keyLabel, [self keyButton:@"plus" label:@"+1" action:@selector(raiseKey)]
+    ] axis:UILayoutConstraintAxisHorizontal spacing:8];
+    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[meterRow, self.vocalsSlider, self.keyRow, self.monitorRow] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
+- (UIButton *)keyButton:(NSString *)icon label:(NSString *)label action:(SEL)action {
+    UIButton *button = [YTMUKTVControls buttonWithTitle:nil icon:icon size:12 height:32 target:self action:action];
+    [button.widthAnchor constraintEqualToConstant:44].active = YES;
+    button.accessibilityLabel = label;
+    return button;
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -185,6 +205,8 @@ static const NSTimeInterval kMinRecording = 2;
 }
 
 - (void)leave {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
+    [self.song cancelKeyChange];
     [self.engine removeRecording];
     [super goBack];
 }
@@ -211,7 +233,7 @@ static const NSTimeInterval kMinRecording = 2;
 }
 
 - (void)restart {
-    if (self.engine.recordedEnd - self.song.start < 15) return [self start];
+    if (self.engine.recordedEnd - self.song.start < kMuchRecorded) return [self start];
     if (self.engine.isPlaying) [self togglePause];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"KTV_DISCARD") message:nil preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
@@ -221,7 +243,69 @@ static const NSTimeInterval kMinRecording = 2;
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+#pragma mark - Key
+
+// The voice only fits the key that it was sung in, so all of it starts again
+- (void)changeKeyBy:(NSInteger)change {
+    if (self.isDone) return;
+    if (!self.isChangingKey && self.engine.recordedEnd - self.song.start >= kMuchRecorded) {
+        if (self.engine.isPlaying) [self togglePause];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"KTV_KEY_RESTARTS") message:nil preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:LOC(@"KTV_RESTART") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            [self setKey:self.song.key + change];
+        }]];
+        return [self presentViewController:alert animated:YES completion:nil];
+    }
+    [self setKey:self.song.key + change];
+}
+
+- (void)lowerKey {
+    [self changeKeyBy:-1];
+}
+
+- (void)raiseKey {
+    [self changeKeyBy:1];
+}
+
+- (void)setKey:(NSInteger)key {
+    NSInteger former = self.song.key;
+    self.song.key = key;
+    if (self.song.key == former) return; // The highest or lowest one
+    [self.engine removeRecording];
+    self.isChangingKey = YES;
+    self.countLabel.text = nil;
+    [self showKeyProgress:0];
+    [self update];
+    // Not for each step
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
+    [self performSelector:@selector(prepareKey) withObject:nil afterDelay:0.8];
+}
+
+- (void)showKeyProgress:(float)progress {
+    self.hintLabel.text = [NSString stringWithFormat:@"%@ %d%%", LOC(@"KTV_CHANGING_KEY"), (int)(progress * 100)];
+}
+
+- (void)prepareKey {
+    __weak YTMUKTVSingPage *weakSelf = self;
+    [self.song changeKeyWithProgress:^(float progress) {
+        [weakSelf showKeyProgress:progress];
+    } completion:^(BOOL success) {
+        YTMUKTVSingPage *page = weakSelf;
+        if (!page) return;
+        page.isChangingKey = NO;
+        page.hintLabel.text = LOC(@"KTV_PAUSED_HINT");
+        if (success) return [page start];
+        page.song.key = 0; // That always works
+        [page update];
+        [page showAlert:LOC(@"KTV_KEY_FAILED") text:nil hasSettings:NO];
+    }];
+}
+
+#pragma mark - Pausing
+
 - (void)togglePause {
+    if (self.isChangingKey) return;
     if (!self.engine.isPlaying) return [self continueAt:self.engine.recordedEnd];
     [self.engine pause];
     [self didPause];
@@ -233,7 +317,7 @@ static const NSTimeInterval kMinRecording = 2;
 }
 
 - (void)finish {
-    if (self.isDone || self.engine.recordedEnd - self.song.start < kMinRecording) return;
+    if (self.isDone || self.isChangingKey || self.engine.recordedEnd - self.song.start < kMinRecording) return;
     self.isDone = YES;
     [self.engine pause];
     self.countLabel.text = nil;
@@ -246,6 +330,8 @@ static const NSTimeInterval kMinRecording = 2;
 - (void)update {
     BOOL isPlaying = self.engine.isPlaying;
     self.hintLabel.hidden = isPlaying || !self.didStart;
+    self.keyLabel.text = [YTMUKTVControls textOfKey:self.song.key];
+    self.restartButton.enabled = self.pauseButton.enabled = !self.isChangingKey;
     self.monitorRow.hidden = YTMUKTVEngine.route != YTMUKTVRouteWired;
     [YTMUKTVControls setTitle:LOC(isPlaying ? @"PAUSE" : @"KTV_CONTINUE") icon:isPlaying ? @"pause.fill" : @"mic.fill" ofButton:self.pauseButton];
     [self updateTitle];

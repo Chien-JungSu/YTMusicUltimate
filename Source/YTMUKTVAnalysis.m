@@ -187,3 +187,69 @@ double YTMUKTVFindDelay(const float *first, const float *second, size_t count, d
     free(values[1]);
     return result;
 }
+
+#pragma mark - Latency
+
+void YTMUKTVGetBursts(float *samples, size_t count) {
+    static const double times[] = {0.25, 0.39, 0.62, 0.74, 1.03}; // Not even, so that only one delay fits
+    for (size_t i = 0; i < count; i++) samples[i] = 0;
+    uint32_t random = 1;
+    for (size_t burst = 0; burst < sizeof(times) / sizeof(times[0]); burst++) {
+        size_t start = (size_t)(times[burst] * YTMUKTVSampleRate);
+        for (size_t i = 0; i < YTMUKTVSampleRate / 20 && start + i < count; i++) {
+            random = random * 1664525 + 1013904223;
+            samples[start + i] = 0.6f * ((random >> 8) / 8388608.0f - 1) * expf(-(float)i / (0.008f * YTMUKTVSampleRate));
+        }
+    }
+}
+
+enum { kBurstStep = 16, kBurstWindow = 14 }; // Frames, and steps
+
+static float *envelopeOf(const float *samples, size_t count) {
+    float *envelope = calloc(count + 1, sizeof(float));
+    if (!envelope) return NULL;
+    for (size_t i = 0; i < count; i++) {
+        float energy = 0;
+        size_t first = i >= kBurstWindow / 2 ? i - kBurstWindow / 2 : 0, last = i + kBurstWindow / 2 < count ? i + kBurstWindow / 2 : count;
+        for (size_t frame = first * kBurstStep; frame < last * kBurstStep; frame++) energy += samples[frame] * samples[frame];
+        envelope[i] = sqrtf(energy);
+    }
+    return envelope;
+}
+
+double YTMUKTVFindBursts(const float *samples, size_t count) {
+    size_t steps = count / kBurstStep;
+    long lowest = -YTMUKTVSampleRate / 5 / kBurstStep, highest = YTMUKTVSampleRate / 2 / kBurstStep;
+    float *bursts = malloc((count + 1) * sizeof(float));
+    double *sums = calloc(highest - lowest + 1, sizeof(double));
+    float *first = NULL, *second = envelopeOf(samples, steps);
+    if (bursts) {
+        YTMUKTVGetBursts(bursts, count);
+        first = envelopeOf(bursts, steps);
+    }
+    double result = NAN;
+    if (first && second && sums) {
+        double firstEnergy = 0, secondEnergy = 0;
+        for (size_t i = 0; i < steps; i++) {
+            firstEnergy += first[i] * first[i];
+            secondEnergy += second[i] * second[i];
+        }
+        long best = lowest;
+        for (long delay = lowest; delay <= highest; delay++) {
+            double sum = 0;
+            for (long i = delay < 0 ? -delay : 0; i < (long)steps && i + delay < (long)steps; i++) sum += first[i] * second[i + delay];
+            sums[delay - lowest] = sum;
+            if (sum > sums[best - lowest]) best = delay;
+        }
+        double top = sums[best - lowest];
+        if (best > lowest && best < highest && top > 0.5 * sqrt(firstEnergy * secondEnergy)) {
+            double before = sums[best - lowest - 1], after = sums[best - lowest + 1], curve = before - 2 * top + after;
+            result = kBurstStep * (best + (curve < 0 ? 0.5 * (before - after) / curve : 0));
+        }
+    }
+    free(bursts);
+    free(sums);
+    free(first);
+    free(second);
+    return result;
+}

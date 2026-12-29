@@ -1,4 +1,5 @@
 #import "YTMUKTVSong.h"
+#import "YTMUKTVKey.h"
 #import "YTMUVocalsStream.h"
 #import <AVFoundation/AVFoundation.h>
 
@@ -14,6 +15,7 @@ static const NSTimeInterval kWarmUp = 1; // Of the model
 static const NSTimeInterval kTempoPart = 45; // That the tempo is found in
 static const NSTimeInterval kBeatPart = 10; // The tempo may not be exact enough for more
 static const float kVocalsThreshold = 0.14; // Of the typical loudness
+static const NSInteger kMaxKey = 6;
 static const int kFrameSize = 2 * sizeof(int16_t);
 
 @implementation YTMUKTVLine
@@ -31,6 +33,9 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 @property (nonatomic) NSUInteger separation; // The last one that was started
 @property (atomic) NSUInteger cancelledSeparations; // All up to this one
 @property (nonatomic) BOOL isTempoFound;
+@property (nonatomic, strong) NSData *musicInKey, *vocalsInKey;
+@property (nonatomic) NSUInteger keyChange; // The same as for the separation
+@property (atomic) NSUInteger cancelledKeyChanges;
 @end
 
 @implementation YTMUKTVSong
@@ -46,6 +51,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     NSNumber *countIn = [[NSUserDefaults standardUserDefaults] objectForKey:kCountInKey];
     _countIn = countIn ? countIn.integerValue : 4;
     _tempo = [[self settings][@"tempo"] doubleValue];
+    _key = MAX(-kMaxKey, MIN(kMaxKey, [[self settings][@"key"] integerValue]));
     return self;
 }
 
@@ -170,6 +176,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     _start = start;
     _end = end;
     [self cancelSeparation];
+    [self removeKeyChange];
     self.music = self.vocals = self.voicedTimes = nil;
     self.recordedEnd = 0;
 }
@@ -282,6 +289,65 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     YTMUVocalsUnitFree(unit);
     NSData *music = isOK && !isCancelled() ? [NSData dataWithContentsOfURL:file options:NSDataReadingMappedAlways error:nil] : nil;
     return (int64_t)(music.length / kFrameSize) == end - start ? music : nil;
+}
+
+#pragma mark - Key
+
+- (void)setKey:(NSInteger)key {
+    key = MAX(-kMaxKey, MIN(kMaxKey, key));
+    if (key == _key) return;
+    _key = key;
+    [self remember:key != 0 ? @(key) : nil forKey:@"key"];
+    [self removeKeyChange];
+}
+
+- (void)cancelKeyChange {
+    self.cancelledKeyChanges = self.keyChange;
+}
+
+- (void)removeKeyChange {
+    [self cancelKeyChange];
+    self.musicInKey = self.vocalsInKey = nil;
+}
+
+- (void)changeKeyWithProgress:(void (^)(float))progress completion:(void (^)(BOOL))completion {
+    if (self.key == 0 || self.musicInKey) return completion(YES);
+    if (!self.music) return completion(NO);
+    [self cancelKeyChange];
+    NSUInteger change = ++self.keyChange;
+    NSInteger key = self.key;
+    NSData *samples = self.samples, *music = self.music;
+    int64_t start = llround(self.start * YTMUKTVSampleRate), frames = music.length / kFrameSize;
+    BOOL (^isCancelled)(void) = ^BOOL {
+        return self.cancelledKeyChanges >= change;
+    };
+
+    // The music and the vocals by themselves, so that both can still be mixed. At the same time, each
+    // takes as long as the other.
+    __block NSData *musicInKey, *vocalsInKey;
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    dispatch_group_async(group, queue, ^{
+        NSURL *file = [self.directory URLByAppendingPathComponent:[NSString stringWithFormat:@"key%lu.pcm", (unsigned long)change]];
+        musicInKey = YTMUKTVChangeKey(key, music.bytes, NULL, frames, file, isCancelled, ^(float value) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!isCancelled()) progress(value);
+            });
+        });
+        [[NSFileManager defaultManager] removeItemAtURL:file error:nil]; // Stays readable, and isn't kept for each key
+    });
+    dispatch_group_async(group, queue, ^{
+        NSURL *file = [self.directory URLByAppendingPathComponent:[NSString stringWithFormat:@"vocals%lu.pcm", (unsigned long)change]];
+        vocalsInKey = YTMUKTVChangeKey(key, (const int16_t *)samples.bytes + 2 * start, music.bytes, frames, file, isCancelled, ^(float value) {});
+        [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
+    });
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        if (isCancelled()) return;
+        if (!musicInKey || !vocalsInKey) return completion(NO);
+        self.musicInKey = musicInKey;
+        self.vocalsInKey = vocalsInKey;
+        completion(YES);
+    });
 }
 
 - (void)findVoices {

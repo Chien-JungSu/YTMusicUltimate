@@ -23,3 +23,8 @@ double YTMUKTVFindTempo(const float *onsets, size_t count);
 double YTMUKTVFindBeat(const float *onsets, size_t count, double tempo);
 // How many seconds the second one is later than the first one, at most the limit. NAN if that isn't clear.
 double YTMUKTVFindDelay(const float *first, const float *second, size_t count, double limit);
+
+// To find out how much later something comes out of an effect: short bursts of noise in the first second
+void YTMUKTVGetBursts(float *samples, size_t count);
+// Frames that they are later, up to half a second, or up to 0.2 seconds earlier. NAN if they can't be found.
+double YTMUKTVFindBursts(const float *samples, size_t count);

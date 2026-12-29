@@ -50,6 +50,13 @@ typedef struct {
 @property (nonatomic, strong, readonly) NSData *music; // From the start to the end, nil if that changed
 @property (nonatomic, strong, readonly) NSData *vocals; // floats like loudness, from the start
 
+// Semitones higher or lower, for voices that the song doesn't fit. Only the preview has it right away, the rest
+// after changeKey, which needs the music without the vocals. Its completion isn't called if it is cancelled.
+@property (nonatomic) NSInteger key;
+- (void)changeKeyWithProgress:(void (^)(float progress))progress completion:(void (^)(BOOL success))completion;
+- (void)cancelKeyChange;
+@property (nonatomic, strong, readonly) NSData *musicInKey, *vocalsInKey; // Only if the key isn't 0, see YTMUKTVKeyLevel
+
 // When the lyrics are sung
 @property (nonatomic) NSTimeInterval lyricsDelay;
 @property (nonatomic, copy) void (^didMoveLyrics)(NSTimeInterval delay); // To save it
