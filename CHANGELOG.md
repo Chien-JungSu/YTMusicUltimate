@@ -21,6 +21,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - Shared lyrics and lyrics videos show GitHub's logo and the name of this repository at the bottom instead of those of YouTube Music.
 - The links in the settings are separate for this version, with [Threads](https://www.threads.com/@kyabetsu1010) for updates, a [report form in Chinese](https://forms.gle/ijcozFzYge9278S5A) and [GitHub Issues](https://github.com/Chien-JungSu/YTMusicUltimate/issues) for problems, and for the original authors.
 - Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
+- Karaoke mode leaves out lines that only have signs like ♪.
 
 ### Fixed
 - Readings that left out a syllable, such as 嘆いて (なげいて), and verbs like 繋いだ in romaji, which is now one word: tsunaida.

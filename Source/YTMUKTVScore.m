@@ -133,8 +133,9 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 - (NSTimeInterval)findLastEnd {
     NSTimeInterval end = self.start + self.notes[self.noteCount - 1].end / (double)YTMUKTVEnvelopeRate;
     // The notes may not have been found, but nobody wants to lose a line
-    NSUInteger line = self.song.lastSungLine;
-    return line != NSNotFound && [self.song startOfLine:line] > end ? [self.song endOfLine:line] : end;
+    NSRange lines = self.song.linesInPart;
+    NSUInteger last = NSMaxRange(lines) - 1;
+    return lines.length > 0 && [self.song startOfLine:last] > end ? [self.song endOfLine:last] : end;
 }
 
 - (const float *)pitches {

@@ -24,7 +24,7 @@ typedef struct {
 - (instancetype)initWithTitle:(NSString *)title artist:(NSString *)artist lines:(NSArray<YTMUKTVLine *> *)lines clip:(YTMUSongClip *)clip;
 @property (nonatomic, copy, readonly) NSString *title;
 @property (nonatomic, copy, readonly) NSString *artist;
-@property (nonatomic, copy, readonly) NSArray<YTMUKTVLine *> *lines;
+@property (nonatomic, copy, readonly) NSArray<YTMUKTVLine *> *lines; // At least one
 @property (nonatomic, strong) UIImage *cover;
 
 // Decodes all of it into a temporary file, which is there until this object is released
@@ -68,7 +68,6 @@ typedef struct {
 - (CGFloat)progressOfLine:(NSUInteger)line atTime:(NSTimeInterval)time;
 - (NSInteger)lineAtTime:(NSTimeInterval)time; // -1 before the first one
 @property (nonatomic, readonly) NSRange linesInPart; // Up to videoEnd
-@property (nonatomic, readonly) NSUInteger lastSungLine; // In it, NSNotFound if there are only ones like ♪
 
 // The metronome
 @property (nonatomic) double tempo; // Beats per minute, found in the song unless the user changed it

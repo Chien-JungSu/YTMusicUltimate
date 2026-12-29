@@ -793,9 +793,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.isExpanded = NO;
     NSMutableArray<YTMUKTVLine *> *lines = [NSMutableArray array];
     [self.lyrics.lines enumerateObjectsUsingBlock:^(YTMULyricsLine *lyricsLine, NSUInteger index, BOOL *stop) {
-        // Lines without text are where the one before ends
+        // Lines without text, or only with signs like ♪, are where the one before ends
         if (lines.lastObject && lines.lastObject.endTime == 0) lines.lastObject.endTime = lyricsLine.savedTime;
-        if (![self canSelectLine:index]) return;
+        if (![self canSelectLine:index] || [lyricsLine.text rangeOfCharacterFromSet:[NSCharacterSet alphanumericCharacterSet]].location == NSNotFound) return;
         YTMUKTVLine *line = [[YTMUKTVLine alloc] init];
         line.view = [self newViewOfLine:index];
         line.time = lyricsLine.savedTime;

@@ -372,8 +372,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     [self.engine pause];
     self.countLabel.text = nil;
     // With the rest of the music if everything was sung
-    NSUInteger line = self.song.lastSungLine;
-    NSTimeInterval lastEnd = self.score ? self.score.lastEnd : line != NSNotFound ? [self.song endOfLine:line] : self.song.end;
+    NSTimeInterval lastEnd = self.score ? self.score.lastEnd : self.lines.length > 0 ? [self.song endOfLine:NSMaxRange(self.lines) - 1] : self.song.end;
     self.song.recordedEnd = self.engine.recordedEnd >= lastEnd - 1 ? self.song.end : self.engine.recordedEnd;
     [self.engine prepareMix];
     [self update];

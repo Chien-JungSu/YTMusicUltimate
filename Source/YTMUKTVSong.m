@@ -457,25 +457,10 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     return NSMakeRange(first, last - first);
 }
 
-- (BOOL)isSung:(NSUInteger)line {
-    return [self.lines[line].text rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]].location != NSNotFound;
-}
-
-- (NSUInteger)lastSungLine {
-    NSRange lines = self.linesInPart;
-    for (NSUInteger line = NSMaxRange(lines); line-- > lines.location;) if ([self isSung:line]) return line;
-    return NSNotFound;
-}
-
 // It may be without the music before and after them
 - (BOOL)isWholeFrom:(NSTimeInterval)start to:(NSTimeInterval)end {
-    BOOL hasLines = NO;
-    for (NSUInteger line = 0; line < self.lines.count; line++) {
-        if (![self isSung:line]) continue;
-        hasLines = YES;
-        if (MAX(0, [self startOfLine:line]) < start - 0.05 || MIN(self.duration - 0.1, [self startOfLine:line] + 1.5) > end) return NO;
-    }
-    return hasLines || (start < 5 && end > self.duration - 5);
+    NSUInteger last = self.lines.count - 1;
+    return MAX(0, [self startOfLine:0]) >= start - 0.05 && MIN(self.duration - 0.1, [self startOfLine:last] + 1.5) <= end;
 }
 
 - (BOOL)isWhole {
