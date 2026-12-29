@@ -1,5 +1,6 @@
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUOfflinePlayer.h"
+#import "YTMUSeekTaps.h"
 #import "YTMUCaptionView.h"
 #import "YTMULyricsPicture.h"
 #import "YTMULyricsView.h"
@@ -379,6 +380,7 @@ static const CGFloat kQueueCoverSize = 48;
 @property (nonatomic, strong) YTMUOfflineSong *otherSong;
 @property (nonatomic, strong) YTMUSongSwiper *songSwiper;
 @property (nonatomic, strong) UIPanGestureRecognizer *songPan;
+@property (nonatomic, strong) YTMUSeekTaps *seekTaps;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *squareCover;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *wideCover;
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -704,7 +706,9 @@ static NSString *const kWideCoverKey = @"YTMUltimateOfflineWideCover";
     self.songPan = [[UIPanGestureRecognizer alloc] initWithTarget:self.songSwiper action:@selector(didPan:)];
     self.songPan.delegate = self;
     [self.coverView addGestureRecognizer:self.songPan];
-    [self.coverView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleCover)]];
+    self.seekTaps = [[YTMUSeekTaps alloc] initWithView:self.coverView didTap:^{
+        [weakSelf toggleCover];
+    }];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:YTMUOfflinePlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshTime) name:YTMUOfflinePlayerDidProgress object:nil];

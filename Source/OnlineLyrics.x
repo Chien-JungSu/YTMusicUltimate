@@ -17,6 +17,22 @@ static __weak YTMWatchView *watchView;
 static YTMUCaptionView *captionView;
 static NSTimer *timer;
 
+// With the cover as a square or behind the top of the player. Changing between them is a transition too.
+static BOOL isLargeLayout(NSInteger layout) {
+    return layout == 2 || layout == 3;
+}
+
+static CGRect captionFrame(void) {
+    UIView *container = [watchView valueForKey:@"_centerContentView"]; // With the cover and title, below the queue
+    UIView *nowPlayingView = watchView.nowPlayingView;
+    UIView *header = [nowPlayingView isKindOfClass:%c(YTMNowPlayingView)] ? [nowPlayingView valueForKey:@"_headerView"] : nil;
+    if (!container || !header.superview) return CGRectNull;
+
+    CGRect frame = [header.superview convertRect:header.frame toView:container];
+    CGFloat height = captionView.rowHeight;
+    return CGRectMake(CGRectGetMinX(frame), CGRectGetMinY(frame) - kSpacing - height, CGRectGetWidth(frame), height);
+}
+
 static void hideCaption(void) {
     if (captionView.alpha == 0) return;
     [UIView animateWithDuration:0.15 animations:^{
@@ -26,27 +42,24 @@ static void hideCaption(void) {
 
 static void update(void) {
     // Not in the mini player, or while the queue is open
-    NSInteger layout = watchView.currentLayout;
-    BOOL isLarge = watchView.window && (layout == 2 || layout == 3) && !watchView.isTransitioning;
+    BOOL isTransitioning = watchView.isTransitioning;
+    BOOL isLarge = watchView.window && isLargeLayout(watchView.currentLayout);
+    if (isTransitioning) isLarge = isLarge && isLargeLayout([[watchView valueForKey:@"_transitionTargetLayout"] integerValue]);
     if (!isLarge || watchView.isPlayingAd || [YTMUOfflinePlayer sharedInstance].isActive) return hideCaption();
 
     [YTMUNowLyrics updateForApp];
-    UIView *container = [watchView valueForKey:@"_centerContentView"]; // With the cover and title, below the queue
-    UIView *nowPlayingView = watchView.nowPlayingView;
-    UIView *header = [nowPlayingView isKindOfClass:%c(YTMNowPlayingView)] ? [nowPlayingView valueForKey:@"_headerView"] : nil;
-    if (!YTMUNowLyrics.isAvailable || !container || !header.superview) return hideCaption();
-
+    if (!YTMUNowLyrics.isAvailable) return hideCaption();
     if (!captionView) {
         captionView = [[YTMUCaptionView alloc] init];
         captionView.userInteractionEnabled = NO;
         captionView.alpha = 0;
     }
+    CGRect frame = captionFrame();
+    if (CGRectIsNull(frame)) return hideCaption();
+    UIView *container = [watchView valueForKey:@"_centerContentView"];
     if (container.subviews.lastObject != captionView) [container addSubview:captionView];
-
-    CGRect frame = [header.superview convertRect:header.frame toView:container];
-    CGFloat height = captionView.rowHeight;
-    frame = CGRectMake(CGRectGetMinX(frame), CGRectGetMinY(frame) - kSpacing - height, CGRectGetWidth(frame), height);
-    if (!CGRectEqualToRect(captionView.frame, frame)) captionView.frame = frame;
+    // It is moved with everything else during a transition
+    if (!isTransitioning && !CGRectEqualToRect(captionView.frame, frame)) captionView.frame = frame;
     [captionView refresh];
     if (captionView.alpha == 1) return;
     [UIView animateWithDuration:0.25 animations:^{
@@ -85,8 +98,15 @@ static void updateTimer(void) {
 }
 
 - (void)updateColorsBeforeLayoutChangeTo:(NSInteger)layout {
-    if (self == watchView) hideCaption();
+    if (self == watchView && !(isLargeLayout(layout) && isLargeLayout(self.currentLayout))) hideCaption();
     %orig;
+}
+
+- (void)watchViewAnimationsToLayout:(NSInteger)layout {
+    %orig;
+    if (self != watchView || captionView.alpha == 0 || !isLargeLayout(layout) || !isLargeLayout(self.currentLayout)) return;
+    CGRect frame = captionFrame();
+    if (!CGRectIsNull(frame)) captionView.frame = frame;
 }
 %end
 %end
