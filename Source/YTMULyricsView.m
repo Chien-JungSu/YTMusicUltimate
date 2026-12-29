@@ -2,6 +2,7 @@
 #import "YTMULyrics.h"
 #import "YTMULyricsLineView.h"
 #import "YTMULyricsCard.h"
+#import "YTMULyricsEditor.h"
 #import "YTMULyricsVideo.h"
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
@@ -927,19 +928,25 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         if ([query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) return;
 
         [YTMULyrics search:query forSource:song completion:^(NSArray<NSDictionary *> *results) {
-            if (results.count == 0) {
-                [self showToast:LOC(results ? @"LYRICS_NOT_FOUND" : @"LYRICS_FAILED")];
-                return;
-            }
-
+            NSString *title = results.count > 0 ? song.title : LOC(results ? @"LYRICS_NOT_FOUND" : @"LYRICS_FAILED");
             results = [results subarrayWithRange:NSMakeRange(0, MIN(results.count, kMaxResults))];
-            NSMutableArray *titles = [NSMutableArray array];
+            NSMutableArray *titles = [NSMutableArray arrayWithObject:[@"✎ " stringByAppendingString:LOC(@"EDIT_LYRICS")]];
             for (NSDictionary *result in results) [titles addObject:[YTMULyrics descriptionOfResult:result]];
-            [YTMUFolderPicker chooseFrom:titles title:song.title completion:^(NSUInteger index) {
-                if (![YTMULyrics saveResult:results[index] forSource:song]) [self showToast:LOC(@"SOME_FAILED")];
+            [YTMUFolderPicker chooseFrom:titles title:title completion:^(NSUInteger index) {
+                if (index == 0) [self editLyricsOfSource:song];
+                else if (![YTMULyrics saveResult:results[index - 1] forSource:song]) [self showToast:LOC(@"SOME_FAILED")];
             }];
         }];
     }];
+}
+
+- (void)editLyricsOfSource:(YTMULyricsSource *)source {
+    // The song may have changed while they were searched
+    YTMULyricsSource *current = [self source];
+    BOOL isSame = [current.title isEqualToString:source.title] && [current.artist isEqualToString:source.artist];
+    if (!isSame) return [self showToast:LOC(@"EDIT_LYRICS_OTHER_SONG")];
+    YTMULyricsEditor *editor = [[YTMULyricsEditor alloc] initWithSource:source lyrics:self.lyrics clip:[self clipOfSource:source]];
+    [[self topController] presentViewController:editor animated:YES completion:nil];
 }
 
 // The app's own ones would cover the buttons and the controls below. The current line is in the middle.

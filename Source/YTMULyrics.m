@@ -784,16 +784,31 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
     return [[caches URLByAppendingPathComponent:@"YTMULyrics"] URLByAppendingPathComponent:[videoID stringByAppendingPathExtension:@"lrc"]];
 }
 
+// Written ones can't be found again
++ (NSURL *)writtenURLForVideoID:(NSString *)videoID {
+    NSURL *support = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    return [[support URLByAppendingPathComponent:@"YTMULyrics"] URLByAppendingPathComponent:[videoID stringByAppendingPathExtension:@"lrc"]];
+}
+
++ (NSURL *)currentURLForVideoID:(NSString *)videoID {
+    NSURL *url = [self writtenURLForVideoID:videoID];
+    return [url checkResourceIsReachableAndReturnError:nil] ? url : [self cacheURLForVideoID:videoID];
+}
+
 + (instancetype)cachedForVideoID:(NSString *)videoID {
-    return [self lyricsAtURL:[self cacheURLForVideoID:videoID]];
+    return [self lyricsAtURL:[self currentURLForVideoID:videoID]];
 }
 
 + (BOOL)saveText:(NSString *)text forVideoID:(NSString *)videoID {
-    NSURL *url = [self cacheURLForVideoID:videoID];
-    [[NSFileManager defaultManager] createDirectoryAtURL:url.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-    if (text.length == 0 || ![text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]) return NO;
+    if (![self saveText:text atURL:[self cacheURLForVideoID:videoID]]) return NO;
+    [[NSFileManager defaultManager] removeItemAtURL:[self writtenURLForVideoID:videoID] error:nil]; // Others were chosen
     [[NSNotificationCenter defaultCenter] postNotificationName:YTMULyricsDidSave object:videoID];
     return YES;
+}
+
++ (BOOL)saveText:(NSString *)text atURL:(NSURL *)url {
+    [[NSFileManager defaultManager] createDirectoryAtURL:url.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    return text.length > 0 && [text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 + (void)fetchForAppSource:(YTMULyricsSource *)source completion:(void (^)(YTMULyricsResult))completion {
@@ -853,6 +868,20 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
     return source.song ? [self saveText:text forSong:source.song] : [self saveText:text forVideoID:source.videoID];
 }
 
++ (BOOL)saveWrittenText:(NSString *)text forSource:(YTMULyricsSource *)source {
+    if (text.length == 0 || (!source.song && !source.videoID)) return NO;
+    NSURL *formerURL = source.song ? source.song.lyricsURL : [self currentURLForVideoID:source.videoID];
+    NSString *formerText = [NSString stringWithContentsOfURL:formerURL encoding:NSUTF8StringEncoding error:nil];
+    NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:text];
+    for (NSString *line in [formerText componentsSeparatedByString:@"\n"]) if ([line hasPrefix:kReadingTag]) [lines addObject:line];
+    [lines addObject:kKeepTag];
+    text = [lines componentsJoinedByString:@"\n"];
+    if (source.song) return [self saveText:text forSong:source.song];
+    if (![self saveText:text atURL:[self writtenURLForVideoID:source.videoID]]) return NO;
+    [[NSNotificationCenter defaultCenter] postNotificationName:YTMULyricsDidSave object:source.videoID];
+    return YES;
+}
+
 #pragma mark - Downloading
 
 + (BOOL)isDownloading {
@@ -868,7 +897,7 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
     if (!song || ![self shouldFetchForSong:song]) return;
     // Those that were already shown online, with what the user changed
     NSString *videoID = [YTMUAutoDownloader videoIDForName:name];
-    NSString *text = videoID ? [NSString stringWithContentsOfURL:[self cacheURLForVideoID:videoID] encoding:NSUTF8StringEncoding error:nil] : nil;
+    NSString *text = videoID ? [NSString stringWithContentsOfURL:[self currentURLForVideoID:videoID] encoding:NSUTF8StringEncoding error:nil] : nil;
     if (text && [self saveText:text forSong:song] && ![self shouldFetchForSong:song]) return;
     [self fetchForSong:song completion:^(YTMULyricsResult result) {}];
 }

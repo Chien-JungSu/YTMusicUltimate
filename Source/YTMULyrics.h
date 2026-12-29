@@ -44,8 +44,8 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 // Finds and saves the best match, but never Japanese lyrics that are written only in romaji
 + (void)fetchForSong:(YTMUOfflineSong *)song completion:(void (^)(YTMULyricsResult result))completion;
 
-// The same for a song that isn't saved. Its lyrics are only kept until iOS needs the space. Only the last
-// request matters, the completion of others may not be called.
+// The same for a song that isn't saved. Its lyrics are only kept until iOS needs the space, unless the user wrote
+// them. Only the last request matters, the completion of others may not be called.
 + (instancetype)cachedForVideoID:(NSString *)videoID; // nil if there are none
 + (void)fetchForAppSource:(YTMULyricsSource *)source completion:(void (^)(YTMULyricsResult result))completion;
 
@@ -53,6 +53,10 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 + (void)search:(NSString *)query forSource:(YTMULyricsSource *)source completion:(void (^)(NSArray<NSDictionary *> *results))completion;
 + (NSString *)descriptionOfResult:(NSDictionary *)result;
 + (BOOL)saveResult:(NSDictionary *)result forSource:(YTMULyricsSource *)source;
+
+// By the user, see YTMULyricsDraft. The readings that were chosen for this song stay.
+- (instancetype)initWithText:(NSString *)text; // Isn't saved
++ (BOOL)saveWrittenText:(NSString *)text forSource:(YTMULyricsSource *)source;
 
 // One after another, only those that shouldFetchForSong:
 + (void)downloadForSongs:(NSArray<YTMUOfflineSong *> *)songs completion:(void (^)(NSUInteger foundCount, BOOL failed))completion;
