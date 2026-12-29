@@ -4,7 +4,6 @@
 static NSString *const kOffKey = @"YTMUKTVScoreOff";
 static const NSUInteger kPast = 100, kSettled = 50; // Values that are looked at again, and those that don't change anymore
 static const NSUInteger kMostAtOnce = 60; // So that the lyrics don't stop
-static const NSTimeInterval kSamePart = 5;
 static const float kForget = 0.993, kFarAway = 0.25, kQuiet = 0.03; // 6 dB in a second, at most 12 dB, and 30 dB below that is no voice
 
 // Half of the window is on each side of the middle of a value
@@ -45,7 +44,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 
 @interface YTMUKTVScore ()
 @property (nonatomic, strong) YTMUKTVSong *song;
-@property (nonatomic) NSTimeInterval start;
+@property (nonatomic) NSTimeInterval start, lastEnd;
 @property (nonatomic) NSInteger key;
 @property (nonatomic) NSUInteger count;
 @property (nonatomic, strong) NSData *noteData, *phraseData;
@@ -72,6 +71,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     self.start = song.start;
     self.noteData = notes = [self notesOfLinesIn:notes];
     if (notes.length == 0) return nil;
+    self.lastEnd = [self findLastEnd];
     NSMutableData *phrases = [NSMutableData dataWithLength:self.noteCount * sizeof(YTMUKTVPhrase)];
     phrases.length = YTMUKTVFindPhrases(self.notes, self.noteCount, phrases.mutableBytes) * sizeof(YTMUKTVPhrase);
     self.phraseData = phrases;
@@ -105,6 +105,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     YTMUKTVScore *score = [[YTMUKTVScore allocWithZone:zone] init];
     score.song = self.song;
     score.start = self.start;
+    score.lastEnd = self.lastEnd;
     score.key = self.key;
     score.count = self.count;
     score.noteData = self.noteData;
@@ -129,16 +130,11 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     return self.resultData.bytes;
 }
 
-- (NSTimeInterval)lastEnd {
+- (NSTimeInterval)findLastEnd {
     NSTimeInterval end = self.start + self.notes[self.noteCount - 1].end / (double)YTMUKTVEnvelopeRate;
     // The notes may not have been found, but nobody wants to lose a line
-    NSRange lines = self.song.linesInPart;
-    for (NSUInteger line = NSMaxRange(lines); line-- > lines.location;) {
-        if ([self.song.lines[line].text rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]].location == NSNotFound) continue;
-        if ([self.song startOfLine:line] > end) end = [self.song endOfLine:line];
-        break;
-    }
-    return end;
+    NSUInteger line = self.song.lastSungLine;
+    return line != NSNotFound && [self.song startOfLine:line] > end ? [self.song endOfLine:line] : end;
 }
 
 - (const float *)pitches {
@@ -165,12 +161,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     self.isFinished = NO;
     [self judgeFrom:0];
 
-    self.previousBest = NAN;
-    for (NSDictionary *score in self.song.scores) if ([self isOfPart:score]) self.previousBest = [score[@"best"] floatValue];
-}
-
-- (BOOL)isOfPart:(NSDictionary *)score {
-    return fabs([score[@"start"] doubleValue] - self.song.start) < kSamePart && fabs([score[@"end"] doubleValue] - self.song.end) < kSamePart;
+    self.previousBest = self.song.bestScore;
 }
 
 - (void)judgeFrom:(NSUInteger)value {
@@ -272,18 +263,16 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 }
 
 - (BOOL)isComplete {
-    NSUInteger notes = 0;
-    while (notes < self.noteCount && self.notes[notes].end <= self.count + 20) notes++;
-    return notes >= 0.9 * self.noteCount;
+    return self.start + self.count / (double)YTMUKTVEnvelopeRate >= self.lastEnd - 1;
+}
+
+- (BOOL)isOfWholeSong {
+    return self.isComplete && self.song.isWhole;
 }
 
 - (void)remember {
     float total = self.rating.total;
-    if (!self.isComplete || self.previousBest >= total) return;
-    NSMutableArray<NSDictionary *> *scores = [NSMutableArray array];
-    for (NSDictionary *score in self.song.scores) if (![self isOfPart:score]) [scores addObject:score];
-    [scores addObject:@{@"best": @(total), @"start": @(self.song.start), @"end": @(self.song.end)}];
-    self.song.scores = scores;
+    if (self.isOfWholeSong && !(self.previousBest >= total)) self.song.bestScore = total;
 }
 
 // The line that was sung best, and whether another key would fit better

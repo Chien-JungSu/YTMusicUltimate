@@ -371,7 +371,10 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     self.isDone = YES;
     [self.engine pause];
     self.countLabel.text = nil;
-    self.song.recordedEnd = self.engine.recordedEnd;
+    // With the rest of the music if everything was sung
+    NSUInteger line = self.song.lastSungLine;
+    NSTimeInterval lastEnd = self.score ? self.score.lastEnd : line != NSNotFound ? [self.song endOfLine:line] : self.song.end;
+    self.song.recordedEnd = self.engine.recordedEnd >= lastEnd - 1 ? self.song.end : self.engine.recordedEnd;
     [self.engine prepareMix];
     [self update];
     if (!self.score) return [self.navigationController pushViewController:[[YTMUKTVMixPage alloc] initWithSong:self.song engine:self.engine] animated:YES];

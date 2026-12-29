@@ -35,8 +35,9 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 - (YTMUKTVRating)ratingUntil:(double)value; // Of the notes that ended
 
 // For the page with the score
-@property (nonatomic, readonly) float previousBest; // Of the same part, NAN if there is none
-@property (nonatomic, readonly) BOOL isComplete; // Otherwise the user stopped earlier, that can't be the best one
+@property (nonatomic, readonly) float previousBest; // Of the whole song, NAN if there is none
+@property (nonatomic, readonly) BOOL isComplete; // Up to the last note of the part, otherwise the user stopped earlier
+@property (nonatomic, readonly) BOOL isOfWholeSong; // Only then it is compared and remembered
 - (void)remember;
 @property (nonatomic, readonly) NSString *advice; // nil if there is none
 @end

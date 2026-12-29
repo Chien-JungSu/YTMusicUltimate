@@ -40,7 +40,7 @@ typedef struct {
 - (void)startAtLine:(NSUInteger)line;
 - (void)endAfterLine:(NSUInteger)line;
 - (void)chooseAll;
-@property (nonatomic) NSTimeInterval recordedEnd; // If the user stopped earlier, 0 otherwise
+@property (nonatomic) NSTimeInterval recordedEnd; // Where the user stopped, the end of the part if everything was sung, 0 before that
 @property (nonatomic, readonly) NSTimeInterval videoEnd;
 
 // The same part without the vocals, and only the vocals. Takes a while. The completion isn't called if it
@@ -50,7 +50,8 @@ typedef struct {
 @property (nonatomic, strong, readonly) NSData *music; // From the start to the end, nil if that changed
 @property (nonatomic, strong, readonly) NSData *vocals; // floats like loudness, from the start
 @property (nonatomic, strong, readonly) NSData *notes; // YTMUKTVNotes of the vocals, without the key below
-@property (nonatomic, copy) NSArray<NSDictionary *> *scores; // The "best" one of each part from "start" to "end"
+@property (nonatomic) float bestScore; // Of the whole song, NAN if there is none
+@property (nonatomic, readonly) BOOL isWhole; // Whether all lines are in the part
 
 // Semitones higher or lower, for voices that the song doesn't fit. Only the preview has it right away, the rest
 // after changeKey, which needs the music without the vocals. Its completion isn't called if it is cancelled.
@@ -67,6 +68,7 @@ typedef struct {
 - (CGFloat)progressOfLine:(NSUInteger)line atTime:(NSTimeInterval)time;
 - (NSInteger)lineAtTime:(NSTimeInterval)time; // -1 before the first one
 @property (nonatomic, readonly) NSRange linesInPart; // Up to videoEnd
+@property (nonatomic, readonly) NSUInteger lastSungLine; // In it, NSNotFound if there are only ones like ♪
 
 // The metronome
 @property (nonatomic) double tempo; // Beats per minute, found in the song unless the user changed it

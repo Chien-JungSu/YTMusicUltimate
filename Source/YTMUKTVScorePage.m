@@ -40,7 +40,11 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
     self.comparisonLabel.alpha = 0;
     self.comparisonLabel.hidden = self.comparisonLabel.text.length == 0;
     self.bestLabel = [[UILabel alloc] init];
+    BOOL isWhole = self.score.isOfWholeSong;
     self.bestLabel.attributedText = [self best];
+    self.bestLabel.hidden = !isWhole;
+    UIView *partCard = isWhole ? [[UIView alloc] init] : [self partCard];
+    partCard.hidden = isWhole;
     self.bestLabel.alpha = 0;
     for (UILabel *label in @[titleLabel, artistLabel, self.totalLabel, self.bestLabel, self.comparisonLabel]) label.textAlignment = NSTextAlignmentCenter;
     [self showTotal:0];
@@ -66,8 +70,9 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
     adviceLabel.numberOfLines = 0;
     adviceLabel.hidden = adviceLabel.text.length == 0;
 
-    UIStackView *stack = [YTMUKTVControls stackOf:@[titleLabel, artistLabel, self.totalLabel, self.bestLabel, self.comparisonLabel, grades, card, adviceLabel] axis:UILayoutConstraintAxisVertical spacing:4];
+    UIStackView *stack = [YTMUKTVControls stackOf:@[titleLabel, artistLabel, self.totalLabel, self.bestLabel, self.comparisonLabel, partCard, grades, card, adviceLabel] axis:UILayoutConstraintAxisVertical spacing:4];
     [stack setCustomSpacing:14 afterView:self.comparisonLabel.hidden ? self.bestLabel : self.comparisonLabel];
+    [stack setCustomSpacing:14 afterView:partCard];
     [stack setCustomSpacing:14 afterView:grades];
     [stack setCustomSpacing:16 afterView:card];
     UIScrollView *scroller = [[UIScrollView alloc] init];
@@ -98,21 +103,32 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
 // With this one, if it is better
 - (NSAttributedString *)best {
     float best = self.score.previousBest;
-    if (self.score.isComplete) best = fmaxf(best, self.total); // Not NAN then
+    best = fmaxf(best, self.total); // Not NAN
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:[LOC(@"KTV_BEST") stringByAppendingString:@"  "] attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold], NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.75]
     }];
-    [text appendAttributedString:isnan(best) ? [[NSAttributedString alloc] initWithString:@"–" attributes:@{
-        NSFontAttributeName: [UIFont systemFontOfSize:22 weight:UIFontWeightHeavy], NSForegroundColorAttributeName: [UIColor whiteColor]
-    }] : [YTMUKTVStaff textOfTotal:best size:22 alpha:1]];
+    [text appendAttributedString:[YTMUKTVStaff textOfTotal:best size:22 alpha:1]];
     return text;
 }
 
 // nil if there is nothing to compare it with
 - (NSString *)comparison {
     float best = self.score.previousBest;
-    if (isnan(best) || !self.score.isComplete) return nil;
+    if (isnan(best) || !self.score.isOfWholeSong) return nil;
     return [NSString stringWithFormat:LOC(self.total > best ? @"KTV_BETTER" : @"KTV_WORSE"), fabsf(self.total - best)];
+}
+
+// What was sung, if it isn't the whole song
+- (UIView *)partCard {
+    NSString *start = [YTMUKTVControls textOfTime:self.song.start hasTenths:NO], *end = [YTMUKTVControls textOfTime:self.song.recordedEnd hasTenths:NO];
+    UILabel *partLabel = [YTMUKTVControls labelWithText:[NSString stringWithFormat:LOC(@"KTV_ONLY_PART"), start, end] size:18 weight:UIFontWeightBold alpha:1];
+    partLabel.textColor = YTMUPlayerIcons.activeColor;
+    UILabel *hintLabel = [YTMUKTVControls labelWithText:LOC(@"KTV_ONLY_PART_DESC") size:13 weight:UIFontWeightMedium alpha:0.75];
+    for (UILabel *label in @[partLabel, hintLabel]) {
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+    }
+    return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[partLabel, hintLabel] axis:UILayoutConstraintAxisVertical spacing:4]];
 }
 
 - (UIView *)grade:(YTMUKTVGrade)grade {

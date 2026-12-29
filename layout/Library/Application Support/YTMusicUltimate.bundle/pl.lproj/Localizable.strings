@@ -170,7 +170,9 @@
 "KTV_SCORE" = "Score";
 "KTV_POINTS" = "points";
 "KTV_ALL_SUNG" = "All sung!";
-"KTV_ALL_SUNG_DESC" = "Your voice is no longer recorded. Tap “%@” to finish now, or listen to the end.";
+"KTV_ALL_SUNG_DESC" = "Your voice is no longer recorded. Tap “%@” to finish now, the video will still have all of the music.";
+"KTV_ONLY_PART" = "Only %@ – %@";
+"KTV_ONLY_PART_DESC" = "Best scores are only kept for the whole song";
 "KTV_BARS" = "Pitch bars";
 "KTV_SCORING" = "Pitch bars and score";
 "KTV_SCORING_HINT" = "Shows the notes of the original singer and your voice while you sing, and rates it at the end. An octave higher or lower is right too.";

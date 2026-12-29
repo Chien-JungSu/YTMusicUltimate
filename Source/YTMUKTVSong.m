@@ -82,14 +82,15 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     [[NSUserDefaults standardUserDefaults] setObject:all forKey:kSettingsKey];
 }
 
-- (NSArray<NSDictionary *> *)scores {
-    id scores = [self settings][@"scores"];
-    // It was only one of them before
-    return [scores isKindOfClass:[NSDictionary class]] ? @[scores] : [scores isKindOfClass:[NSArray class]] ? scores : @[];
+// Older versions also kept one of a part
+- (float)bestScore {
+    NSDictionary *scores = [self settings][@"scores"];
+    if (![scores isKindOfClass:[NSDictionary class]]) return NAN;
+    return [self isWholeFrom:[scores[@"start"] doubleValue] to:[scores[@"end"] doubleValue]] ? [scores[@"best"] floatValue] : NAN;
 }
 
-- (void)setScores:(NSArray<NSDictionary *> *)scores {
-    [self remember:scores forKey:@"scores"];
+- (void)setBestScore:(float)bestScore {
+    [self remember:@{@"best": @(bestScore), @"start": @(self.start), @"end": @(self.end)} forKey:@"scores"];
 }
 
 + (NSString *)singer {
@@ -454,6 +455,31 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     NSUInteger last = first;
     while (last < self.lines.count && [self startOfLine:last] < self.videoEnd - 0.3) last++;
     return NSMakeRange(first, last - first);
+}
+
+- (BOOL)isSung:(NSUInteger)line {
+    return [self.lines[line].text rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]].location != NSNotFound;
+}
+
+- (NSUInteger)lastSungLine {
+    NSRange lines = self.linesInPart;
+    for (NSUInteger line = NSMaxRange(lines); line-- > lines.location;) if ([self isSung:line]) return line;
+    return NSNotFound;
+}
+
+// It may be without the music before and after them
+- (BOOL)isWholeFrom:(NSTimeInterval)start to:(NSTimeInterval)end {
+    BOOL hasLines = NO;
+    for (NSUInteger line = 0; line < self.lines.count; line++) {
+        if (![self isSung:line]) continue;
+        hasLines = YES;
+        if (MAX(0, [self startOfLine:line]) < start - 0.05 || MIN(self.duration - 0.1, [self startOfLine:line] + 1.5) > end) return NO;
+    }
+    return hasLines || (start < 5 && end > self.duration - 5);
+}
+
+- (BOOL)isWhole {
+    return [self isWholeFrom:self.start to:self.end];
 }
 
 #pragma mark - Metronome
