@@ -20,7 +20,10 @@ static const float kHighPass = 0.975; // About 90 Hz, twice
 
 enum { kShortestPitch = 5 }; // Values
 static const float kSamePitch = 1.5; // Semitones from one value to the next
-static const float kLowerCost = 0.02;
+static const float kLowerCost = 0.02, kLowestNote = 38;
+enum { kMostValues = 200, kNearNotes = 100 };
+static const float kLowerNoteCost = 0.06, kNoteJumpCost = 0.16, kUsualJump = 8, kLargestJump = 4; // Per value, and per semitone after the usual ones
+static const float kClear = 0.03, kUnclear = 0.08; // Costs of a pitch
 
 #pragma mark - Pitch
 
@@ -170,7 +173,7 @@ void YTMUKTVCorrectPitches(const YTMUKTVPitchFrame *frames, size_t count, float 
             float pitch = space[length / 2];
             for (int harmonic = 0; harmonic < 2; harmonic++) {
                 float lower = pitch - below[harmonic];
-                if (lower < 38) continue;
+                if (lower < kLowestNote) continue;
                 for (size_t i = start; i < end; i++) space[i - start] = costNear(frames + i, found[i]) - costNear(frames + i, found[i] - below[harmonic]);
                 qsort(space, length, sizeof(float), compare);
                 // Nearly everywhere, an echo of a lower note soon ends
@@ -184,6 +187,56 @@ void YTMUKTVCorrectPitches(const YTMUKTVPitchFrame *frames, size_t count, float 
     }
     free(space);
     free(found);
+}
+
+// The most likely octaves of all notes together. A long one shows by itself which one fits, for a short one it
+// matters more whether the voice would have to jump up and back again.
+void YTMUKTVCorrectNotes(const YTMUKTVPitchFrame *frames, const float *pitches, YTMUKTVNote *notes, size_t noteCount) {
+    enum { kLower = 3 };
+    static const float below[kLower] = {0, 12, 19.02f};
+    int8_t (*origins)[kLower] = malloc(MAX(noteCount, 1) * sizeof(*origins));
+    float costs[kLower] = {0}, wasUnclear = 0;
+    for (size_t i = 0; origins && i < noteCount; i++) {
+        YTMUKTVNote note = notes[i];
+        float next[kLower], better[kMostValues], unclear = 1;
+        int found = 0;
+        for (int j = note.start; j < note.end && found < kMostValues; j++) if (!isnan(pitches[j])) better[found++] = costNear(frames + j, pitches[j]);
+        if (found > 0) {
+            qsort(better, found, sizeof(float), compare);
+            unclear = fmaxf(0, fminf(2, (better[found / 2] - kClear) / (kUnclear - kClear))); // A true jump is clear
+        }
+        for (int lower = 0; lower < kLower; lower++) {
+            int values = 0;
+            for (int j = note.start; j < note.end && values < kMostValues && lower > 0; j++) {
+                if (!isnan(pitches[j])) better[values++] = costNear(frames + j, pitches[j]) - costNear(frames + j, pitches[j] - below[lower]);
+            }
+            float cost = 0;
+            if (lower > 0) {
+                if (values > 0) qsort(better, values, sizeof(float), compare);
+                cost = values > 0 && note.pitch - below[lower] >= kLowestNote ? (note.end - note.start) * (kLowerNoteCost - better[values / 2]) : INFINITY;
+            }
+            float lowest = INFINITY;
+            for (int last = 0; last < kLower; last++) {
+                float jump = 0;
+                if (i > 0 && note.start - notes[i - 1].end <= kNearNotes) jump = note.pitch - below[lower] - notes[i - 1].pitch + below[last];
+                float change = costs[last] + (jump > 0 ? unclear : wasUnclear) * kNoteJumpCost * fminf(kLargestJump, fmaxf(0, fabsf(jump) - kUsualJump));
+                if (change >= lowest) continue;
+                lowest = change;
+                origins[i][lower] = last;
+            }
+            next[lower] = lowest + cost;
+        }
+        memcpy(costs, next, sizeof(costs));
+        wasUnclear = unclear;
+    }
+    int lower = 0;
+    for (int i = 1; i < kLower; i++) if (costs[i] < costs[lower]) lower = i;
+    for (size_t i = noteCount; origins && i-- > 0;) {
+        int origin = origins[i][lower];
+        notes[i].pitch -= roundf(below[lower]);
+        lower = origin;
+    }
+    free(origins);
 }
 
 #pragma mark - Judging

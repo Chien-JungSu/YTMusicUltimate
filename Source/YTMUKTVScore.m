@@ -40,6 +40,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     YTMUKTVCorrectPitches(values, count, pitches.mutableBytes);
     NSMutableData *notes = [NSMutableData dataWithLength:(count / 6 + 1) * sizeof(YTMUKTVNote)];
     notes.length = YTMUKTVFindNotes(pitches.bytes, levels, count, notes.mutableBytes) * sizeof(YTMUKTVNote);
+    YTMUKTVCorrectNotes(values, pitches.bytes, notes.mutableBytes, notes.length / sizeof(YTMUKTVNote));
     return notes;
 }
 
