@@ -237,7 +237,13 @@
 "APPLY" = "適用";
 "APPLY_DESC" = "アプリを終了して変更を適用します";
 
-"LINKS" = "リンク";
+"LINKS_MODIFIED" = "改変版の作者：Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "お使いのアプリはこの改変版です。問題は元の作者ではなく、こちらに報告してください。";
+"LINKS_ORIGINAL" = "元の作者";
+"THREADS" = "Threadsで %@ をフォロー";
+"THREADS_DESC" = "この改変版の更新情報";
+"ISSUES" = "問題を報告";
+"ISSUES_DESC" = "GitHub Issuesでバグの報告や機能のリクエスト";
 "TWITTER" = "ツイッターで %@ をフォロー";
 "TWITTER_DESC" = "更新情報を入手する";
 "DISCORD" = "Discordサーバーに参加";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "接続中…";
 "DISCORD_WAITING" = "曲を再生すると接続します";
 "SOURCE_CODE" = "ソースコード";
-"SOURCE_CODE_DESC" = "コードを表示する";
 
 "CLOSE" = "閉じる";
 "WARNING" = "警告";

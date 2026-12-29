@@ -237,7 +237,13 @@
 "APPLY" = "ปรับใช้";
 "APPLY_DESC" = "ปิดแอปเพื่อปรับใช้การตั้งค่า";
 
-"LINKS" = "ลิงก์";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "ติดตาม %@ บน Twitter";
 "TWITTER_DESC" = "ติดตามฉันเพื่อรับอัปเดต";
 "DISCORD" = "เข้าร่วม Discord";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "กำลังเชื่อมต่อ…";
 "DISCORD_WAITING" = "จะเชื่อมต่อเมื่อเล่นเพลง";
 "SOURCE_CODE" = "ซอร์สโค้ด";
-"SOURCE_CODE_DESC" = "ดูโค้ดของโปรเจกต์";
 
 "CLOSE" = "ปิด";
 "WARNING" = "คำเตือน";

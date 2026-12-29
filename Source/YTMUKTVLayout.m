@@ -308,8 +308,8 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
         YTMULyricsDesign *design = [[YTMULyricsDesign alloc] init];
         design.background = [UIColor blackColor];
         CGFloat footerY = size.height - (self.isWide ? 33 : 42);
-        [design drawFooterAtY:footerY];
-        drawText(LOC(@"KTV_COVER"), CGRectMake(size.width - YTMULyricsDesignPadding - 150, footerY + 1.5, 150, 20), 14, UIFontWeightSemibold, 0.6, NSTextAlignmentRight);
+        [design drawFooterAtY:footerY fontSize:12]; // Both fit next to each other
+        drawText(LOC(@"KTV_COVER"), CGRectMake(size.width - YTMULyricsDesignPadding - 150, footerY + 2.8, 150, 20), 12, UIFontWeightSemibold, 0.6, NSTextAlignmentRight);
     }];
     return _background;
 }

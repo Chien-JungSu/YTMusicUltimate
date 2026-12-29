@@ -237,7 +237,13 @@
 "APPLY" = "应用";
 "APPLY_DESC" = "按下应用会关闭APP以应用变更";
 
-"LINKS" = "相关链接";
+"LINKS_MODIFIED" = "修改版作者：Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "你使用的是这个修改版，问题请在这里反馈，不要找原作者。";
+"LINKS_ORIGINAL" = "原作者";
+"THREADS" = "在 Threads 上关注 %@";
+"THREADS_DESC" = "获取这个修改版的更新消息";
+"ISSUES" = "反馈问题";
+"ISSUES_DESC" = "在 GitHub Issues 反馈错误或建议新功能";
 "TWITTER" = "推特关注%@";
 "TWITTER_DESC" = "获取更新消息";
 "DISCORD" = "加入Discord";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "正在连接…";
 "DISCORD_WAITING" = "开始播放歌曲时会自动连接";
 "SOURCE_CODE" = "开源代码";
-"SOURCE_CODE_DESC" = "查看开源代码";
 
 "CLOSE" = "关闭";
 "WARNING" = "警告";

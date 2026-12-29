@@ -237,7 +237,13 @@
 "APPLY" = "Übernehmen";
 "APPLY_DESC" = "Schließt die App, um Änderungen zu übernehmen";
 
-"LINKS" = "Links";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "%@ auf Twitter folgen";
 "TWITTER_DESC" = "Folge mir für Updates";
 "DISCORD" = "Discord beitreten";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "Verbinden…";
 "DISCORD_WAITING" = "Verbindet sich, sobald ein Song läuft";
 "SOURCE_CODE" = "Quellcode";
-"SOURCE_CODE_DESC" = "Wirf einen Blick auf den Code";
 
 "CLOSE" = "Schließen";
 "WARNING" = "Warnung";

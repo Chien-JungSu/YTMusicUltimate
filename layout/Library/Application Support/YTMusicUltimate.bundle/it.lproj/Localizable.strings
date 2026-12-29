@@ -237,7 +237,13 @@
 "APPLY" = "Applica";
 "APPLY_DESC" = "Chiude l'app per applicare le modifiche";
 
-"LINKS" = "Link";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "Segui %@ su Twitter";
 "TWITTER_DESC" = "Seguimi per aggiornamenti";
 "DISCORD" = "Entra nel Discord";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "Connessione…";
 "DISCORD_WAITING" = "Si connette quando viene riprodotto un brano";
 "SOURCE_CODE" = "Codice sorgente";
-"SOURCE_CODE_DESC" = "Dai un'occhiata al codice";
 
 "CLOSE" = "Chiudi";
 "WARNING" = "Attenzione";

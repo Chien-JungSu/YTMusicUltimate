@@ -238,7 +238,13 @@
 "APPLY" = "Применить";
 "APPLY_DESC" = "Закроет приложение для применения настроек";
 
-"LINKS" = "Ссылки";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "Twitter аккаунт %@";
 "TWITTER_DESC" = "Подпишитесь, чтобы быть в курсе новостей";
 "DISCORD" = "Наш Discord";
@@ -255,7 +261,6 @@
 "DISCORD_CONNECTING" = "Подключение…";
 "DISCORD_WAITING" = "Подключится, когда начнёт играть песня";
 "SOURCE_CODE" = "Исходный код";
-"SOURCE_CODE_DESC" = "Можете взглянуть на исходник";
 
 "CLOSE" = "Закрыть";
 "WARNING" = "Внимание";

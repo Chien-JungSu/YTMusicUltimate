@@ -47,17 +47,19 @@
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 4;
+    return 5;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 3 ? LOC(@"LINKS") : nil;
+    return section == 3 ? LOC(@"LINKS_MODIFIED") : section == 4 ? LOC(@"LINKS_ORIGINAL") : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
         return LOC(@"RESTART_FOOTER");
     } if (section == 3) {
+        return LOC(@"LINKS_MODIFIED_FOOTER");
+    } if (section == 4) {
         NSDictionary *infoDictionary = [[NSBundle mainBundle] infoDictionary];
         NSString *appVersion = infoDictionary[@"CFBundleShortVersionString"];
         return [NSString stringWithFormat:@"\nYouTubeMusic: v%@\nYTMusicUltimate: v%@", appVersion, @(OS_STRINGIFY(TWEAK_VERSION))];
@@ -67,7 +69,7 @@
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayFooterView:(UIView *)view forSection:(NSInteger)section {
-    if (section == 3) {
+    if (section == 4) {
         UITableViewHeaderFooterView *footer = (UITableViewHeaderFooterView *)view;
         footer.textLabel.textAlignment = NSTextAlignmentCenter;
     }
@@ -82,10 +84,26 @@
         case 2:
             return 1;
         case 3:
-            return 4;
+        case 4:
+            return [self linksInSection:section].count;
         default:
             return 0;
     }
+}
+
+// Of this modified version, and of the original one
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)linksInSection:(NSInteger)section {
+    if (section == 3) return @[
+        @{@"text": [NSString stringWithFormat:LOC(@"THREADS"), @"@kyabetsu1010"], @"detail": LOC(@"THREADS_DESC"), @"image": @"threads@3x", @"url": @"https://www.threads.com/@kyabetsu1010"},
+        @{@"text": LOC(@"ISSUES"), @"detail": LOC(@"ISSUES_DESC"), @"image": @"github@3x", @"url": @"https://github.com/Chien-JungSu/YTMusicUltimate/issues"},
+        @{@"text": LOC(@"SOURCE_CODE"), @"detail": @"Chien-JungSu/YTMusicUltimate", @"image": @"github@3x", @"url": @"https://github.com/Chien-JungSu/YTMusicUltimate"}
+    ];
+    return @[
+        @{@"text": [NSString stringWithFormat:LOC(@"TWITTER"), @"Ginsu"], @"detail": LOC(@"TWITTER_DESC"), @"image": @"ginsu-24@2x", @"url": @"https://twitter.com/ginsudev"},
+        @{@"text": [NSString stringWithFormat:LOC(@"TWITTER"), @"Dayanch96"], @"detail": LOC(@"TWITTER_DESC"), @"image": @"dayanch96-24@2x", @"url": @"https://twitter.com/dayanch96"},
+        @{@"text": LOC(@"DISCORD"), @"detail": LOC(@"DISCORD_DESC"), @"image": @"discord-24@2x", @"url": @"https://discord.gg/VN9ZSeMhEW"},
+        @{@"text": LOC(@"SOURCE_CODE"), @"detail": @"dayanch96/YTMusicUltimate", @"image": @"github-24@2x", @"url": @"https://github.com/dayanch96/YTMusicUltimate"}
+    ];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -166,17 +184,10 @@
         return cell;
     }
 
-    if (indexPath.section == 3) {
+    if (indexPath.section >= 3) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"linkSection"];
 
-        NSArray *settingsData = @[
-            @{@"text": [NSString stringWithFormat:LOC(@"TWITTER"), @"Ginsu"],  @"detail": LOC(@"TWITTER_DESC"), @"image": @"ginsu-24@2x"},
-            @{@"text": [NSString stringWithFormat:LOC(@"TWITTER"), @"Dayanch96"], @"detail": LOC(@"TWITTER_DESC"), @"image": @"dayanch96-24@2x"},
-            @{@"text": LOC(@"DISCORD"), @"detail": LOC(@"DISCORD_DESC"), @"image": @"discord-24@2x"},
-            @{@"text": LOC(@"SOURCE_CODE"), @"detail": LOC(@"SOURCE_CODE_DESC"), @"image": @"github-24@2x"}
-        ];
-
-        NSDictionary *settingData = settingsData[indexPath.row];
+        NSDictionary *settingData = [self linksInSection:indexPath.section][indexPath.row];
 
         cell.textLabel.text = settingData[@"text"];
         cell.textLabel.textColor = [UIColor systemBlueColor];
@@ -185,7 +196,9 @@
         cell.detailTextLabel.numberOfLines = 0;
 
         UIImage *image = [UIImage imageWithContentsOfFile:[NSBundle.ytmu_defaultBundle pathForResource:settingData[@"image"] ofType:@"png" inDirectory:@"icons"]];
-        cell.imageView.image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        // The icons of the original version are already blue
+        cell.imageView.image = [image imageWithRenderingMode:indexPath.section == 3 ? UIImageRenderingModeAlwaysTemplate : UIImageRenderingModeAlwaysOriginal];
+        cell.imageView.tintColor = [UIColor systemBlueColor];
         cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
 
         return cell;
@@ -248,17 +261,10 @@
         });
     }
 
-    if (indexPath.section == 3) {
-        NSArray *urls = @[@"https://twitter.com/ginsudev",
-                        @"https://twitter.com/dayanch96",
-                        @"https://discord.gg/VN9ZSeMhEW",
-                        @"https://github.com/dayanch96/YTMusicUltimate"];
-
-        if (indexPath.row >= 0 && indexPath.row < urls.count) {
-            NSURL *url = [NSURL URLWithString:urls[indexPath.row]];
-            if ([[UIApplication sharedApplication] canOpenURL:url]) {
-                [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-            }
+    if (indexPath.section >= 3) {
+        NSURL *url = [NSURL URLWithString:[self linksInSection:indexPath.section][indexPath.row][@"url"]];
+        if ([[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
         }
     }
 

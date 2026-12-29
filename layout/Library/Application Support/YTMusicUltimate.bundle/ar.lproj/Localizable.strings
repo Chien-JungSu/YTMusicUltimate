@@ -237,7 +237,13 @@
 "APPLY" = "تنفيذ التغييرات";
 "APPLY_DESC" = "اغلق التطبيق لتنفيذ التغييرات";
 
-"LINKS" = "الروابط";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "تابع %@ على تويتر"; 
 "TWITTER_DESC" = "تابعني للحصول على التحديثات";
 "DISCORD" = "انضم الينا في ديسكورد";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "جارٍ الاتصال…";
 "DISCORD_WAITING" = "يتصل عند تشغيل أغنية";
 "SOURCE_CODE" = "مشروع مفتوح المصدر";
-"SOURCE_CODE_DESC" = "ألق نظرة على الكود";
 
 "CLOSE" = "يغلق";
 "WARNING" = "تحذير";

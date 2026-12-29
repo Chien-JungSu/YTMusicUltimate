@@ -1,4 +1,5 @@
 #import "YTMULyricsDesign.h"
+#import "Headers/Localization.h"
 
 const CGFloat YTMULyricsDesignWidth = 360;
 const CGFloat YTMULyricsDesignPadding = 22;
@@ -9,18 +10,13 @@ const CGFloat YTMULyricsDesignBottomMargin = 22;
 const CGFloat YTMULyricsDesignLineSpacing = 12;
 
 static const CGFloat kCoverSize = 60;
+static NSString *const kRepository = @"Chien-JungSu/YTMusicUltimate";
 
-// The app's own one in a single color. Its picture has a word next to it, and is only there for English.
-static UIImage *logo(void) {
+static UIImage *gitHubLogo(void) {
     static UIImage *logo;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSString *path = [[NSBundle mainBundle] pathForResource:@"ytm_signin_music_logo_ringo2@3x" ofType:@"png" inDirectory:nil forLocalization:@"en"];
-        UIImage *picture = path ? [UIImage imageWithContentsOfFile:path] : nil;
-        CGFloat height = CGImageGetHeight(picture.CGImage);
-        CGImageRef icon = height > 0 ? CGImageCreateWithImageInRect(picture.CGImage, CGRectMake(0, 0, height, height)) : NULL;
-        logo = icon ? [UIImage imageWithCGImage:icon] : [UIImage systemImageNamed:@"play.circle.fill"];
-        CGImageRelease(icon);
+        logo = [UIImage imageWithContentsOfFile:[NSBundle.ytmu_defaultBundle pathForResource:@"github@3x" ofType:@"png" inDirectory:@"icons"]];
     });
     return logo;
 }
@@ -90,9 +86,14 @@ static NSDictionary *attributesOf(CGFloat size, UIFontWeight weight, UIColor *co
 }
 
 - (void)drawFooterAtY:(CGFloat)y {
+    [self drawFooterAtY:y fontSize:14];
+}
+
+- (void)drawFooterAtY:(CGFloat)y fontSize:(CGFloat)fontSize {
     UIColor *color = [self.color colorWithAlphaComponent:0.6];
-    [[logo() imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal] drawInRect:CGRectMake(YTMULyricsDesignPadding, y, 20, 20)];
-    [@"YouTube Music" drawAtPoint:CGPointMake(YTMULyricsDesignPadding + 27, y + 1.5) withAttributes:attributesOf(14, UIFontWeightSemibold, color)];
+    [[gitHubLogo() imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal] drawInRect:CGRectMake(YTMULyricsDesignPadding, y, 20, 20)];
+    NSDictionary *attributes = attributesOf(fontSize, UIFontWeightSemibold, color);
+    [kRepository drawAtPoint:CGPointMake(YTMULyricsDesignPadding + 27, y + 10 - [kRepository sizeWithAttributes:attributes].height / 2) withAttributes:attributes];
 }
 
 @end

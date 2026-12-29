@@ -237,7 +237,13 @@
 "APPLY" = "Taikyti";
 "APPLY_DESC" = "Uždaro programėlę, kad pritaikytų pakeitimus";
 
-"LINKS" = "Nuorodos";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "Sekite %@ \"Twitter\"";
 "TWITTER_DESC" = "Sekite mane dėl atnaujinimų";
 "DISCORD" = "Prisijungti prie \"Discord\"";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "Jungiamasi…";
 "DISCORD_WAITING" = "Prisijungia, kai groja daina";
 "SOURCE_CODE" = "Šaltinio kodas";
-"SOURCE_CODE_DESC" = "Peržiūrėkite kodą";
 
 "CLOSE" = "Uždaryti";
 "WARNING" = "Įspėjimas";

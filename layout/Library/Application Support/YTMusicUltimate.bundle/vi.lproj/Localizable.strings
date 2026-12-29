@@ -237,7 +237,13 @@
 "APPLY" = "Áp dụng";
 "APPLY_DESC" = "Đóng ứng dụng để áp dụng các thay đổi";
 
-"LINKS" = "Liên kết";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "Theo dõi %@ trên Twitter";
 "TWITTER_DESC" = "Nhận thông tin về các cập nhật mới";
 "DISCORD" = "Tham gia Discord";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "Đang kết nối…";
 "DISCORD_WAITING" = "Kết nối khi có bài hát đang phát";
 "SOURCE_CODE" = "Mã nguồn";
-"SOURCE_CODE_DESC" = "Xem mã nguồn";
 
 "CLOSE" = "Đóng";
 "WARNING" = "Cảnh báo";

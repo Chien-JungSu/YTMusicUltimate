@@ -21,4 +21,5 @@ extern const CGFloat YTMULyricsDesignLineSpacing;
 + (UIColor *)colorOfCover:(UIImage *)cover; // Its average, dark enough for white text. May be nil.
 - (void)drawHeader;
 - (void)drawFooterAtY:(CGFloat)y;
+- (void)drawFooterAtY:(CGFloat)y fontSize:(CGFloat)fontSize;
 @end

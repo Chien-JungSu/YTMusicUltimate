@@ -237,7 +237,13 @@
 "APPLY" = "套用";
 "APPLY_DESC" = "按下套用會關閉應用程式讓變更生效";
 
-"LINKS" = "相關連結";
+"LINKS_MODIFIED" = "修改版作者：Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "你使用的是這個修改版，問題請在這裡回報，不要找原作者。";
+"LINKS_ORIGINAL" = "原作者";
+"THREADS" = "在 Threads 上追蹤 %@";
+"THREADS_DESC" = "獲得這個修改版的更新資訊";
+"ISSUES" = "回報問題";
+"ISSUES_DESC" = "在 GitHub Issues 回報錯誤或建議新功能";
 "TWITTER" = "在推特上跟隨%@";
 "TWITTER_DESC" = "跟隨我獲得更新資訊";
 "DISCORD" = "加入Discord";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "正在連線⋯";
 "DISCORD_WAITING" = "開始播放歌曲時會自動連線";
 "SOURCE_CODE" = "原始碼";
-"SOURCE_CODE_DESC" = "查看原始碼";
 
 "CLOSE" =  "關閉";
 "LOGIN_INFO" = "成功登入 Google 帳戶後需要重新啟動應用程式";

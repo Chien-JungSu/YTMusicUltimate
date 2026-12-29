@@ -237,7 +237,13 @@
 "APPLY" = "Uygula";
 "APPLY_DESC" = "Değişiklikleri uygulamak için uygulamayı kapatır.";
 
-"LINKS" = "Bağlantılar";
+"LINKS_MODIFIED" = "Modified version by Chien-JungSu";
+"LINKS_MODIFIED_FOOTER" = "You are using this version. Please report its problems here and not to the original authors.";
+"LINKS_ORIGINAL" = "Original authors";
+"THREADS" = "Follow %@ on Threads";
+"THREADS_DESC" = "Updates about this version";
+"ISSUES" = "Report a problem";
+"ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "Twitter'da %@'i takip edin";
 "TWITTER_DESC" = "Güncellemeler için beni takip edin";
 "DISCORD" = "Discord'a Katılın";
@@ -254,7 +260,6 @@
 "DISCORD_CONNECTING" = "Bağlanıyor…";
 "DISCORD_WAITING" = "Bir şarkı çalınca bağlanır";
 "SOURCE_CODE" = "Kaynak kodu";
-"SOURCE_CODE_DESC" = "Koda bir göz atın";
 
 "CLOSE" = "Kapat";
 "WARNING" = "Uyarı";
