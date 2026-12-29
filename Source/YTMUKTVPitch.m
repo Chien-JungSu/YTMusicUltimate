@@ -2,6 +2,7 @@
 #import <math.h>
 #import <stdlib.h>
 #import <string.h>
+#import <sys/param.h>
 
 static const float kRate = YTMUKTVSampleRate / 2; // Enough for voices
 enum {
@@ -16,6 +17,10 @@ static const float kOctaveCost = 0.12; // Two periods look like one, so the high
 static const float kSilenceCost = 0.28, kSwitchCost = 0.12, kJumpCost = 0.12, kMaxJumpCost = 0.8;
 static const float kQuiet = 0.03; // Of the loudest
 static const float kHighPass = 0.975; // About 90 Hz, twice
+
+enum { kShortestPitch = 5 }; // Values
+static const float kSamePitch = 1.5; // Semitones from one value to the next
+static const float kLowerCost = 0.02;
 
 #pragma mark - Pitch
 
@@ -136,6 +141,51 @@ void YTMUKTVFindPitches(const YTMUKTVPitchFrame *frames, size_t count, float lou
     free(origins);
 }
 
+// How well a pitch near this one fits, the most if there is none
+static float costNear(const YTMUKTVPitchFrame *frame, float pitch) {
+    float cost = kMaxCost;
+    for (int i = 0; i < frame->count; i++) if (fabsf(frame->pitches[i] - pitch) < 0.8f) cost = fminf(cost, frame->costs[i]);
+    return cost;
+}
+
+static int compare(const void *first, const void *second) {
+    float a = *(const float *)first, b = *(const float *)second;
+    return a < b ? -1 : a > b;
+}
+
+void YTMUKTVCorrectPitches(const YTMUKTVPitchFrame *frames, size_t count, float *pitches) {
+    static const float below[] = {12, 19.02f}; // Of the second and the third harmonic
+    float *space = malloc(MAX(count, 1) * sizeof(float)), *found = malloc(MAX(count, 1) * sizeof(float));
+    if (space && found) {
+        memcpy(found, pitches, count * sizeof(float));
+        for (size_t start = 0, end; start < count; start = end) {
+            end = start + 1;
+            if (isnan(found[start])) continue;
+            while (end < count && fabsf(found[end] - found[end - 1]) < kSamePitch) end++;
+            if (end - start < kShortestPitch) continue;
+            float offset = 0, most = kLowerCost;
+            size_t length = end - start;
+            for (size_t i = start; i < end; i++) space[i - start] = found[i];
+            qsort(space, length, sizeof(float), compare);
+            float pitch = space[length / 2];
+            for (int harmonic = 0; harmonic < 2; harmonic++) {
+                float lower = pitch - below[harmonic];
+                if (lower < 38) continue;
+                for (size_t i = start; i < end; i++) space[i - start] = costNear(frames + i, found[i]) - costNear(frames + i, found[i] - below[harmonic]);
+                qsort(space, length, sizeof(float), compare);
+                // Nearly everywhere, an echo of a lower note soon ends
+                float better = space[length * 3 / 20];
+                if (better <= most) continue;
+                most = better;
+                offset = below[harmonic];
+            }
+            if (offset > 0) for (size_t i = start; i < end; i++) pitches[i] = found[i] - offset;
+        }
+    }
+    free(space);
+    free(found);
+}
+
 #pragma mark - Judging
 
 static const float kTolerance = 0.5;
@@ -161,11 +211,6 @@ static float smoothed(const float *differences, int length, int index, int side)
         values++;
     }
     return values > 0 && !isnan(differences[index]) ? sum / values : NAN;
-}
-
-static int compare(const void *first, const void *second) {
-    float a = *(const float *)first, b = *(const float *)second;
-    return a < b ? -1 : a > b;
 }
 
 // Even waves of a usual speed and size

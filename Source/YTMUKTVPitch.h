@@ -17,6 +17,10 @@ void YTMUKTVGetPitch(const float *window, YTMUKTVPitchFrame *frame);
 // The most likely way through all of them
 void YTMUKTVFindPitches(const YTMUKTVPitchFrame *frames, size_t count, float loudest, float *pitches);
 
+// Strong voices may have a harmonic that is much louder than the pitch itself, which then seems to be an octave or
+// more higher. Only needed for notes, other voices are compared in the closest octave.
+void YTMUKTVCorrectPitches(const YTMUKTVPitchFrame *frames, size_t count, float *pitches);
+
 typedef struct {
     int32_t start, end; // Values
     float pitch;

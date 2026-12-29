@@ -402,6 +402,14 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return words;
 }
 
+// The user may have chosen one for the kanji only, なげ for 嘆い
++ (NSString *)wholeReading:(NSString *)reading ofWord:(NSString *)word {
+    if (word.length < 2 || !isHiragana([word characterAtIndex:word.length - 1]) || alignedPieces(word, reading)) return reading;
+    NSString *known = commonReadings()[word] ?: [self readingOfStem:word];
+    if (known.length <= reading.length || ![known hasPrefix:reading]) return reading;
+    return [word hasSuffix:[known substringFromIndex:reading.length]] ? known : reading;
+}
+
 + (YTMUJapaneseWord *)wordWithText:(NSString *)text reading:(NSString *)reading {
     YTMUJapaneseWord *word = [[YTMUJapaneseWord alloc] init];
     word.text = text;
@@ -410,7 +418,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     if (isAllHiragana(hiragana)) {
         word.reading = hiragana;
     } else if (containsKanji(text) && isAllHiragana(reading)) {
-        word.reading = correctedReading(reading, text);
+        word.reading = correctedReading([self wholeReading:reading ofWord:text], text);
     }
     word.pieces = piecesOfWord(text, word.reading);
 

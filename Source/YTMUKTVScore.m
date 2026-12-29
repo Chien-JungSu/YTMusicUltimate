@@ -37,6 +37,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
         loudest = MAX(loudest, levels[i]);
     }
     YTMUKTVFindPitches(values, count, loudest, pitches.mutableBytes);
+    YTMUKTVCorrectPitches(values, count, pitches.mutableBytes);
     NSMutableData *notes = [NSMutableData dataWithLength:(count / 6 + 1) * sizeof(YTMUKTVNote)];
     notes.length = YTMUKTVFindNotes(pitches.bytes, levels, count, notes.mutableBytes) * sizeof(YTMUKTVNote);
     return notes;
