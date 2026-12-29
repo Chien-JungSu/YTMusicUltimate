@@ -117,12 +117,13 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
         [top.topAnchor constraintEqualToAnchor:self.content.topAnchor],
         [top.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor constant:-6],
         [top.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor constant:6],
-        staffCard ? [self.tableView.topAnchor constraintEqualToAnchor:top.bottomAnchor constant:8] : [self.tableView.topAnchor constraintEqualToAnchor:self.content.topAnchor],
+        staffCard ? [self.tableView.topAnchor constraintEqualToAnchor:top.bottomAnchor] : [self.tableView.topAnchor constraintEqualToAnchor:self.content.topAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-10],
         [self.countLabel.centerXAnchor constraintEqualToAnchor:self.tableView.centerXAnchor],
-        [self.countLabel.topAnchor constraintEqualToAnchor:self.tableView.topAnchor],
+        // The line to sing is at the top below the staff, otherwise in the middle
+        staffCard ? [self.countLabel.bottomAnchor constraintEqualToAnchor:self.tableView.bottomAnchor] : [self.countLabel.topAnchor constraintEqualToAnchor:self.tableView.topAnchor],
         [bottom.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
         [bottom.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
         [bottom.bottomAnchor constraintEqualToAnchor:self.content.bottomAnchor]
@@ -203,9 +204,12 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 // The first and last line can also be in the middle
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat inset = CGRectGetHeight(self.tableView.bounds) * 0.4;
-    if (fabs(self.tableView.contentInset.top - inset) < 1) return;
-    self.tableView.contentInset = UIEdgeInsetsMake(inset, 0, inset, 0);
+    CGFloat height = CGRectGetHeight(self.tableView.bounds);
+    UIEdgeInsets insets = UIEdgeInsetsMake(height * 0.4, 0, height * 0.4, 0);
+    // So that the last line can be at the top too
+    if (self.staffView && self.lines.length > 0) insets = UIEdgeInsetsMake(0, 0, MAX(0, height - [self heightOfLine:NSMaxRange(self.lines) - 1]), 0);
+    if (fabs(self.tableView.contentInset.bottom - insets.bottom) < 1) return;
+    self.tableView.contentInset = insets;
     [self scrollToLine:MAX(self.currentLine, (NSInteger)self.lines.location) animated:NO];
 }
 
@@ -416,7 +420,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 
 - (void)scrollToLine:(NSInteger)line animated:(BOOL)animated {
     if (line >= (NSInteger)NSMaxRange(self.lines) || line < (NSInteger)self.lines.location) return;
-    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line - self.lines.location inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:animated];
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line - self.lines.location inSection:0] atScrollPosition:self.staffView ? UITableViewScrollPositionTop : UITableViewScrollPositionMiddle animated:animated];
 }
 
 - (YTMUKTVPicture *)pictureOfLine:(NSUInteger)line {
@@ -424,12 +428,16 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     return self.pictures[@(line)] = self.pictures[@(line)] ?: [YTMUKTVPicture pictureOfLine:self.song.lines[line] fontSize:29 width:width maxHeight:190 scale:UIScreen.mainScreen.scale];
 }
 
+- (CGFloat)heightOfLine:(NSUInteger)line {
+    return [self pictureOfLine:line].size.height + kLineSpacing;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.lines.length;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return [self pictureOfLine:self.lines.location + indexPath.row].size.height + kLineSpacing;
+    return [self heightOfLine:self.lines.location + indexPath.row];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {

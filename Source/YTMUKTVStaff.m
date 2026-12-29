@@ -6,7 +6,7 @@ static const double kBefore = 35, kAfter = 45; // Values next to a page that can
 static const double kPreview = 200; // Until a page after an interlude
 static const int kLeastOnPage = 20; // Of a note that started before it
 static const double kGradeDelay = 35, kGradeTime = 115; // The voice arrives a bit later
-static const CGFloat kStaffHeight = 104, kRowHeight = 16, kSpacing = 8;
+static const CGFloat kStaffHeight = 78, kRowHeight = 16, kSpacing = 6;
 
 typedef struct {
     NSUInteger first, last; // Notes that can be seen
@@ -139,14 +139,6 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
     [[UIBezierPath bezierPathWithRoundedRect:bar cornerRadius:MIN(3, CGRectGetWidth(bar) / 2)] fill];
 }
 
-- (void)drawCountsInRect:(CGRect)rect atTime:(NSTimeInterval)time {
-    NSArray<NSAttributedString *> *texts = [self countsOf:[self ratingAtTime:time]];
-    CGFloat last = ceil([texts[2] size].width), middle = ceil([texts[1] size].width);
-    drawInRow(texts[0], CGRectGetMinX(rect), rect);
-    drawInRow(texts[1], CGRectGetMidX(rect) - middle / 2, rect);
-    drawInRow(texts[2], CGRectGetMaxX(rect) - last, rect);
-}
-
 - (void)drawTotalInRect:(CGRect)rect alpha:(CGFloat)alpha {
     if (alpha <= 0.01) return;
     [[UIColor colorWithWhite:0.0 alpha:0.6 * alpha] setFill];
@@ -161,6 +153,50 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
 }
 
 #pragma mark - Staff
+
+// Around the middle, 14 wide
+static UIBezierPath *vibratoSign(void) {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(-7, 0)];
+    for (int i = 0; i < 4; i++) {
+        CGFloat x = -7 + 3.5 * i;
+        [path addQuadCurveToPoint:CGPointMake(x + 3.5, 0) controlPoint:CGPointMake(x + 1.75, i % 2 ? 5.5 : -5.5)];
+    }
+    return path;
+}
+
+// An arrow that goes up
+static UIBezierPath *scoopSign(void) {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(-6, 4)];
+    [path addQuadCurveToPoint:CGPointMake(4, -4) controlPoint:CGPointMake(3, 4)];
+    [path moveToPoint:CGPointMake(0.5, -1.5)];
+    [path addLineToPoint:CGPointMake(4, -4.5)];
+    [path addLineToPoint:CGPointMake(6.5, -0.5)];
+    return path;
+}
+
+// To another note and back
+static UIBezierPath *turnSign(void) {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(-7, 3)];
+    [path addCurveToPoint:CGPointMake(0, -4) controlPoint1:CGPointMake(-3, 3) controlPoint2:CGPointMake(-3.5, -4)];
+    [path addCurveToPoint:CGPointMake(7, 3) controlPoint1:CGPointMake(3.5, -4) controlPoint2:CGPointMake(3, 3)];
+    return path;
+}
+
+static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
+    CGAffineTransform transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(x, y), scale, scale);
+    [path applyTransform:transform];
+    path.lineCapStyle = kCGLineCapRound;
+    path.lineJoinStyle = kCGLineJoinRound;
+    path.lineWidth = 4.5 * scale;
+    [[UIColor colorWithWhite:0.0 alpha:0.55] setStroke];
+    [path stroke];
+    path.lineWidth = 2 * scale;
+    [[YTMUKTVStaff colorOfGrade:YTMUKTVGradePerfect] setStroke];
+    [path stroke];
+}
 
 - (void)drawInRect:(CGRect)rect atTime:(NSTimeInterval)time scale:(CGFloat)scale {
     enum { kLines = 8 };
@@ -254,6 +290,21 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
     [[UIColor whiteColor] setStroke];
     [line stroke];
 
+    // How they were sung, when they are also counted
+    const YTMUKTVNoteResult *results = score.results;
+    for (NSUInteger i = page.first; i <= page.last && score.notes[i].end <= value - 10; i++) {
+        YTMUKTVNote sung = score.notes[i];
+        CGFloat start = xOf(sung.start) + 5 * scale, middle = (xOf(sung.start) + xOf(sung.end)) / 2, distance = thickness / 2 + 8 * scale;
+        CGFloat y = yOf(sung.pitch) - distance;
+        if (y < CGRectGetMinY(rect) + 6 * scale) y += 2 * distance; // No space above it
+        if (results[i].hasScoop) {
+            drawSign(scoopSign(), start, y, scale);
+            middle = MAX(middle, start + 17 * scale);
+        }
+        if (results[i].hasVibrato) drawSign(vibratoSign(), middle, y, scale);
+        else if (results[i].hasTurn) drawSign(turnSign(), middle, y, scale);
+    }
+
     CGFloat x = xOf(value);
     if (x >= CGRectGetMinX(rect) && x <= CGRectGetMaxX(rect)) {
         [[UIColor colorWithWhite:1.0 alpha:0.8] setFill];
@@ -323,7 +374,7 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
     self.backgroundColor = [UIColor clearColor];
     self.contentMode = UIViewContentModeRedraw;
     self.userInteractionEnabled = NO;
-    [self.heightAnchor constraintEqualToConstant:kStaffHeight + 2 * (kRowHeight + kSpacing)].active = YES;
+    [self.heightAnchor constraintEqualToConstant:kRowHeight + kSpacing + kStaffHeight].active = YES;
     return self;
 }
 
@@ -335,7 +386,6 @@ static CGFloat drawInRow(NSAttributedString *text, CGFloat x, CGRect row) {
 - (void)drawRect:(CGRect)rect {
     CGFloat width = CGRectGetWidth(self.bounds);
     [self.staff drawAccuracyInRect:CGRectMake(0, 0, width, kRowHeight) atTime:self.time hasCounts:NO];
-    [self.staff drawCountsInRect:CGRectMake(0, kRowHeight + 2 * kSpacing + kStaffHeight, width, kRowHeight) atTime:self.time];
     [self.staff drawInRect:CGRectMake(0, kRowHeight + kSpacing, width, kStaffHeight) atTime:self.time scale:1];
 }
 
