@@ -1,4 +1,5 @@
 #import "YTMUKTVScore.h"
+#import "YTMUKTVVoice.h"
 #import "Headers/Localization.h"
 
 static NSString *const kOffKey = @"YTMUKTVScoreOff";
@@ -13,34 +14,30 @@ static int64_t firstFrameOf(NSUInteger value) {
 
 NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t frames, BOOL (^isCancelled)(void)) {
     enum { kPart = 200 };
+    YTMUKTVVoice *voice = YTMUKTVVoiceCreate();
+    if (!voice) return nil;
     size_t count = MAX(0, frames) / YTMUKTVEnvelopeStep;
-    NSMutableData *candidates = [NSMutableData dataWithLength:count * sizeof(YTMUKTVPitchFrame)];
-    YTMUKTVPitchFrame *values = candidates.mutableBytes;
+    NSMutableData *candidates = [NSMutableData dataWithLength:count * sizeof(YTMUKTVVoiceFrame)];
+    YTMUKTVVoiceFrame *values = candidates.mutableBytes;
     dispatch_apply((count + kPart - 1) / kPart, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t part) {
-        float window[YTMUKTVPitchWindow];
-        for (size_t i = part * kPart; i < MIN(count, (part + 1) * kPart) && !isCancelled(); i++) {
-            int64_t first = firstFrameOf(i);
-            for (int j = 0; j < YTMUKTVPitchWindow; j++) {
+        float *window = malloc(YTMUKTVVoiceWindow * sizeof(float));
+        for (size_t i = part * kPart; window && i < MIN(count, (part + 1) * kPart) && !isCancelled(); i++) {
+            int64_t first = firstFrameOf(i) - (YTMUKTVVoiceWindow - YTMUKTVPitchWindow) / 2;
+            for (int j = 0; j < YTMUKTVVoiceWindow; j++) {
                 int64_t frame = first + j;
                 BOOL isInside = frame >= 0 && frame < frames;
                 window[j] = isInside ? (samples[2 * frame] - without[2 * frame] + samples[2 * frame + 1] - without[2 * frame + 1]) / 65536.0f : 0;
             }
-            YTMUKTVGetPitch(window, values + i);
+            YTMUKTVVoiceGet(voice, window, values + i);
         }
+        free(window);
     });
+    YTMUKTVVoiceFree(voice);
     if (isCancelled()) return nil;
 
-    NSMutableData *pitches = [NSMutableData dataWithLength:count * sizeof(float)], *loudness = [NSMutableData dataWithLength:count * sizeof(float)];
-    float *levels = loudness.mutableBytes, loudest = 0;
-    for (size_t i = 0; i < count; i++) {
-        levels[i] = values[i].loudness;
-        loudest = MAX(loudest, levels[i]);
-    }
-    YTMUKTVFindPitches(values, count, loudest, pitches.mutableBytes);
-    YTMUKTVCorrectPitches(values, count, pitches.mutableBytes);
+    NSMutableData *pitches = [NSMutableData dataWithLength:count * sizeof(float)];
     NSMutableData *notes = [NSMutableData dataWithLength:(count / 6 + 1) * sizeof(YTMUKTVNote)];
-    notes.length = YTMUKTVFindNotes(pitches.bytes, levels, count, notes.mutableBytes) * sizeof(YTMUKTVNote);
-    YTMUKTVCorrectNotes(values, pitches.bytes, notes.mutableBytes, notes.length / sizeof(YTMUKTVNote));
+    notes.length = YTMUKTVVoiceFindNotes(values, count, pitches.mutableBytes, notes.mutableBytes) * sizeof(YTMUKTVNote);
     return notes;
 }
 

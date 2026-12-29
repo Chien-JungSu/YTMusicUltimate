@@ -18,13 +18,6 @@ static const float kSilenceCost = 0.28, kSwitchCost = 0.12, kJumpCost = 0.12, kM
 static const float kQuiet = 0.03; // Of the loudest
 static const float kHighPass = 0.975; // About 90 Hz, twice
 
-enum { kShortestPitch = 5 }; // Values
-static const float kSamePitch = 1.5; // Semitones from one value to the next
-static const float kLowerCost = 0.02, kLowestNote = 38;
-enum { kMostValues = 200, kNearNotes = 100 };
-static const float kLowerNoteCost = 0.06, kNoteJumpCost = 0.16, kUsualJump = 8, kLargestJump = 4; // Per value, and per semitone after the usual ones
-static const float kClear = 0.03, kUnclear = 0.08; // Costs of a pitch
-
 #pragma mark - Pitch
 
 static float costOf(float pitch) {
@@ -144,99 +137,9 @@ void YTMUKTVFindPitches(const YTMUKTVPitchFrame *frames, size_t count, float lou
     free(origins);
 }
 
-// How well a pitch near this one fits, the most if there is none
-static float costNear(const YTMUKTVPitchFrame *frame, float pitch) {
-    float cost = kMaxCost;
-    for (int i = 0; i < frame->count; i++) if (fabsf(frame->pitches[i] - pitch) < 0.8f) cost = fminf(cost, frame->costs[i]);
-    return cost;
-}
-
 static int compare(const void *first, const void *second) {
     float a = *(const float *)first, b = *(const float *)second;
     return a < b ? -1 : a > b;
-}
-
-void YTMUKTVCorrectPitches(const YTMUKTVPitchFrame *frames, size_t count, float *pitches) {
-    static const float below[] = {12, 19.02f}; // Of the second and the third harmonic
-    float *space = malloc(MAX(count, 1) * sizeof(float)), *found = malloc(MAX(count, 1) * sizeof(float));
-    if (space && found) {
-        memcpy(found, pitches, count * sizeof(float));
-        for (size_t start = 0, end; start < count; start = end) {
-            end = start + 1;
-            if (isnan(found[start])) continue;
-            while (end < count && fabsf(found[end] - found[end - 1]) < kSamePitch) end++;
-            if (end - start < kShortestPitch) continue;
-            float offset = 0, most = kLowerCost;
-            size_t length = end - start;
-            for (size_t i = start; i < end; i++) space[i - start] = found[i];
-            qsort(space, length, sizeof(float), compare);
-            float pitch = space[length / 2];
-            for (int harmonic = 0; harmonic < 2; harmonic++) {
-                float lower = pitch - below[harmonic];
-                if (lower < kLowestNote) continue;
-                for (size_t i = start; i < end; i++) space[i - start] = costNear(frames + i, found[i]) - costNear(frames + i, found[i] - below[harmonic]);
-                qsort(space, length, sizeof(float), compare);
-                // Nearly everywhere, an echo of a lower note soon ends
-                float better = space[length * 3 / 20];
-                if (better <= most) continue;
-                most = better;
-                offset = below[harmonic];
-            }
-            if (offset > 0) for (size_t i = start; i < end; i++) pitches[i] = found[i] - offset;
-        }
-    }
-    free(space);
-    free(found);
-}
-
-// The most likely octaves of all notes together. A long one shows by itself which one fits, for a short one it
-// matters more whether the voice would have to jump up and back again.
-void YTMUKTVCorrectNotes(const YTMUKTVPitchFrame *frames, const float *pitches, YTMUKTVNote *notes, size_t noteCount) {
-    enum { kLower = 3 };
-    static const float below[kLower] = {0, 12, 19.02f};
-    int8_t (*origins)[kLower] = malloc(MAX(noteCount, 1) * sizeof(*origins));
-    float costs[kLower] = {0}, wasUnclear = 0;
-    for (size_t i = 0; origins && i < noteCount; i++) {
-        YTMUKTVNote note = notes[i];
-        float next[kLower], better[kMostValues], unclear = 1;
-        int found = 0;
-        for (int j = note.start; j < note.end && found < kMostValues; j++) if (!isnan(pitches[j])) better[found++] = costNear(frames + j, pitches[j]);
-        if (found > 0) {
-            qsort(better, found, sizeof(float), compare);
-            unclear = fmaxf(0, fminf(2, (better[found / 2] - kClear) / (kUnclear - kClear))); // A true jump is clear
-        }
-        for (int lower = 0; lower < kLower; lower++) {
-            int values = 0;
-            for (int j = note.start; j < note.end && values < kMostValues && lower > 0; j++) {
-                if (!isnan(pitches[j])) better[values++] = costNear(frames + j, pitches[j]) - costNear(frames + j, pitches[j] - below[lower]);
-            }
-            float cost = 0;
-            if (lower > 0) {
-                if (values > 0) qsort(better, values, sizeof(float), compare);
-                cost = values > 0 && note.pitch - below[lower] >= kLowestNote ? (note.end - note.start) * (kLowerNoteCost - better[values / 2]) : INFINITY;
-            }
-            float lowest = INFINITY;
-            for (int last = 0; last < kLower; last++) {
-                float jump = 0;
-                if (i > 0 && note.start - notes[i - 1].end <= kNearNotes) jump = note.pitch - below[lower] - notes[i - 1].pitch + below[last];
-                float change = costs[last] + (jump > 0 ? unclear : wasUnclear) * kNoteJumpCost * fminf(kLargestJump, fmaxf(0, fabsf(jump) - kUsualJump));
-                if (change >= lowest) continue;
-                lowest = change;
-                origins[i][lower] = last;
-            }
-            next[lower] = lowest + cost;
-        }
-        memcpy(costs, next, sizeof(costs));
-        wasUnclear = unclear;
-    }
-    int lower = 0;
-    for (int i = 1; i < kLower; i++) if (costs[i] < costs[lower]) lower = i;
-    for (size_t i = noteCount; origins && i-- > 0;) {
-        int origin = origins[i][lower];
-        notes[i].pitch -= roundf(below[lower]);
-        lower = origin;
-    }
-    free(origins);
 }
 
 #pragma mark - Judging
