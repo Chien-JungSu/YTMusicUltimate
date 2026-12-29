@@ -98,6 +98,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 @property (nonatomic, strong) UIButton *shareButton;
 @property (nonatomic, strong) NSLayoutConstraint *selectionBarBottom;
 @property (nonatomic) BOOL isAdjusting; // The times
+@property (nonatomic) NSTimeInterval formerOffset; // Before that
 @property (nonatomic, strong) UIStackView *adjustBar;
 @property (nonatomic, strong) UIButton *offsetButton;
 @property (nonatomic, strong) NSLayoutConstraint *adjustBarBottom;
@@ -677,10 +678,16 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     [self endSelection];
     self.isExpanded = NO;
     self.isAdjusting = YES;
+    self.formerOffset = self.lyrics.offset;
     [self setUpAdjustBar];
     [self updateAdjustBar];
     [self updateGlassOptions];
     [self showToast:LOC(@"LYRICS_TIME_HINT")];
+}
+
+- (void)cancelAdjusting {
+    self.lyrics.offset = self.formerOffset;
+    [self endAdjusting];
 }
 
 - (void)endAdjusting {
@@ -703,27 +710,30 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 - (void)setUpAdjustBar {
     if (self.adjustBar) return;
+    UIButton *cancelButton = [self barButtonWithTitle:nil icon:@"xmark" isProminent:NO action:@selector(cancelAdjusting)];
     UIButton *earlierButton = [self barButtonWithTitle:nil icon:@"minus" isProminent:NO action:@selector(makeLyricsEarlier)];
     UIButton *laterButton = [self barButtonWithTitle:nil icon:@"plus" isProminent:NO action:@selector(makeLyricsLater)];
     UIButton *doneButton = [self barButtonWithTitle:nil icon:@"checkmark" isProminent:YES action:@selector(endAdjusting)];
     self.offsetButton = [self barButtonWithTitle:LOC(@"KTV_ON_TIME") icon:nil isProminent:NO action:@selector(resetOffset)];
     self.offsetButton.accessibilityHint = LOC(@"RESET");
+    cancelButton.accessibilityLabel = LOC(@"CANCEL");
     earlierButton.accessibilityLabel = [YTMUKTVControls textOfDelay:-0.1];
     laterButton.accessibilityLabel = [YTMUKTVControls textOfDelay:0.1];
     doneButton.accessibilityLabel = LOC(@"DONE");
     [YTMUKTVControls repeatButton:earlierButton];
     [YTMUKTVControls repeatButton:laterButton];
 
-    self.adjustBar = [[UIStackView alloc] initWithArrangedSubviews:@[earlierButton, self.offsetButton, laterButton, doneButton]];
+    self.adjustBar = [[UIStackView alloc] initWithArrangedSubviews:@[cancelButton, earlierButton, self.offsetButton, laterButton, doneButton]];
     self.adjustBar.spacing = 8;
     self.adjustBar.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:self.adjustBar];
     self.adjustBarBottom = [self.adjustBar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-self.bottomInset - 10];
     [NSLayoutConstraint activateConstraints:@[
+        [cancelButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
         [earlierButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
         [laterButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
         [doneButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
-        [self.offsetButton.widthAnchor constraintEqualToConstant:140], // Doesn't move the others
+        [self.offsetButton.widthAnchor constraintEqualToConstant:130], // Doesn't move the others
         [self.adjustBar.heightAnchor constraintEqualToConstant:kGlassOptionSize],
         [self.adjustBar.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
         self.adjustBarBottom

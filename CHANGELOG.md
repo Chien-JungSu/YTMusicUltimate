@@ -8,7 +8,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-29
 
 ### Added
-- **Timing of the lyrics**: if they are too early or too late, the clock on the lyrics page moves all of them. A tap on a line means that it is heard now, and − and + move them by a tenth of a second. It is saved with the lyrics, and also used for the current line in the players, picture in picture, shared videos and karaoke mode.
+- **Timing of the lyrics**: if they are too early or too late, the clock on the lyrics page moves all of them. A tap on a line means that it is heard now, and − and + move them by a tenth of a second. The cross undoes all of it. It is saved with the lyrics, and also used for the current line in the players, picture in picture, shared videos and karaoke mode.
 
 ### Changed
 - With Liquid Glass, the buttons on the lyrics page are behind a single one that opens them. Any touch next to them closes them, also one that scrolls.
