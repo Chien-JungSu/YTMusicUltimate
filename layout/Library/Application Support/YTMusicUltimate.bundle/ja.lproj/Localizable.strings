@@ -169,6 +169,8 @@
 "KTV_DYNAMICS" = "抑揚";
 "KTV_SCORE" = "採点";
 "KTV_POINTS" = "点";
+"KTV_ALL_SUNG" = "歌い終わりました！";
+"KTV_ALL_SUNG_DESC" = "録音は止まっています。「%@」で終了するか、最後まで聴けます。";
 "KTV_BARS" = "音程バー";
 "KTV_SCORING" = "音程バーと採点";
 "KTV_SCORING_HINT" = "原曲の音程と自分の声を表示し、フレーズごとの評価と最後の採点をします。オクターブ違いでも正解になります。";

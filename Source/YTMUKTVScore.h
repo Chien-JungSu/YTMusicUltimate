@@ -24,6 +24,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 @property (nonatomic, readonly) NSUInteger noteCount;
 @property (nonatomic, readonly) const YTMUKTVNote *notes;
 @property (nonatomic, readonly) const YTMUKTVNoteResult *results;
+@property (nonatomic, readonly) NSTimeInterval lastEnd; // Of all that is sung, since the start of the song
 @property (nonatomic, readonly) NSUInteger count; // Of what is below
 @property (nonatomic, readonly) const float *pitches;
 @property (nonatomic, readonly) const uint8_t *isRight;

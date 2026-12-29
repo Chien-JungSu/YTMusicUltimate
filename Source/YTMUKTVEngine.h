@@ -28,6 +28,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVRoute) {
 // Plays from the time, and replaces everything that was recorded after recordingStart. The part without vocals must be there.
 - (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks;
 @property (class, nonatomic) BOOL isCloseToPhone; // With the speaker. Then iOS removes the song, else YTMUKTVEcho does.
+@property (nonatomic) NSTimeInterval voiceEnd; // Only silence is recorded after it. INFINITY, or set before recordFrom.
 @property (nonatomic, readonly) BOOL isRecording;
 @property (nonatomic) float vocalsLevel; // Of the song, only heard while recording
 @property (nonatomic) BOOL isMonitoring; // The user hears their voice, only with YTMUKTVRouteWired

@@ -157,8 +157,14 @@ typedef struct {
     _Atomic(double) latency; // Seconds until the song is heard and the voice arrives
     _Atomic(float) level;
     _Atomic(int64_t) recordedEnd;
+    int64_t voiceEnd; // Fades out before it
     BOOL hasSong; // The song is still in it
 } Recording;
+
+static float voiceLevelAt(const Recording *state, int64_t frame) {
+    const float fade = 0.25f * YTMUKTVSampleRate;
+    return fmaxf(0, fminf(1, (state->voiceEnd - frame) / fade));
+}
 
 @interface YTMUKTVRecording : NSObject {
 @public
@@ -225,7 +231,7 @@ static void readFrames(const int16_t *samples, int64_t first, int64_t end, float
         for (int i = 0; i < YTMUKTVEchoStep; i++) {
             int64_t frame = _next + i;
             if (frame < _start || frame >= recorded) continue;
-            float value = fmaxf(-1, fminf(1, output[i])) * fminf(1, (frame - _start) / (float)kCut);
+            float value = fmaxf(-1, fminf(1, output[i])) * fminf(1, (frame - _start) / (float)kCut) * voiceLevelAt(state, frame + state->start);
             peak = fmaxf(peak, fabsf(value));
             voice[frame] = (int16_t)lrintf(value * 32767);
         }
@@ -259,6 +265,7 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
         float x = source - i, a = INPUT(i - 1), b = INPUT(i), c = INPUT(i + 1), d = INPUT(i + 2);
         float value = b + 0.5f * x * (c - a + x * (2 * a - 5 * b + 4 * c - d + x * (3 * (b - c) + d - a)));
         value *= fminf(1, (state->next - state->recordingStart) / (float)kCut);
+        if (!state->hasSong) value *= voiceLevelAt(state, state->next); // Otherwise only the song would be missing in it
         state->voice[state->next - state->start] = (int16_t)lrintf(fmaxf(-1, fminf(1, value)) * 32767);
         atomic_store_explicit(&state->recordedEnd, state->next + 1, memory_order_release);
     }
@@ -300,6 +307,7 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
     _vocalsLevel = 0.3;
     _voiceLevel = _musicLevel = _voiceGain = 1;
     _reverb = 0.25;
+    _voiceEnd = INFINITY;
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionRouteChangeNotification object:nil];
@@ -652,7 +660,8 @@ static int64_t frameAt(NSTimeInterval time) {
     recording.voice = self.voiceData;
     recording->_state = (Recording){
         .voice = self.voiceData.mutableBytes, .start = playback->_state.start, .end = playback->_state.end,
-        .recordingStart = MAX(playback->_state.start, frameAt(cleans ? time : recordingStart)), .hasSong = cleans
+        .recordingStart = MAX(playback->_state.start, frameAt(cleans ? time : recordingStart)), .hasSong = cleans,
+        .voiceEnd = isfinite(self.voiceEnd) ? frameAt(self.voiceEnd) : INT64_MAX / 2
     };
     YTMUKTVCleaner *cleaner;
     if (cleans) {

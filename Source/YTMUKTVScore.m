@@ -129,6 +129,18 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     return self.resultData.bytes;
 }
 
+- (NSTimeInterval)lastEnd {
+    NSTimeInterval end = self.start + self.notes[self.noteCount - 1].end / (double)YTMUKTVEnvelopeRate;
+    // The notes may not have been found, but nobody wants to lose a line
+    NSRange lines = self.song.linesInPart;
+    for (NSUInteger line = NSMaxRange(lines); line-- > lines.location;) {
+        if ([self.song.lines[line].text rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]].location == NSNotFound) continue;
+        if ([self.song startOfLine:line] > end) end = [self.song endOfLine:line];
+        break;
+    }
+    return end;
+}
+
 - (const float *)pitches {
     return self.pitchData.bytes;
 }

@@ -4,12 +4,15 @@
 #import "YTMUKTVLayout.h"
 #import "YTMUKTVStaff.h"
 #import "YTMUGlass.h"
+#import "YTMUPlayerIcons.h"
 #import "Headers/Localization.h"
 
 static const CGFloat kLineSpacing = 26;
 static const NSTimeInterval kPreroll = 3; // Before a line that is sung again
 static const NSTimeInterval kTail = 0.35; // Until the microphone has given everything
 static const NSTimeInterval kBreak = 6; // Of singing, the next line is counted down after it
+static const NSTimeInterval kHold = 1; // The last note may be sung longer than the original one
+static const NSTimeInterval kLeft = 2; // Of the song, less isn't worth to be skipped
 static const NSTimeInterval kMinRecording = 2;
 static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 
@@ -43,6 +46,8 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 @property (nonatomic) NSInteger currentLine; // -1 before the first one
 @property (nonatomic, strong) UILabel *countLabel;
 @property (nonatomic, strong) UILabel *hintLabel;
+@property (nonatomic, strong) UIView *sungView; // That the user can stop now
+@property (nonatomic) BOOL isSung;
 @property (nonatomic, strong) YTMUKTVMeter *meter;
 @property (nonatomic, strong) YTMUKTVScore *score; // nil if it is turned off or nobody sings in the song
 @property (nonatomic, strong) YTMUKTVStaffView *staffView;
@@ -99,6 +104,8 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     buttons.distribution = UIStackViewDistributionFillEqually;
 
     if (YTMUKTVScore.isOn) self.score = [[YTMUKTVScore alloc] initWithSong:self.song];
+    self.engine.voiceEnd = self.score ? self.score.lastEnd + kHold : INFINITY;
+    self.sungView = [self viewForSung];
     UIView *staffCard;
     if (self.score) {
         self.staffView = [[YTMUKTVStaffView alloc] initWithScore:self.score];
@@ -108,7 +115,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     UIStackView *top = [YTMUKTVControls stackOf:staffCard ? @[staffCard] : @[] axis:UILayoutConstraintAxisVertical spacing:0];
     UIStackView *bottom = [YTMUKTVControls stackOf:@[self.hintLabel, [self panel], buttons] axis:UILayoutConstraintAxisVertical spacing:14];
 
-    for (UIView *view in @[self.tableView, self.countLabel, top, bottom]) {
+    for (UIView *view in @[self.tableView, self.countLabel, self.sungView, top, bottom]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
     }
@@ -124,11 +131,33 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
         [self.countLabel.centerXAnchor constraintEqualToAnchor:self.tableView.centerXAnchor],
         // The line to sing is at the top below the staff, otherwise in the middle
         staffCard ? [self.countLabel.bottomAnchor constraintEqualToAnchor:self.tableView.bottomAnchor] : [self.countLabel.topAnchor constraintEqualToAnchor:self.tableView.topAnchor],
+        [self.sungView.centerYAnchor constraintEqualToAnchor:self.tableView.centerYAnchor],
+        [self.sungView.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
+        [self.sungView.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
         [bottom.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
         [bottom.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
         [bottom.bottomAnchor constraintEqualToAnchor:self.content.bottomAnchor]
     ]];
     [self update];
+}
+
+- (UIView *)viewForSung {
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:46 weight:UIImageSymbolWeightBold]]];
+    icon.tintColor = YTMUPlayerIcons.activeColor;
+    icon.contentMode = UIViewContentModeCenter;
+    UILabel *title = [YTMUKTVControls labelWithText:LOC(@"KTV_ALL_SUNG") size:26 weight:UIFontWeightHeavy alpha:1];
+    UILabel *text = [YTMUKTVControls labelWithText:[NSString stringWithFormat:LOC(@"KTV_ALL_SUNG_DESC"), LOC(@"DONE")] size:15 weight:UIFontWeightMedium alpha:0.85];
+    for (UILabel *label in @[title, text]) {
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+    }
+    UIView *card = [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[icon, title, text] axis:UILayoutConstraintAxisVertical spacing:8]];
+    card.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.92];
+    card.layer.borderWidth = 2;
+    card.layer.borderColor = YTMUPlayerIcons.activeColor.CGColor;
+    card.userInteractionEnabled = NO;
+    card.alpha = 0;
+    return card;
 }
 
 - (UIView *)panel {
@@ -153,7 +182,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     self.monitorChoice = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_NONE"), LOC(@"KTV_ON")]];
     self.monitorChoice.index = self.engine.isMonitoring;
     self.monitorChoice.didChoose = ^(NSInteger index) {
-        weakSelf.engine.isMonitoring = index;
+        weakSelf.engine.isMonitoring = index && !weakSelf.isSung;
     };
     UIView *space = [[UIView alloc] init];
     [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
@@ -364,12 +393,41 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     self.monitorRow.hidden = YTMUKTVEngine.route != YTMUKTVRouteWired;
     [YTMUKTVControls setTitle:LOC(isPlaying ? @"PAUSE" : @"KTV_CONTINUE") icon:isPlaying ? @"pause.fill" : @"mic.fill" ofButton:self.pauseButton];
     [self updateTitle];
+    [self updateSung];
     for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) [self updateCell:(YTMUKTVLineCell *)[self.tableView cellForRowAtIndexPath:indexPath] line:self.lines.location + indexPath.row];
+}
+
+// The microphone isn't needed anymore while the song goes on
+- (void)updateSung {
+    NSTimeInterval end = self.engine.voiceEnd;
+    BOOL isSung = self.didStart && !self.isDone && !self.isChangingKey && self.engine.time >= end;
+    if (isSung == self.isSung) return;
+    self.isSung = isSung;
+    self.engine.isMonitoring = !isSung && self.monitorChoice.index == 1;
+    BOOL isShown = isSung && self.song.end - end >= kLeft;
+    [self.doneButton.layer removeAnimationForKey:@"sung"];
+    if (isShown) {
+        [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, LOC(@"KTV_ALL_SUNG"));
+        self.sungView.transform = CGAffineTransformMakeScale(0.8, 0.8);
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+        pulse.toValue = @1.06;
+        pulse.duration = 0.6;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [self.doneButton.layer addAnimation:pulse forKey:@"sung"];
+    }
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0 options:0 animations:^{
+        self.sungView.alpha = isShown;
+        self.sungView.transform = CGAffineTransformIdentity;
+        self.tableView.alpha = isShown ? 0.25 : 1;
+    } completion:nil];
 }
 
 - (void)updateTitle {
     NSTimeInterval time = self.engine.time;
-    BOOL isRecording = self.engine.isRecording && time >= self.recordingStart;
+    BOOL isRecording = self.engine.isRecording && time >= self.recordingStart && time < self.engine.voiceEnd;
     NSString *text = [NSString stringWithFormat:@"● %@ / %@", [YTMUKTVControls textOfTime:floor(MAX(0, time - self.song.start)) hasTenths:NO], [YTMUKTVControls textOfTime:self.song.end - self.song.start hasTenths:NO]];
     NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:text];
     [title addAttribute:NSForegroundColorAttributeName value:isRecording ? [UIColor colorWithRed:1.0 green:0.33 blue:0.35 alpha:1.0] : [UIColor colorWithWhite:1.0 alpha:0.4] range:NSMakeRange(0, 1)];
@@ -381,6 +439,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     if (!self.engine.isPlaying) return;
     NSTimeInterval time = self.engine.time;
     [self updateTitle];
+    [self updateSung];
     float level = self.engine.inputLevel;
     if (level > 0) [self.meter addLevel:level];
     [self.score addVoice:self.engine.voice until:self.engine.recordedEnd];

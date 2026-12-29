@@ -169,6 +169,8 @@
 "KTV_DYNAMICS" = "抑揚";
 "KTV_SCORE" = "評分";
 "KTV_POINTS" = "分";
+"KTV_ALL_SUNG" = "全部唱完了！";
+"KTV_ALL_SUNG_DESC" = "收音已關閉。可以按「%@」提前結束，或繼續聽到最後。";
 "KTV_BARS" = "音準條";
 "KTV_SCORING" = "音準條與評分";
 "KTV_SCORING_HINT" = "演唱時顯示原唱的音高和你的聲音，每唱完一句會有評價，唱完後評分。高八度或低八度唱也算對。";
