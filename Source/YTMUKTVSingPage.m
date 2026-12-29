@@ -2,6 +2,7 @@
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVLayout.h"
+#import "YTMUKTVStaff.h"
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
 
@@ -43,6 +44,8 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 @property (nonatomic, strong) UILabel *countLabel;
 @property (nonatomic, strong) UILabel *hintLabel;
 @property (nonatomic, strong) YTMUKTVMeter *meter;
+@property (nonatomic, strong) YTMUKTVScore *score; // nil if it is turned off or nobody sings in the song
+@property (nonatomic, strong) YTMUKTVStaffView *staffView;
 @property (nonatomic, strong) YTMUKTVSlider *vocalsSlider;
 @property (nonatomic, strong) YTMUKTVChoice *monitorChoice;
 @property (nonatomic, strong) UIView *monitorRow;
@@ -94,15 +97,27 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
         self.pauseButton = [YTMUKTVControls buttonWithTitle:LOC(@"PAUSE") icon:@"pause.fill" size:15 height:52 target:self action:@selector(togglePause)]
     ] axis:UILayoutConstraintAxisHorizontal spacing:10];
     buttons.distribution = UIStackViewDistributionFillEqually;
+
+    if (YTMUKTVScore.isOn) self.score = [[YTMUKTVScore alloc] initWithSong:self.song];
+    UIView *staffCard;
+    if (self.score) {
+        self.staffView = [[YTMUKTVStaffView alloc] initWithScore:self.score];
+        [self.staffView showTime:self.song.countInStart];
+        staffCard = [YTMUKTVControls cardAround:self.staffView];
+    }
+    UIStackView *top = [YTMUKTVControls stackOf:staffCard ? @[staffCard] : @[] axis:UILayoutConstraintAxisVertical spacing:0];
     UIStackView *bottom = [YTMUKTVControls stackOf:@[self.hintLabel, [self panel], buttons] axis:UILayoutConstraintAxisVertical spacing:14];
 
-    for (UIView *view in @[self.tableView, self.countLabel, bottom]) {
+    for (UIView *view in @[self.tableView, self.countLabel, top, bottom]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
     }
     self.countLabel.userInteractionEnabled = NO;
     [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.topAnchor constraintEqualToAnchor:self.content.topAnchor],
+        [top.topAnchor constraintEqualToAnchor:self.content.topAnchor],
+        [top.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor constant:-6],
+        [top.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor constant:6],
+        staffCard ? [self.tableView.topAnchor constraintEqualToAnchor:top.bottomAnchor constant:8] : [self.tableView.topAnchor constraintEqualToAnchor:self.content.topAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:bottom.topAnchor constant:-10],
@@ -122,6 +137,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     [meterLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [meterLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *meterRow = [YTMUKTVControls stackOf:@[meterLabel, self.meter] axis:UILayoutConstraintAxisHorizontal spacing:12];
+    meterRow.hidden = self.score != nil; // The line shows that it is heard
 
     __weak YTMUKTVSingPage *weakSelf = self;
     self.vocalsSlider = [[YTMUKTVSlider alloc] initWithTitle:LOC(@"KTV_VOCALS") from:0 to:1 text:^NSString *(float value) {
@@ -215,6 +231,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 
 - (void)start {
     [self.engine removeRecording];
+    [self.score removeVoice];
     [self recordFrom:self.song.countInStart recordingStart:self.song.start clicks:[self.song clicksForSinging]];
 }
 
@@ -324,7 +341,15 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     self.song.recordedEnd = self.engine.recordedEnd;
     [self.engine prepareMix];
     [self update];
-    [self.navigationController pushViewController:[[YTMUKTVMixPage alloc] initWithSong:self.song engine:self.engine] animated:YES];
+    if (!self.score) return [self.navigationController pushViewController:[[YTMUKTVMixPage alloc] initWithSong:self.song engine:self.engine] animated:YES];
+    [self.score finishVoice:self.engine.voice until:self.engine.recordedEnd];
+    YTMUKTVScorePage *page = [[YTMUKTVScorePage alloc] initWithSong:self.song engine:self.engine];
+    page.score = self.score;
+    __weak YTMUKTVSingPage *weakSelf = self;
+    page.didChooseAgain = ^{
+        weakSelf.didStart = NO; // Starts when it appears
+    };
+    [self.navigationController pushViewController:page animated:YES];
 }
 
 - (void)update {
@@ -354,6 +379,8 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     [self updateTitle];
     float level = self.engine.inputLevel;
     if (level > 0) [self.meter addLevel:level];
+    [self.score addVoice:self.engine.voice until:self.engine.recordedEnd];
+    [self.staffView showTime:time];
     if (time >= self.song.end + kTail) return [self finish];
 
     NSInteger line = [self.song lineAtTime:time];

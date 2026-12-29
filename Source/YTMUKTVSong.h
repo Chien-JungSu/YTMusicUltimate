@@ -49,6 +49,8 @@ typedef struct {
 - (void)cancelSeparation;
 @property (nonatomic, strong, readonly) NSData *music; // From the start to the end, nil if that changed
 @property (nonatomic, strong, readonly) NSData *vocals; // floats like loudness, from the start
+@property (nonatomic, strong, readonly) NSData *notes; // YTMUKTVNotes of the vocals, without the key below
+@property (nonatomic, copy) NSDictionary *scores; // How well the user sang it, nil if they didn't
 
 // Semitones higher or lower, for voices that the song doesn't fit. Only the preview has it right away, the rest
 // after changeKey, which needs the music without the vocals. Its completion isn't called if it is cancelled.

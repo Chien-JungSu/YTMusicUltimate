@@ -132,6 +132,22 @@ static const NSTimeInterval kPreviewLead = 2.5; // Before the first line
     [[NSUserDefaults standardUserDefaults] setBool:isWide forKey:@"YTMUKTVWide"];
 }
 
++ (BOOL)hasStaff {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:@"YTMUKTVStaff"];
+}
+
++ (void)setHasStaff:(BOOL)hasStaff {
+    [[NSUserDefaults standardUserDefaults] setBool:hasStaff forKey:@"YTMUKTVStaff"];
+}
+
++ (BOOL)hasTotal {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:@"YTMUKTVTotal"];
+}
+
++ (void)setHasTotal:(BOOL)hasTotal {
+    [[NSUserDefaults standardUserDefaults] setBool:hasTotal forKey:@"YTMUKTVTotal"];
+}
+
 @end
 
 static UIView *spacer(void) {
@@ -212,6 +228,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
         [self title:LOC(@"KTV_LYRICS_TIME")], [self lyricsSection],
         [self title:LOC(@"KTV_KEY")], [self keySection],
         [self title:LOC(@"KTV_METRONOME")], [self metronomeSection],
+        [self title:LOC(@"KTV_SCORING")], [self scoringSection],
         [self title:LOC(@"KTV_LOOK")], [self lookSection]
     ] axis:UILayoutConstraintAxisVertical spacing:12];
     for (NSUInteger i = 0; i < self.stack.arrangedSubviews.count; i += 2) [self.stack setCustomSpacing:22 afterView:self.stack.arrangedSubviews[i]];
@@ -437,6 +454,17 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     UILabel *hint = [YTMUKTVControls labelWithText:LOC(@"KTV_METRONOME_HINT") size:12 weight:UIFontWeightRegular alpha:0.6];
     hint.numberOfLines = 0;
     return [YTMUKTVControls cardAround:[YTMUKTVControls stackOf:@[tempo, corrections, tapButton, self.beatButton, countInRow, hint] axis:UILayoutConstraintAxisVertical spacing:12]];
+}
+
+- (UIView *)scoringSection {
+    YTMUKTVChoice *choice = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_NONE"), LOC(@"KTV_ON")]];
+    choice.index = YTMUKTVScore.isOn;
+    choice.didChoose = ^(NSInteger index) {
+        YTMUKTVScore.isOn = index;
+    };
+    UILabel *hint = [YTMUKTVControls labelWithText:LOC(@"KTV_SCORING_HINT") size:12 weight:UIFontWeightRegular alpha:0.6];
+    hint.numberOfLines = 0;
+    return [YTMUKTVControls stackOf:@[[YTMUKTVControls stackOf:@[choice, spacer()] axis:UILayoutConstraintAxisHorizontal spacing:8], hint] axis:UILayoutConstraintAxisVertical spacing:10];
 }
 
 - (UIView *)lookSection {

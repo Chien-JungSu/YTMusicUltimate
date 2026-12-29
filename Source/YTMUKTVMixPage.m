@@ -92,7 +92,15 @@ static const CGFloat kPreviewScale = 2;
     [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *look = [YTMUKTVControls stackOf:@[style, space, shape] axis:UILayoutConstraintAxisHorizontal spacing:8];
 
-    UIStackView *stack = [YTMUKTVControls stackOf:@[self.previewArea, playRow, look, [self mixSection]] axis:UILayoutConstraintAxisVertical spacing:14];
+    UIStackView *scoring = [YTMUKTVControls stackOf:@[[self choice:LOC(@"KTV_BARS") isOn:YTMUKTVLook.hasStaff change:^(BOOL isOn) {
+        YTMUKTVLook.hasStaff = isOn;
+    }], [self choice:LOC(@"KTV_SCORE") isOn:YTMUKTVLook.hasTotal change:^(BOOL isOn) {
+        YTMUKTVLook.hasTotal = isOn;
+    }]] axis:UILayoutConstraintAxisHorizontal spacing:8];
+    scoring.distribution = UIStackViewDistributionEqualSpacing;
+    scoring.hidden = !self.score;
+
+    UIStackView *stack = [YTMUKTVControls stackOf:@[self.previewArea, playRow, look, scoring, [self mixSection]] axis:UILayoutConstraintAxisVertical spacing:14];
     UIScrollView *scroller = [[UIScrollView alloc] init];
     scroller.showsVerticalScrollIndicator = NO;
     [YTMUKTVControls pin:stack to:scroller insets:UIEdgeInsetsMake(0, 0, 12, 0)];
@@ -115,6 +123,17 @@ static const CGFloat kPreviewScale = 2;
         [buttons.bottomAnchor constraintEqualToAnchor:self.content.bottomAnchor]
     ]];
     [self updateLayout];
+}
+
+- (UIView *)choice:(NSString *)title isOn:(BOOL)isOn change:(void (^)(BOOL isOn))change {
+    __weak YTMUKTVMixPage *weakSelf = self;
+    YTMUKTVChoice *choice = [[YTMUKTVChoice alloc] initWithTitles:@[LOC(@"KTV_NONE"), LOC(@"KTV_ON")]];
+    choice.index = isOn;
+    choice.didChoose = ^(NSInteger index) {
+        change(index);
+        [weakSelf updateLayout];
+    };
+    return [YTMUKTVControls stackOf:@[[YTMUKTVControls labelWithText:title size:14 weight:UIFontWeightMedium alpha:0.7], choice] axis:UILayoutConstraintAxisHorizontal spacing:8];
 }
 
 - (UIView *)mixSection {
@@ -180,7 +199,7 @@ static const CGFloat kPreviewScale = 2;
 #pragma mark - Preview
 
 - (YTMUKTVLayout *)newLayout {
-    YTMUKTVLayout *layout = [[YTMUKTVLayout alloc] initWithSong:self.song style:YTMUKTVLook.style isWide:YTMUKTVLook.isWide];
+    YTMUKTVLayout *layout = [[YTMUKTVLayout alloc] initWithSong:self.song style:YTMUKTVLook.style isWide:YTMUKTVLook.isWide score:self.score hasStaff:YTMUKTVLook.hasStaff hasTotal:YTMUKTVLook.hasTotal];
     if (layout.peakCount > 0) layout.peaks = [self.engine peaksOfVoice:layout.peakCount];
     return layout;
 }
