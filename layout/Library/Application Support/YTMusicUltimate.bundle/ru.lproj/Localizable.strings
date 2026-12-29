@@ -172,9 +172,9 @@
 "KTV_BARS" = "Pitch bars";
 "KTV_SCORING" = "Pitch bars and score";
 "KTV_SCORING_HINT" = "Shows the notes of the original singer and your voice while you sing, and rates it at the end. An octave higher or lower is right too.";
-"KTV_BETTER" = "%.1f points better than last time";
-"KTV_WORSE" = "%.1f points less than last time";
-"KTV_BEST" = ", your best so far!";
+"KTV_BETTER" = "New best! %.1f points better";
+"KTV_WORSE" = "%.1f points less than your best";
+"KTV_BEST" = "Best";
 "KTV_BEST_LINE" = "Your best line was “%@”.";
 "KTV_LOWER_KEY" = "The high notes were a bit too low, a lower key may fit you better.";
 "KTV_HIGHER_KEY" = "The low notes were a bit too high, a higher key may fit you better.";

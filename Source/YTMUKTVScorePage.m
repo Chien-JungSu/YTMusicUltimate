@@ -8,7 +8,7 @@
 static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
 
 @interface YTMUKTVScorePage ()
-@property (nonatomic, strong) UILabel *totalLabel, *comparisonLabel;
+@property (nonatomic, strong) UILabel *totalLabel, *comparisonLabel, *bestLabel;
 @property (nonatomic) NSTimeInterval appearDate;
 @property (nonatomic) BOOL isCounted;
 @property (nonatomic) float total;
@@ -38,7 +38,11 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
     self.comparisonLabel = [YTMUKTVControls labelWithText:[self comparison] size:14 weight:UIFontWeightSemibold alpha:1];
     self.comparisonLabel.textColor = YTMUPlayerIcons.activeColor;
     self.comparisonLabel.alpha = 0;
-    for (UILabel *label in @[titleLabel, artistLabel, self.totalLabel, self.comparisonLabel]) label.textAlignment = NSTextAlignmentCenter;
+    self.comparisonLabel.hidden = self.comparisonLabel.text.length == 0;
+    self.bestLabel = [[UILabel alloc] init];
+    self.bestLabel.attributedText = [self best];
+    self.bestLabel.alpha = 0;
+    for (UILabel *label in @[titleLabel, artistLabel, self.totalLabel, self.bestLabel, self.comparisonLabel]) label.textAlignment = NSTextAlignmentCenter;
     [self showTotal:0];
 
     UIStackView *grades = [YTMUKTVControls stackOf:@[[self grade:YTMUKTVGradePerfect], [self grade:YTMUKTVGradeGreat], [self grade:YTMUKTVGradeGood]] axis:UILayoutConstraintAxisHorizontal spacing:8];
@@ -62,8 +66,8 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
     adviceLabel.numberOfLines = 0;
     adviceLabel.hidden = adviceLabel.text.length == 0;
 
-    UIStackView *stack = [YTMUKTVControls stackOf:@[titleLabel, artistLabel, self.totalLabel, self.comparisonLabel, grades, card, adviceLabel] axis:UILayoutConstraintAxisVertical spacing:4];
-    [stack setCustomSpacing:14 afterView:self.comparisonLabel];
+    UIStackView *stack = [YTMUKTVControls stackOf:@[titleLabel, artistLabel, self.totalLabel, self.bestLabel, self.comparisonLabel, grades, card, adviceLabel] axis:UILayoutConstraintAxisVertical spacing:4];
+    [stack setCustomSpacing:14 afterView:self.comparisonLabel.hidden ? self.bestLabel : self.comparisonLabel];
     [stack setCustomSpacing:14 afterView:grades];
     [stack setCustomSpacing:16 afterView:card];
     UIScrollView *scroller = [[UIScrollView alloc] init];
@@ -91,12 +95,24 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
     [self.score remember];
 }
 
+// With this one, if it is better
+- (NSAttributedString *)best {
+    float best = self.score.previousBest;
+    if (self.score.isComplete) best = fmaxf(best, self.total); // Not NAN then
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:[LOC(@"KTV_BEST") stringByAppendingString:@"  "] attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold], NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.75]
+    }];
+    [text appendAttributedString:isnan(best) ? [[NSAttributedString alloc] initWithString:@"–" attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:22 weight:UIFontWeightHeavy], NSForegroundColorAttributeName: [UIColor whiteColor]
+    }] : [YTMUKTVStaff textOfTotal:best size:22 alpha:1]];
+    return text;
+}
+
+// nil if there is nothing to compare it with
 - (NSString *)comparison {
-    float previous = self.score.previousTotal, best = self.score.previousBest;
-    if (isnan(previous)) return @" ";
-    float difference = self.total - previous;
-    NSString *text = [NSString stringWithFormat:LOC(difference >= 0 ? @"KTV_BETTER" : @"KTV_WORSE"), fabsf(difference)];
-    return self.total > best ? [text stringByAppendingString:LOC(@"KTV_BEST")] : text;
+    float best = self.score.previousBest;
+    if (isnan(best) || !self.score.isComplete) return nil;
+    return [NSString stringWithFormat:LOC(self.total > best ? @"KTV_BETTER" : @"KTV_WORSE"), fabsf(self.total - best)];
 }
 
 - (UIView *)grade:(YTMUKTVGrade)grade {
@@ -162,7 +178,7 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
     [self showTotal:self.total];
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
     [UIView animateWithDuration:0.3 animations:^{
-        self.comparisonLabel.alpha = 1;
+        self.bestLabel.alpha = self.comparisonLabel.alpha = 1;
     }];
 }
 

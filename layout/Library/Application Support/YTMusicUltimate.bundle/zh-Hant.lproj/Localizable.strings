@@ -172,9 +172,9 @@
 "KTV_BARS" = "音準條";
 "KTV_SCORING" = "音準條與評分";
 "KTV_SCORING_HINT" = "演唱時顯示原唱的音高和你的聲音，每唱完一句會有評價，唱完後評分。高八度或低八度唱也算對。";
-"KTV_BETTER" = "比上次高 %.1f 分";
-"KTV_WORSE" = "比上次低 %.1f 分";
-"KTV_BEST" = "，這首的最高分！";
+"KTV_BETTER" = "新紀錄！比之前的最高分多 %.1f 分";
+"KTV_WORSE" = "比最高分低 %.1f 分";
+"KTV_BEST" = "最高分";
 "KTV_BEST_LINE" = "最準的一句是「%@」。";
 "KTV_LOWER_KEY" = "高音有點偏低，可以試試再降 1 Key。";
 "KTV_HIGHER_KEY" = "低音有點偏高，可以試試再升 1 Key。";

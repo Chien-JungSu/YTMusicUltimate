@@ -82,11 +82,13 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     [[NSUserDefaults standardUserDefaults] setObject:all forKey:kSettingsKey];
 }
 
-- (NSDictionary *)scores {
-    return [self settings][@"scores"];
+- (NSArray<NSDictionary *> *)scores {
+    id scores = [self settings][@"scores"];
+    // It was only one of them before
+    return [scores isKindOfClass:[NSDictionary class]] ? @[scores] : [scores isKindOfClass:[NSArray class]] ? scores : @[];
 }
 
-- (void)setScores:(NSDictionary *)scores {
+- (void)setScores:(NSArray<NSDictionary *> *)scores {
     [self remember:scores forKey:@"scores"];
 }
 

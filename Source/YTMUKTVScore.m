@@ -52,7 +52,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 @property (nonatomic, strong) NSMutableData *frameData, *pitchData, *loudnessData, *rightData, *resultData;
 @property (nonatomic) float loudest, recentLoudest; // Without what isn't a voice
 @property (nonatomic) BOOL isFinished;
-@property (nonatomic) float previousTotal, previousBest;
+@property (nonatomic) float previousBest;
 @end
 
 @implementation YTMUKTVScore
@@ -96,7 +96,6 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     score.rightData = [self.rightData mutableCopy];
     score.resultData = [self.resultData mutableCopy];
     score.isFinished = self.isFinished;
-    score.previousTotal = self.previousTotal;
     score.previousBest = self.previousBest;
     return score;
 }
@@ -137,10 +136,12 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     self.isFinished = NO;
     [self judgeFrom:0];
 
-    NSDictionary *former = self.song.scores;
-    BOOL isSame = former && fabs([former[@"start"] doubleValue] - self.song.start) < kSamePart && fabs([former[@"end"] doubleValue] - self.song.end) < kSamePart;
-    self.previousTotal = isSame ? [former[@"last"] floatValue] : NAN;
-    self.previousBest = isSame ? [former[@"best"] floatValue] : NAN;
+    self.previousBest = NAN;
+    for (NSDictionary *score in self.song.scores) if ([self isOfPart:score]) self.previousBest = [score[@"best"] floatValue];
+}
+
+- (BOOL)isOfPart:(NSDictionary *)score {
+    return fabs([score[@"start"] doubleValue] - self.song.start) < kSamePart && fabs([score[@"end"] doubleValue] - self.song.end) < kSamePart;
 }
 
 - (void)judgeFrom:(NSUInteger)value {
@@ -241,12 +242,19 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     return count;
 }
 
+- (BOOL)isComplete {
+    NSUInteger notes = 0;
+    while (notes < self.noteCount && self.notes[notes].end <= self.count + 20) notes++;
+    return notes >= 0.9 * self.noteCount;
+}
+
 - (void)remember {
     float total = self.rating.total;
-    self.song.scores = @{
-        @"last": @(total), @"best": @(isnan(self.previousBest) ? total : MAX(total, self.previousBest)),
-        @"start": @(self.song.start), @"end": @(self.song.end)
-    };
+    if (!self.isComplete || self.previousBest >= total) return;
+    NSMutableArray<NSDictionary *> *scores = [NSMutableArray array];
+    for (NSDictionary *score in self.song.scores) if (![self isOfPart:score]) [scores addObject:score];
+    [scores addObject:@{@"best": @(total), @"start": @(self.song.start), @"end": @(self.song.end)}];
+    self.song.scores = scores;
 }
 
 // The line that was sung best, and whether another key would fit better
