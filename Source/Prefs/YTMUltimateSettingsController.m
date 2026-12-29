@@ -95,6 +95,7 @@
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)linksInSection:(NSInteger)section {
     if (section == 3) return @[
         @{@"text": [NSString stringWithFormat:LOC(@"THREADS"), @"@kyabetsu1010"], @"detail": LOC(@"THREADS_DESC"), @"image": @"threads@3x", @"url": @"https://www.threads.com/@kyabetsu1010"},
+        @{@"text": LOC(@"REPORT_FORM"), @"detail": LOC(@"REPORT_FORM_DESC"), @"symbol": @"list.bullet.rectangle", @"url": @"https://forms.gle/ijcozFzYge9278S5A"},
         @{@"text": LOC(@"ISSUES"), @"detail": LOC(@"ISSUES_DESC"), @"image": @"github@3x", @"url": @"https://github.com/Chien-JungSu/YTMusicUltimate/issues"},
         @{@"text": LOC(@"SOURCE_CODE"), @"detail": @"Chien-JungSu/YTMusicUltimate", @"image": @"github@3x", @"url": @"https://github.com/Chien-JungSu/YTMusicUltimate"}
     ];
@@ -196,6 +197,7 @@
         cell.detailTextLabel.numberOfLines = 0;
 
         UIImage *image = [UIImage imageWithContentsOfFile:[NSBundle.ytmu_defaultBundle pathForResource:settingData[@"image"] ofType:@"png" inDirectory:@"icons"]];
+        if (settingData[@"symbol"]) image = [UIImage systemImageNamed:settingData[@"symbol"]];
         // The icons of the original version are already blue
         cell.imageView.image = [image imageWithRenderingMode:indexPath.section == 3 ? UIImageRenderingModeAlwaysTemplate : UIImageRenderingModeAlwaysOriginal];
         cell.imageView.tintColor = [UIColor systemBlueColor];

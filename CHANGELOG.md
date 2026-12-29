@@ -14,7 +14,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - With Liquid Glass, the buttons on the lyrics page are behind a single one that opens them. Any touch next to them closes them, also one that scrolls.
 - Lyrics keep their times if the song is up to 30 seconds longer or shorter than the version they were made for, instead of 3. Those that fit are still preferred. Lyrics that are chosen by hand always keep them.
 - Shared lyrics and lyrics videos show GitHub's logo and the name of this repository at the bottom instead of those of YouTube Music.
-- The links in the settings are separate for this version, with [Threads](https://www.threads.com/@kyabetsu1010) for updates and [GitHub Issues](https://github.com/Chien-JungSu/YTMusicUltimate/issues) for problems, and for the original authors.
+- The links in the settings are separate for this version, with [Threads](https://www.threads.com/@kyabetsu1010) for updates, a [report form in Chinese](https://forms.gle/ijcozFzYge9278S5A) and [GitHub Issues](https://github.com/Chien-JungSu/YTMusicUltimate/issues) for problems, and for the original authors.
 - Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
 
 ## 2026-12-28

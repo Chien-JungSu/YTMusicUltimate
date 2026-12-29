@@ -242,6 +242,8 @@
 "LINKS_ORIGINAL" = "元の作者";
 "THREADS" = "Threadsで %@ をフォロー";
 "THREADS_DESC" = "この改変版の更新情報";
+"REPORT_FORM" = "報告フォーム（中国語）";
+"REPORT_FORM_DESC" = "GitHubアカウントなしでバグの報告や機能のリクエスト";
 "ISSUES" = "問題を報告";
 "ISSUES_DESC" = "GitHub Issuesでバグの報告や機能のリクエスト";
 "TWITTER" = "ツイッターで %@ をフォロー";

@@ -13,6 +13,10 @@ The best tweak for the YouTube Music on iOS.
 
 > [!NOTE]
 > This is a modified version of [YTMusicUltimate](https://github.com/dayanch96/YTMusicUltimate) by Ginsu and Dayanch96, changed since December 2026. See the **[changelog](CHANGELOG.md)** for what is different. It is licensed under the [GPL-3.0](LICENSE), like the original.
+>
+> **Problems or ideas?** Fill in the **[report form (in Chinese)](https://forms.gle/ijcozFzYge9278S5A)** or open an [issue](https://github.com/Chien-JungSu/YTMusicUltimate/issues), but please don't ask the original authors about this version.
+>
+> **回報問題或建議新功能：** 請填寫 **[中文回報表單](https://forms.gle/ijcozFzYge9278S5A)**，不需要 GitHub 帳號。
 
 ## Download Links
 

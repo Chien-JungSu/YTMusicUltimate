@@ -242,6 +242,8 @@
 "LINKS_ORIGINAL" = "Original authors";
 "THREADS" = "Follow %@ on Threads";
 "THREADS_DESC" = "Updates about this version";
+"REPORT_FORM" = "Report form (in Chinese)";
+"REPORT_FORM_DESC" = "Bugs and requests, without a GitHub account";
 "ISSUES" = "Report a problem";
 "ISSUES_DESC" = "Bugs and requests on GitHub Issues";
 "TWITTER" = "Twitter'da %@'i takip edin";

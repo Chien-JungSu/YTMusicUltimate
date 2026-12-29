@@ -242,6 +242,8 @@
 "LINKS_ORIGINAL" = "原作者";
 "THREADS" = "在 Threads 上追蹤 %@";
 "THREADS_DESC" = "獲得這個修改版的更新資訊";
+"REPORT_FORM" = "填寫中文回報表單";
+"REPORT_FORM_DESC" = "回報錯誤或建議新功能，不需要 GitHub 帳號";
 "ISSUES" = "回報問題";
 "ISSUES_DESC" = "在 GitHub Issues 回報錯誤或建議新功能";
 "TWITTER" = "在推特上跟隨%@";
