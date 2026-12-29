@@ -23,6 +23,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
 
 ### Fixed
+- Readings that left out a syllable, such as 嘆いて (なげいて), and verbs like 繋いだ in romaji, which is now one word: tsunaida.
 - The current line of the lyrics no longer disappears for a moment when the cover in the online player is made larger or smaller.
 
 ## 2026-12-28
