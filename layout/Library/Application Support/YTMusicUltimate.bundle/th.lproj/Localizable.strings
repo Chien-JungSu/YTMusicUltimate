@@ -88,7 +88,7 @@
 "EDIT_LYRICS_COUNT" = "Lines: %ld";
 "EDIT_LYRICS_OTHER_SONG" = "Another song is playing now";
 "MARK_TIMES" = "Mark the times";
-"MARK_TIMES_HINT" = "Tap the pink button each time a line starts. Tap a line to mark it again.";
+"MARK_TIMES_HINT" = "Tap the pink button each time a line starts. Tap a line to mark it again, hold it to move it, swipe left to delete it.";
 "MARK_START" = "Start";
 "MARK_START_HINT" = "Plays the song";
 "MARK_NEXT" = "Tap when this line starts";
@@ -96,6 +96,8 @@
 "MARK_UNDO" = "Undo";
 "MARK_DONE_HINT" = "All lines have a time. Play the song to check them, or save the lyrics.";
 "MARK_TOO_EARLY" = "This has to be after the line before";
+"MARK_PAUSE_EXISTS" = "A line or instrumental part already starts here";
+"CLEAR_TIMES" = "Clear times";
 "MARK_SONG_FAILED" = "The song could not be loaded. Tap the button in the middle to try again.";
 "MARK_LOAD_AGAIN" = "Try again";
 "MARK_MISSING" = "Lines without a time: %ld";

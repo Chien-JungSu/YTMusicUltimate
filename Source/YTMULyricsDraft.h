@@ -15,8 +15,11 @@
 
 @property (nonatomic) NSUInteger next; // The line whose time is marked, the count of the lines at the end
 - (BOOL)markAtTime:(NSTimeInterval)time; // NO if it is before the previous line
-- (BOOL)addPauseAtTime:(NSTimeInterval)time; // After the previous line
-- (NSTimeInterval)undo; // Returns when the last one was marked
+- (NSInteger)addPauseAtTime:(NSTimeInterval)time; // Between the lines at that time, which stay. -1 if there already is one.
+- (void)moveLine:(NSUInteger)from to:(NSUInteger)to; // To this index afterwards. Has no time anymore if it isn't between those of the others.
+- (void)deleteLines:(NSIndexSet *)indexes;
+- (void)clearTimesOfLines:(NSIndexSet *)indexes; // Deletes pauses, they are nothing else
+- (NSTimeInterval)undo; // Returns when the last one was marked, or NAN if something else was changed
 @property (nonatomic, readonly) BOOL canUndo;
 - (NSTimeInterval)timeBeforeLine:(NSUInteger)line; // To hear what comes before it
 - (NSInteger)lineAtTime:(NSTimeInterval)time; // -1 if there is none

@@ -88,7 +88,7 @@
 "EDIT_LYRICS_COUNT" = "%ld 行";
 "EDIT_LYRICS_OTHER_SONG" = "別の曲に変わりました";
 "MARK_TIMES" = "時間を付ける";
-"MARK_TIMES_HINT" = "各フレーズの歌い出しでピンクのボタンをタップ。行をタップするとやり直せます。";
+"MARK_TIMES_HINT" = "各フレーズの歌い出しでピンクのボタンをタップ。行はタップでやり直し、長押しで移動、左スワイプで削除できます。";
 "MARK_START" = "開始";
 "MARK_START_HINT" = "曲を再生します";
 "MARK_NEXT" = "この行の歌い出しでタップ";
@@ -96,6 +96,8 @@
 "MARK_UNDO" = "元に戻す";
 "MARK_DONE_HINT" = "すべての行に時間が付きました。再生して確認するか、保存してください。";
 "MARK_TOO_EARLY" = "再生中に、前の行より後でタップしてください";
+"MARK_PAUSE_EXISTS" = "この時間にはすでに歌詞または間奏があります";
+"CLEAR_TIMES" = "時間を消去";
 "MARK_SONG_FAILED" = "曲を読み込めませんでした。中央のボタンでもう一度お試しください。";
 "MARK_LOAD_AGAIN" = "もう一度試す";
 "MARK_MISSING" = "時間のない行：%ld";

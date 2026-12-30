@@ -88,7 +88,7 @@
 "EDIT_LYRICS_COUNT" = "共 %ld 句";
 "EDIT_LYRICS_OTHER_SONG" = "現在播放的已經是另一首歌";
 "MARK_TIMES" = "標記時間";
-"MARK_TIMES_HINT" = "每一句開始唱的瞬間，按一下粉紅色按鈕。點某一句可以重新標記。";
+"MARK_TIMES_HINT" = "每一句開始唱的瞬間，按一下粉紅色按鈕。點某一句可以重新標記，長按可以拖曳，左滑可以刪除。";
 "MARK_START" = "開始標記";
 "MARK_START_HINT" = "按下後播放歌曲";
 "MARK_NEXT" = "唱到這句時按下";
@@ -96,6 +96,8 @@
 "MARK_UNDO" = "上一步";
 "MARK_DONE_HINT" = "全部標記完成。可以播放歌曲確認，或直接儲存。";
 "MARK_TOO_EARLY" = "必須在播放中，而且要晚於上一句";
+"MARK_PAUSE_EXISTS" = "這個時間點已經有歌詞或間奏開始了";
+"CLEAR_TIMES" = "清除時間";
 "MARK_SONG_FAILED" = "無法載入歌曲。按中間的按鈕再試一次。";
 "MARK_LOAD_AGAIN" = "再試一次";
 "MARK_MISSING" = "還有 %ld 句沒有標記時間";

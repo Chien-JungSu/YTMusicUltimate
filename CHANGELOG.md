@@ -12,6 +12,8 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The notes of the original singer in karaoke mode are much more accurate: hardly any short high notes that nobody sings, long high notes that stay in their octave, one connected melody where several voices sing, and notes that start when they are heard. [GAME](https://github.com/openvpi/GAME), a neural network by Team OpenVPI, finds them on the device. Its model (46 MB, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)) is downloaded from its authors before the first song with pitch bars. Without it, they are found like before.
 - High notes in falsetto, which the network often takes for an octave lower, are now recognized by their overtones and the melody around them.
 - The pitch bars in karaoke mode show how high notes really are. The lines have fixed pitches, with C4, C5 and so on at the left, and all of it moves up or down when the melody does. Before, each page had its own middle, so that high and low parts looked the same.
+- When marking the times of lyrics, "Instrumental" is added at the time when it is tapped, also between lines that already have a time. No other time changes. It can also be used while the song is paused.
+- The lines on that page can be moved by holding and dragging them, and deleted with a swipe to the left. Several can be selected to delete them or clear their times. All of it can be undone.
 
 ### Fixed
 - 君 is read きみ in lyrics, unless a name is before it, and 時 is read とき, unless a number is before it. The system often read them くん and じ.

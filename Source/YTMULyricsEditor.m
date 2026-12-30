@@ -40,7 +40,7 @@ static const CGFloat kMarkHeight = 84;
 @property (nonatomic, weak) YTMULyricsEditor *editor;
 @end
 
-@interface YTMULyricsTimesPage : YTMUKTVPage <UITableViewDataSource, UITableViewDelegate>
+@interface YTMULyricsTimesPage : YTMUKTVPage <UITableViewDataSource, UITableViewDelegate, UITableViewDragDelegate>
 @property (nonatomic, weak) YTMULyricsEditor *editor;
 @end
 
@@ -117,6 +117,14 @@ static const CGFloat kMarkHeight = 84;
     [self textViewDidChange:self.textView];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // Lines may have been moved or deleted on the next page
+    if (!self.didAppear || [self.textView.text isEqualToString:self.editor.draft.text]) return;
+    self.textView.text = self.editor.draft.text;
+    [self textViewDidChange:self.textView];
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if (!self.didAppear && self.textView.text.length == 0) [self.textView becomeFirstResponder];
@@ -185,7 +193,11 @@ static const CGFloat kMarkHeight = 84;
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (!self) return nil;
     self.backgroundColor = [UIColor clearColor];
-    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    // Without a style, the marks for selecting several ones stay empty
+    self.selectionStyle = UITableViewCellSelectionStyleDefault;
+    self.selectedBackgroundView = [[UIView alloc] init];
+    self.multipleSelectionBackgroundView = [[UIView alloc] init];
+    self.tintColor = YTMUPlayerIcons.activeColor;
     self.box = [[UIView alloc] init];
     self.box.layer.cornerRadius = 14;
     self.box.layer.cornerCurve = kCACornerCurveContinuous;
@@ -203,7 +215,11 @@ static const CGFloat kMarkHeight = 84;
 @interface YTMULyricsTimesPage ()
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UILabel *hintLabel, *timeLabel, *durationLabel, *actionLabel, *nextLabel;
-@property (nonatomic, strong) UIButton *markButton, *doneButton, *undoButton, *playButton, *pauseButton, *saveButton;
+@property (nonatomic, strong) UIButton *markButton, *doneButton, *undoButton, *playButton, *pauseButton, *saveButton, *selectButton;
+@property (nonatomic, strong) UIButton *endButton, *allButton, *clearButton, *deleteButton; // While lines are selected
+@property (nonatomic, strong) UIStackView *buttons, *selectionButtons;
+@property (nonatomic) BOOL isSelecting;
+@property (nonatomic, copy) NSString *refusal;
 @property (nonatomic, strong) UISlider *slider;
 @property (nonatomic) BOOL didStart; // Then the button is for the lines
 @property (nonatomic) BOOL wasPlaying, wasLoaded, hadFailed;
@@ -218,6 +234,7 @@ static const CGFloat kMarkHeight = 84;
     [self addTitle:LOC(@"MARK_TIMES") icon:@"chevron.left"];
     self.currentLine = -1;
     self.saveButton = [YTMUKTVControls buttonWithTitle:LOC(@"SAVE") icon:nil size:15 height:44 target:self action:@selector(save)];
+    self.endButton = [YTMUKTVControls buttonWithTitle:LOC(@"DONE") icon:nil size:15 height:44 target:self action:@selector(stopSelecting)];
     self.hintLabel = [YTMUKTVControls labelWithText:nil size:13 weight:UIFontWeightRegular alpha:0.7];
     self.hintLabel.numberOfLines = 0;
     self.hintLabel.textAlignment = NSTextAlignmentCenter;
@@ -229,6 +246,9 @@ static const CGFloat kMarkHeight = 84;
     self.tableView.estimatedRowHeight = 44;
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
+    self.tableView.dragDelegate = self;
+    self.tableView.dragInteractionEnabled = YES; // Not by default on an iPhone
+    self.tableView.allowsMultipleSelectionDuringEditing = YES;
     [self.tableView registerClass:[YTMULyricsDraftCell class] forCellReuseIdentifier:@"line"];
 
     self.timeLabel = [YTMUKTVControls labelWithText:nil size:13 weight:UIFontWeightMedium alpha:0.7];
@@ -240,22 +260,34 @@ static const CGFloat kMarkHeight = 84;
     [self.slider addTarget:self action:@selector(didSlide) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     UIStackView *timeRow = [YTMUKTVControls stackOf:@[self.timeLabel, self.slider, self.durationLabel] axis:UILayoutConstraintAxisHorizontal spacing:8];
 
-    self.undoButton = [YTMUKTVControls buttonWithTitle:LOC(@"MARK_UNDO") icon:@"arrow.uturn.backward" size:14 height:44 target:self action:@selector(undo)];
+    self.undoButton = [YTMUKTVControls buttonWithTitle:nil icon:@"arrow.uturn.backward" size:15 height:44 target:self action:@selector(undo)];
+    self.undoButton.accessibilityLabel = LOC(@"MARK_UNDO");
     self.playButton = [YTMUKTVControls buttonWithTitle:nil icon:@"play.fill" size:17 height:44 target:self action:@selector(togglePlaying)];
     self.pauseButton = [YTMUKTVControls buttonWithTitle:LOC(@"MARK_PAUSE") icon:@"music.note" size:14 height:44 target:self action:@selector(addPause)];
-    UIStackView *buttons = [YTMUKTVControls stackOf:@[self.undoButton, self.playButton, self.pauseButton] axis:UILayoutConstraintAxisHorizontal spacing:10];
-    [self.pauseButton.widthAnchor constraintEqualToAnchor:self.undoButton.widthAnchor multiplier:1.4].active = YES;
+    self.selectButton = [YTMUKTVControls buttonWithTitle:nil icon:@"checkmark.circle" size:15 height:44 target:self action:@selector(startSelecting)];
+    self.selectButton.accessibilityLabel = LOC(@"SELECT");
+    self.buttons = [YTMUKTVControls stackOf:@[self.undoButton, self.playButton, self.pauseButton, self.selectButton] axis:UILayoutConstraintAxisHorizontal spacing:10];
+    for (UIButton *button in @[self.undoButton, self.selectButton]) [button.widthAnchor constraintEqualToConstant:52].active = YES;
     [self.playButton.widthAnchor constraintEqualToConstant:64].active = YES;
 
+    self.allButton = [YTMUKTVControls buttonWithTitle:LOC(@"SELECT_ALL") icon:nil size:14 height:44 target:self action:@selector(selectAllLines)];
+    self.clearButton = [YTMUKTVControls buttonWithTitle:LOC(@"CLEAR_TIMES") icon:nil size:14 height:44 target:self action:@selector(clearTimes)];
+    self.deleteButton = [YTMUKTVControls buttonWithTitle:LOC(@"DELETE") icon:@"trash" size:14 height:44 target:self action:@selector(deleteSelected)];
+    self.selectionButtons = [YTMUKTVControls stackOf:@[self.allButton, self.clearButton, self.deleteButton] axis:UILayoutConstraintAxisHorizontal spacing:10];
+    self.selectionButtons.distribution = UIStackViewDistributionFillEqually;
+    self.selectionButtons.hidden = YES;
+
     self.doneButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"SAVE") icon:@"checkmark" target:self action:@selector(finish)];
-    UIStackView *bottom = [YTMUKTVControls stackOf:@[timeRow, buttons, [self setUpMarkButton], self.doneButton] axis:UILayoutConstraintAxisVertical spacing:12];
-    for (UIView *view in @[self.saveButton, self.hintLabel, self.tableView, bottom]) {
+    UIStackView *bottom = [YTMUKTVControls stackOf:@[timeRow, self.buttons, [self setUpMarkButton], self.doneButton, self.selectionButtons] axis:UILayoutConstraintAxisVertical spacing:12];
+    for (UIView *view in @[self.saveButton, self.endButton, self.hintLabel, self.tableView, bottom]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
     }
     [NSLayoutConstraint activateConstraints:@[
         [self.saveButton.centerYAnchor constraintEqualToAnchor:self.titleLabel.centerYAnchor],
         [self.saveButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
+        [self.endButton.centerYAnchor constraintEqualToAnchor:self.titleLabel.centerYAnchor],
+        [self.endButton.trailingAnchor constraintEqualToAnchor:self.saveButton.trailingAnchor],
         [self.hintLabel.topAnchor constraintEqualToAnchor:self.content.topAnchor],
         [self.hintLabel.leadingAnchor constraintEqualToAnchor:self.content.leadingAnchor],
         [self.hintLabel.trailingAnchor constraintEqualToAnchor:self.content.trailingAnchor],
@@ -317,6 +349,7 @@ static const CGFloat kMarkHeight = 84;
 
 - (void)mark {
     YTMULyricsDraft *draft = self.editor.draft;
+    if (self.tableView.hasActiveDrag) return; // Its lines can't change now
     if (!self.editor.player || draft.next >= draft.lines.count) return;
     if (!self.didStart) {
         [self playFromLine:draft.next];
@@ -328,7 +361,7 @@ static const CGFloat kMarkHeight = 84;
         return;
     }
     NSUInteger marked = draft.next;
-    if (![draft markAtTime:self.editor.time]) return [self refuse];
+    if (![draft markAtTime:self.editor.time]) return [self refuse:LOC(@"MARK_TOO_EARLY")];
     [self didMark];
     if (draft.next < marked) [self playFromLine:draft.next];
 }
@@ -339,8 +372,11 @@ static const CGFloat kMarkHeight = 84;
 }
 
 - (void)addPause {
-    if (!self.editor.isPlaying || ![self.editor.draft addPauseAtTime:self.editor.time]) return [self refuse];
+    if (self.tableView.hasActiveDrag) return;
+    NSInteger index = [self.editor.draft addPauseAtTime:self.editor.time];
+    if (index < 0) return [self refuse:LOC(@"MARK_PAUSE_EXISTS")];
     [self didMark];
+    [self scrollToLine:index]; // Can be far from the next one
 }
 
 - (void)didMark {
@@ -353,7 +389,8 @@ static const CGFloat kMarkHeight = 84;
     [self linesDidChange];
 }
 
-- (void)refuse {
+- (void)refuse:(NSString *)reason {
+    self.refusal = reason;
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
     self.hintEnd = CACurrentMediaTime() + kHintTime;
     [self update];
@@ -368,10 +405,13 @@ static const CGFloat kMarkHeight = 84;
 }
 
 - (void)undo {
+    if (!self.editor.draft.canUndo || self.tableView.hasActiveDrag) return;
     NSTimeInterval time = [self.editor.draft undo];
-    if (isnan(time)) return;
-    [self.editor seekToTime:MAX(0, time - 3)];
-    [self.editor play];
+    // Not after moving or deleting lines
+    if (!isnan(time)) {
+        [self.editor seekToTime:MAX(0, time - 3)];
+        [self.editor play];
+    }
     [self linesDidChange];
 }
 
@@ -402,10 +442,22 @@ static const CGFloat kMarkHeight = 84;
 }
 
 - (void)scrollToNext {
+    [self scrollToLine:self.editor.draft.next];
+}
+
+- (void)scrollToLine:(NSUInteger)line {
     NSUInteger count = self.editor.draft.lines.count;
     if (count == 0) return;
     [self.tableView layoutIfNeeded]; // After reloading
-    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:MIN(self.editor.draft.next, count - 1) inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:MIN(line, count - 1) inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+}
+
+- (void)refreshCells {
+    self.currentLine = [self.editor.draft lineAtTime:self.editor.time];
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        YTMULyricsDraftCell *cell = (YTMULyricsDraftCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+        if (cell && indexPath.row < (NSInteger)self.editor.draft.lines.count) [self setUpCell:cell line:indexPath.row];
+    }
 }
 
 - (void)update {
@@ -414,12 +466,23 @@ static const CGFloat kMarkHeight = 84;
     NSString *hint = LOC(@"MARK_TIMES_HINT");
     if (self.editor.hasFailed) hint = LOC(@"MARK_SONG_FAILED");
     else if (!isLoaded) hint = LOC(@"KTV_LOADING");
-    else if (CACurrentMediaTime() < self.hintEnd) hint = LOC(@"MARK_TOO_EARLY");
+    else if (CACurrentMediaTime() < self.hintEnd) hint = self.refusal;
     else if (isDone) hint = draft.missingCount == 0 ? LOC(@"MARK_DONE_HINT") : [NSString stringWithFormat:LOC(@"MARK_MISSING"), (long)draft.missingCount];
     self.hintLabel.text = hint;
 
-    self.markButton.hidden = self.saveButton.hidden = isDone;
-    self.doneButton.hidden = !isDone;
+    NSArray<NSIndexPath *> *selected = self.isSelecting ? self.tableView.indexPathsForSelectedRows : nil;
+    if (self.isSelecting) self.hintLabel.text = [NSString stringWithFormat:LOC(@"EDIT_LYRICS_COUNT"), (long)selected.count];
+    BOOL hasText = [draft.lines indexOfObjectPassingTest:^BOOL(YTMULyricsDraftLine *line, NSUInteger index, BOOL *stop) {
+        return !line.isPause;
+    }] != NSNotFound;
+    self.selectionButtons.hidden = self.endButton.hidden = !self.isSelecting;
+    self.clearButton.enabled = self.deleteButton.enabled = selected.count > 0;
+    self.buttons.hidden = self.isSelecting;
+    self.markButton.hidden = self.isSelecting || isDone;
+    self.doneButton.hidden = self.isSelecting || !isDone;
+    self.saveButton.hidden = self.isSelecting || isDone;
+    self.saveButton.enabled = self.doneButton.enabled = hasText; // All of them may be deleted
+    self.selectButton.enabled = draft.lines.count > 0;
     if (!self.didStart || !self.editor.isPlaying) {
         self.actionLabel.text = LOC(self.didStart ? @"PAUSE" : @"MARK_START_HINT");
         self.nextLabel.text = LOC(self.didStart ? @"KTV_CONTINUE" : @"MARK_START");
@@ -431,8 +494,8 @@ static const CGFloat kMarkHeight = 84;
     self.markButton.accessibilityHint = self.actionLabel.text;
     self.markButton.enabled = isLoaded;
     self.markButton.backgroundColor = [YTMUPlayerIcons.activeColor colorWithAlphaComponent:self.markButton.enabled ? 1 : 0.4];
-    self.undoButton.enabled = isLoaded && draft.canUndo;
-    self.pauseButton.enabled = isLoaded && self.didStart && draft.next > 0;
+    self.undoButton.enabled = draft.canUndo;
+    self.pauseButton.enabled = isLoaded;
     self.slider.enabled = isLoaded;
     self.playButton.enabled = isLoaded || self.editor.hasFailed;
     NSString *icon = self.editor.hasFailed ? @"arrow.clockwise" : self.editor.isPlaying ? @"pause.fill" : @"play.fill";
@@ -458,11 +521,11 @@ static const CGFloat kMarkHeight = 84;
 
     NSInteger line = [self.editor.draft lineAtTime:self.editor.time];
     if (line == self.currentLine) return;
-    self.currentLine = line;
-    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) [self setUpCell:(YTMULyricsDraftCell *)[self.tableView cellForRowAtIndexPath:indexPath] line:indexPath.row];
+    if (self.tableView.hasActiveDrag) return;
+    [self refreshCells];
     // Afterwards it can be watched
     BOOL isTouched = self.tableView.isDragging || self.tableView.isDecelerating;
-    if (line >= 0 && isPlaying && !isTouched && self.editor.draft.next >= self.editor.draft.lines.count) {
+    if (line >= 0 && isPlaying && !isTouched && !self.isSelecting && self.editor.draft.next >= self.editor.draft.lines.count) {
         [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:line inSection:0] atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
     }
 }
@@ -496,7 +559,120 @@ static const CGFloat kMarkHeight = 84;
 
 // Plays from a bit before the line, whose time can be marked again
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.isSelecting) return [self update];
+    [tableView deselectRowAtIndexPath:indexPath animated:NO];
     if (self.editor.player) [self playFromLine:indexPath.row];
+}
+
+- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.isSelecting) [self update];
+}
+
+#pragma mark Order
+
+// A long press lifts the line, and the table moves it with the method below
+- (NSArray<UIDragItem *> *)tableView:(UITableView *)tableView itemsForBeginningDragSession:(id<UIDragSession>)session atIndexPath:(NSIndexPath *)indexPath {
+    UIDragItem *item = [[UIDragItem alloc] initWithItemProvider:[[NSItemProvider alloc] init]];
+    item.localObject = indexPath;
+    return @[item];
+}
+
+- (BOOL)tableView:(UITableView *)tableView dragSessionIsRestrictedToDraggingApplication:(id<UIDragSession>)session {
+    return YES;
+}
+
+- (UIDragPreviewParameters *)tableView:(UITableView *)tableView dragPreviewParametersForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UIDragPreviewParameters *parameters = [[UIDragPreviewParameters alloc] init];
+    parameters.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1.0]; // The text is white
+    return parameters;
+}
+
+- (void)tableView:(UITableView *)tableView dragSessionDidEnd:(id<UIDragSession>)session {
+    [self refreshCells];
+}
+
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
+    return YES;
+}
+
+- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+    [self.editor.draft moveLine:from.row to:to.row];
+    // Once the table has moved it
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self refreshCells];
+        [self update];
+    });
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.isSelecting) return nil;
+    UIContextualAction *action = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:LOC(@"DELETE") handler:^(UIContextualAction *deleteAction, UIView *view, void (^completion)(BOOL)) {
+        [self deleteLines:@[indexPath]];
+        completion(YES);
+    }];
+    action.image = [UIImage systemImageNamed:@"trash"];
+    return [UISwipeActionsConfiguration configurationWithActions:@[action]];
+}
+
+// Can be undone, so that nothing has to be confirmed
+- (void)deleteLines:(NSArray<NSIndexPath *> *)indexPaths {
+    [self.editor.draft deleteLines:[self indexesOf:indexPaths]];
+    [self.tableView performBatchUpdates:^{
+        [self.tableView deleteRowsAtIndexPaths:indexPaths withRowAnimation:UITableViewRowAnimationAutomatic];
+    } completion:^(BOOL finished) {
+        [self refreshCells];
+    }];
+    [self update];
+}
+
+- (NSIndexSet *)indexesOf:(NSArray<NSIndexPath *> *)indexPaths {
+    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    for (NSIndexPath *indexPath in indexPaths) [indexes addIndex:indexPath.row];
+    return indexes;
+}
+
+#pragma mark Selection
+
+- (void)startSelecting {
+    if (self.isSelecting || self.tableView.hasActiveDrag) return;
+    self.isSelecting = YES;
+    [self.editor pause];
+    [self.tableView setEditing:NO animated:NO]; // A swiped row counts as editing as well
+    [self.tableView setEditing:YES animated:YES];
+    [self update];
+}
+
+- (void)stopSelecting {
+    if (!self.isSelecting) return;
+    self.isSelecting = NO;
+    [self.tableView setEditing:NO animated:YES];
+    [self update];
+}
+
+- (void)selectAllLines {
+    NSUInteger count = self.editor.draft.lines.count;
+    BOOL isSelected = self.tableView.indexPathsForSelectedRows.count < count;
+    for (NSUInteger i = 0; i < count; i++) {
+        NSIndexPath *indexPath = [NSIndexPath indexPathForRow:i inSection:0];
+        if (isSelected) [self.tableView selectRowAtIndexPath:indexPath animated:NO scrollPosition:UITableViewScrollPositionNone];
+        else [self.tableView deselectRowAtIndexPath:indexPath animated:NO];
+    }
+    [self update];
+}
+
+- (void)clearTimes {
+    NSArray<NSIndexPath *> *selected = self.tableView.indexPathsForSelectedRows;
+    if (selected.count == 0) return;
+    [self.editor.draft clearTimesOfLines:[self indexesOf:selected]];
+    [self stopSelecting];
+    [self linesDidChange];
+}
+
+- (void)deleteSelected {
+    NSArray<NSIndexPath *> *selected = self.tableView.indexPathsForSelectedRows;
+    if (selected.count == 0) return;
+    [self stopSelecting];
+    [self deleteLines:selected];
 }
 
 @end

@@ -1,6 +1,8 @@
 #import "YTMULyricsDraft.h"
 
 static const NSTimeInterval kLead = 3; // Before a line that is marked again
+static const NSTimeInterval kLeastPauseDelay = 0.3; // After the start of a line
+static const NSTimeInterval kMovedPauseDelay = 3; // Of a pause that was moved after the last line
 
 @interface YTMULyricsDraftLine ()
 @property (nonatomic, copy) NSString *text;
@@ -62,7 +64,7 @@ static void findFormerLines(const int *former, int formerCount, const int *lines
 
 @interface YTMULyricsDraft ()
 @property (nonatomic, copy) NSArray<YTMULyricsDraftLine *> *lines;
-@property (nonatomic, strong) NSMutableArray<NSArray *> *steps; // Lines, next and time before each mark
+@property (nonatomic, strong) NSMutableArray<NSArray *> *steps; // Lines, next, time and text before each change
 @end
 
 @implementation YTMULyricsDraft
@@ -146,7 +148,7 @@ static void findFormerLines(const int *former, int formerCount, const int *lines
 #pragma mark - Times
 
 - (void)rememberStepAtTime:(NSTimeInterval)time {
-    [self.steps addObject:@[self.lines, @(self.next), @(time)]];
+    [self.steps addObject:@[self.lines, @(self.next), @(time), self.text]];
 }
 
 - (BOOL)canUndo {
@@ -159,6 +161,7 @@ static void findFormerLines(const int *former, int formerCount, const int *lines
     [self.steps removeLastObject];
     self.lines = step[0];
     self.next = [step[1] unsignedIntegerValue];
+    _text = step[3];
     return [step[2] doubleValue];
 }
 
@@ -187,7 +190,11 @@ static void findFormerLines(const int *former, int formerCount, const int *lines
     BOOL wasMissing = isnan(lines[index].time);
     lines[index] = [YTMULyricsDraftLine lineWithText:lines[index].text time:time];
     [self removeTimesUntil:time from:index + 1 in:lines];
-    while (index > 0 && lines[index - 1].isPause && lines[index - 1].time >= time) [lines removeObjectAtIndex:--index];
+    for (NSUInteger i = index; i-- > 0;) {
+        if (!lines[i].isPause || lines[i].time < time) continue;
+        [lines removeObjectAtIndex:i];
+        index--;
+    }
     self.lines = lines;
 
     // Only gaps are filled, or everything is marked again from here on
@@ -198,16 +205,144 @@ static void findFormerLines(const int *former, int formerCount, const int *lines
     return YES;
 }
 
-- (BOOL)addPauseAtTime:(NSTimeInterval)time {
-    NSUInteger index = self.next;
-    if (index == 0 || self.lines[index - 1].isPause || time <= [self previousTimeOfLine:index]) return NO;
+- (NSInteger)addPauseAtTime:(NSTimeInterval)time {
+    NSInteger previous = [self lineAtTime:time];
+    NSUInteger index = previous + 1, end = index;
+    while (end < self.lines.count && isnan(self.lines[end].time)) end++;
+    // Lines without a time may be on both sides, those before the next one were skipped
+    if (self.next > index && self.next <= end) index = self.next;
+    if (previous >= 0 && index == (NSUInteger)previous + 1 && (self.lines[previous].isPause || time - self.lines[previous].time < kLeastPauseDelay)) return -1;
+
     [self rememberStepAtTime:time];
     NSMutableArray<YTMULyricsDraftLine *> *lines = [self.lines mutableCopy];
-    [self removeTimesUntil:time from:index in:lines];
-    [lines insertObject:[YTMULyricsDraftLine lineWithText:@"" time:time] atIndex:index];
+    YTMULyricsDraftLine *pause = [YTMULyricsDraftLine lineWithText:@"" time:time];
+    if (index < lines.count && lines[index].isPause) {
+        lines[index] = pause; // Starts earlier
+    } else {
+        [lines insertObject:pause atIndex:index];
+        if (self.next >= index) self.next++;
+    }
     self.lines = lines;
-    self.next = index + 1;
+    return index;
+}
+
+#pragma mark - Order
+
+// The lines of the text that aren't empty, and how many empty ones are before each of them. nil if they are
+// others than those of the draft, like with times.
+- (NSArray<NSNumber *> *)emptyLinesOfText {
+    NSMutableArray<NSNumber *> *counts = [NSMutableArray array];
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    NSUInteger empty = 0;
+    for (NSString *untrimmed in [self.text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        NSString *line = [untrimmed stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (line.length == 0) {
+            empty++;
+            continue;
+        }
+        [texts addObject:line];
+        [counts addObject:@(empty)];
+        empty = 0;
+    }
+    return [texts isEqualToArray:[self sungTexts]] ? counts : nil;
+}
+
+- (NSArray<NSString *> *)sungTexts {
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    for (YTMULyricsDraftLine *line in self.lines) if (!line.isPause) [texts addObject:line.text];
+    return texts;
+}
+
+- (void)writeTextWithEmptyLines:(NSArray<NSNumber *> *)counts {
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    [[self sungTexts] enumerateObjectsUsingBlock:^(NSString *line, NSUInteger index, BOOL *stop) {
+        for (NSUInteger i = index < counts.count ? counts[index].unsignedIntegerValue : 0; i > 0; i--) [texts addObject:@""];
+        [texts addObject:line];
+    }];
+    _text = [texts componentsJoinedByString:@"\n"];
+}
+
+static BOOL isInOrder(NSArray<YTMULyricsDraftLine *> *lines) {
+    NSTimeInterval last = -1;
+    for (YTMULyricsDraftLine *line in lines) {
+        if (isnan(line.time)) continue;
+        if (line.time < last) return NO;
+        last = line.time;
+    }
     return YES;
+}
+
+- (void)moveLine:(NSUInteger)from to:(NSUInteger)to {
+    if (from == to || from >= self.lines.count || to >= self.lines.count) return;
+    NSArray<NSNumber *> *counts = [self emptyLinesOfText];
+    [self rememberStepAtTime:NAN];
+    NSMutableArray<YTMULyricsDraftLine *> *lines = [self.lines mutableCopy];
+    YTMULyricsDraftLine *line = lines[from];
+    [lines removeObjectAtIndex:from];
+    [lines insertObject:line atIndex:to];
+
+    // Only this one is changed, the others were marked where they are heard
+    if (!isInOrder(lines)) {
+        NSTimeInterval time = NAN;
+        if (line.isPause) {
+            NSTimeInterval before = NAN, after = NAN;
+            for (NSUInteger i = to; i-- > 0 && isnan(before);) before = lines[i].time;
+            for (NSUInteger i = to + 1; i < lines.count && isnan(after); i++) after = lines[i].time;
+            time = isnan(after) ? before + kMovedPauseDelay : ((isnan(before) ? 0 : before) + after) / 2;
+        }
+        lines[to] = [YTMULyricsDraftLine lineWithText:line.text time:time];
+    }
+    self.lines = lines;
+    if (self.next == from) self.next = to;
+    else if (from < self.next && to >= self.next && self.next < lines.count) self.next--;
+    else if (from > self.next && to <= self.next) self.next++;
+    if (self.next == lines.count) self.next = [self firstMissingFrom:0];
+    [self writeTextWithEmptyLines:counts];
+}
+
+- (void)deleteLines:(NSIndexSet *)indexes {
+    indexes = [indexes indexesPassingTest:^BOOL(NSUInteger index, BOOL *stop) {
+        return index < self.lines.count;
+    }];
+    if (indexes.count == 0) return;
+    // A verse stays apart from the next one
+    NSArray<NSNumber *> *counts = [self emptyLinesOfText];
+    NSMutableArray<NSNumber *> *left = [NSMutableArray array];
+    NSUInteger sung = 0, empty = 0;
+    for (NSUInteger i = 0; i < self.lines.count && counts; i++) {
+        if (self.lines[i].isPause) continue;
+        NSUInteger before = counts[sung++].unsignedIntegerValue;
+        empty = MAX(empty, before);
+        if ([indexes containsIndex:i]) continue;
+        [left addObject:@(left.count > 0 ? empty : 0)];
+        empty = 0;
+    }
+
+    [self rememberStepAtTime:NAN];
+    NSMutableArray<YTMULyricsDraftLine *> *lines = [self.lines mutableCopy];
+    [lines removeObjectsAtIndexes:indexes];
+    BOOL wasNext = [indexes containsIndex:self.next];
+    NSUInteger next = self.next - [indexes countOfIndexesInRange:NSMakeRange(0, self.next)];
+    self.lines = lines;
+    if (wasNext) next = [self firstMissingFrom:next];
+    self.next = next < lines.count ? next : [self firstMissingFrom:0];
+    [self writeTextWithEmptyLines:counts ? left : nil];
+}
+
+- (void)clearTimesOfLines:(NSIndexSet *)indexes {
+    NSMutableArray<YTMULyricsDraftLine *> *lines = [NSMutableArray array];
+    BOOL hasChanged = NO;
+    for (NSUInteger i = 0; i < self.lines.count; i++) {
+        YTMULyricsDraftLine *line = self.lines[i];
+        BOOL isCleared = [indexes containsIndex:i] && !isnan(line.time);
+        hasChanged |= isCleared;
+        if (!isCleared) [lines addObject:line];
+        else if (!line.isPause) [lines addObject:[YTMULyricsDraftLine lineWithText:line.text time:NAN]];
+    }
+    if (!hasChanged) return;
+    [self rememberStepAtTime:NAN];
+    self.lines = lines;
+    self.next = [self firstMissingFrom:0];
 }
 
 - (NSTimeInterval)timeBeforeLine:(NSUInteger)line {
