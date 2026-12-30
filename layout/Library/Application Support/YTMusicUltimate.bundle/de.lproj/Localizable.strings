@@ -228,6 +228,11 @@
 "PLAYLIST_ABORTED" = "Stopped after several songs failed in a row. Saved: %ld, not saved: %ld";
 "AUTO_DOWNLOAD_DONE" = "Downloaded";
 "AUTO_DOWNLOAD_FAILED" = "Auto-download failed";
+"SONG_DOWNLOADING" = "Downloading";
+"SONG_DOWNLOADED" = "Downloaded";
+"SONG_DOWNLOAD_FAILED" = "Download failed";
+"SONG_ALREADY_SAVED" = "This song is already saved";
+"SONG_NEEDS_PLAYER" = "This song can't be downloaded in the background. Open it in the player to save it? This stops what is playing.";
 "PLAYBACK_RATE_BUTTON" = "Wiedergabegeschwindigkeit anzeigen";
 "PLAYBACK_RATE_BUTTON_DESC" = "Wiedergabegeschwindigkeit anpassen";
 "SELECTABLE_LYRICS" = "Liedtext-Auswahl";

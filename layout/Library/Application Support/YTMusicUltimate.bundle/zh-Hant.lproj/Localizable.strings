@@ -228,6 +228,11 @@
 "PLAYLIST_ABORTED" = "連續多首下載失敗，已停止。成功 %ld 首，未下載 %ld 首";
 "AUTO_DOWNLOAD_DONE" = "已自動下載";
 "AUTO_DOWNLOAD_FAILED" = "自動下載失敗";
+"SONG_DOWNLOADING" = "下載中";
+"SONG_DOWNLOADED" = "已下載";
+"SONG_DOWNLOAD_FAILED" = "下載失敗";
+"SONG_ALREADY_SAVED" = "這首歌已經下載了";
+"SONG_NEEDS_PLAYER" = "這首歌無法在背景下載。要改用播放器開啟來儲存嗎？目前播放的歌曲會停止。";
 "PLAYBACK_RATE_BUTTON" = "顯示播放速度按鈕";
 "PLAYBACK_RATE_BUTTON_DESC" = "調整播放速度";
 "SELECTABLE_LYRICS" = "複製歌詞";

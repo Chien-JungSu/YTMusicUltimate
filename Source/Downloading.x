@@ -77,6 +77,7 @@ static BOOL YTMU(NSString *key) {
         }]];
 
         [sheetController addAction:[%c(YTActionSheetAction) actionWithTitle:LOC(@"DOWNLOAD_PREMIUM") iconImage:[%c(YTUIResources) downloadOutline] secondaryIconImage:[%c(YTUIResources) youtubePremiumBadgeLight] accessibilityIdentifier:nil handler:^ {
+            YTMUUseDownloadOfApp();
             return %orig;
         }]];
 

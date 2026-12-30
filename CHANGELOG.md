@@ -5,6 +5,11 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2026-12-30
+
+### Changed
+- "Download" in the menus of online songs saves the song like the other downloads of this tweak, without the note about Premium. It asks for a folder and works in the background, so what is playing goes on, and several songs can be chosen one after another. If a song can't be saved that way, it offers to open it in the player instead.
+
 ## 2026-12-29
 
 ### Added

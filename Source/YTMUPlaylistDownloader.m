@@ -220,19 +220,12 @@ static NSString *titleOfPage(id json) {
 }
 
 - (void)confirmVideoIDs:(NSArray<NSString *> *)pendingIDs total:(NSUInteger)total {
-    if ([YTMUAutoDownloader sharedInstance].isBlockedByCellular) {
-        YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
-            [self allowCellular];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self confirmVideoIDs:pendingIDs total:total];
-            });
-        } actionTitle:LOC(@"YES")];
-        alertView.title = LOC(@"CELLULAR_DOWNLOAD");
-        alertView.subtitle = LOC(@"CELLULAR_BLOCKED");
-        [alertView show];
-        return;
-    }
+    [[YTMUAutoDownloader sharedInstance] askForCellular:^{
+        [self confirmAllowedVideoIDs:pendingIDs total:total];
+    }];
+}
 
+- (void)confirmAllowedVideoIDs:(NSArray<NSString *> *)pendingIDs total:(NSUInteger)total {
     YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
         [self startWithVideoIDs:pendingIDs];
     } actionTitle:LOC(@"PLAYLIST_START")];
@@ -241,15 +234,14 @@ static NSString *titleOfPage(id json) {
     [alertView show];
 }
 
-- (void)allowCellular {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:@"YTMUltimate"]];
-    settings[@"cellularDownload"] = @YES;
-    [defaults setObject:settings forKey:@"YTMUltimate"];
-    [[YTMUAutoDownloader sharedInstance] settingsDidChange];
-}
-
 #pragma mark - Downloading
+
+- (void)startWithVideoID:(NSString *)videoID folder:(NSString *)folder {
+    if (self.isRunning || self.isLoading) return;
+    self.playlistTitle = nil;
+    self.folder = folder;
+    [self startWithVideoIDs:@[videoID]];
+}
 
 - (void)startWithVideoIDs:(NSArray<NSString *> *)videoIDs {
     if (self.isRunning) return;

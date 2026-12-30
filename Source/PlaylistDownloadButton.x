@@ -1,6 +1,8 @@
 #import <objc/runtime.h>
 #import "PlaylistDownloadButton.h"
 #import "YTMUPlaylistDownloader.h"
+#import "YTMUSongDownloader.h"
+#import "YTMUMenuDownload.h"
 #import "Headers/YTMBrowseViewController.h"
 #import "Headers/YTICommand.h"
 
@@ -11,6 +13,17 @@
 
 @interface YTIYPCGetOfflineUpsellEndpoint : GPBMessage
 @property (nonatomic, copy, readwrite) NSString *params;
+@end
+
+@interface YTIOfflineVideoEndpoint : GPBMessage
+@property (nonatomic, copy, readwrite) NSString *videoId;
+@property (nonatomic, readwrite) int action;
+@end
+
+@interface YTIElementRenderer : NSObject
+@property (nonatomic, copy, readwrite) NSData *trackingParams;
+- (instancetype)initWithElementData:(NSData *)data;
+- (NSData *)elementData;
 @end
 
 static BOOL YTMU(NSString *key) {
@@ -34,6 +47,8 @@ static NSString *playlistBrowseID(UIViewController *browseVC) {
 
 static NSString *browseIDForResponder(UIResponder *responder) {
     for (; responder; responder = responder.nextResponder) {
+        // A menu over the page may be the one of a song
+        if ([responder isKindOfClass:%c(YTActionSheetDialogViewController)]) return nil;
         if (![responder isKindOfClass:%c(YTMBrowseViewController)]) continue;
         NSString *browseID = playlistBrowseID((UIViewController *)responder);
         if (browseID) return browseID;
@@ -83,17 +98,21 @@ BOOL YTMUHandlePlaylistDownloadTap(UIView *view, NSString *nodeKey) {
 }
 %end
 
-// Accounts without Premium get this command from the button instead. The playlist id is inside of its
-// parameters: a URL encoded Base64 string of a protobuf message, with the id in field 2 or 3.
-// The parameters of a song only have a video id, which is shorter.
-static NSString *playlistIDFromUpsellParams(NSString *params) {
-    NSString *base64 = [params stringByRemovingPercentEncoding];
-    base64 = [[base64 stringByReplacingOccurrencesOfString:@"-" withString:@"+"] stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
-    base64 = [base64 stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"="]];
-    if (base64.length == 0) return nil;
-    base64 = [base64 stringByPaddingToLength:(base64.length + 3) / 4 * 4 withString:@"=" startingAtIndex:0];
+// Songs have their own switch in the settings
+static CFTimeInterval appDownloadTime = -INFINITY;
 
-    NSData *data = [[NSData alloc] initWithBase64EncodedString:base64 options:0];
+void YTMUUseDownloadOfApp(void) {
+    appDownloadTime = CACurrentMediaTime();
+}
+
+static BOOL downloadsSongs(void) {
+    return YTMU(@"YTMUltimateIsEnabled") && YTMU(@"downloadAudio") && CACurrentMediaTime() - appDownloadTime > 2;
+}
+
+// Accounts without Premium get this command from the button instead, also from the menus. The id is inside
+// of its parameters. That of a playlist is in field 2 or 3 of a message in there.
+static NSString *playlistIDFromUpsellParams(NSString *params) {
+    NSData *data = [YTMUMenuDownload messageOfParams:params];
     const uint8_t *bytes = data.bytes;
     NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"] invertedSet];
 
@@ -115,6 +134,13 @@ static BOOL handleUpsellCommand(GPBMessage *command) {
         YTIYPCGetOfflineUpsellEndpoint *endpoint = [command getExtension:extension];
         if (![endpoint isKindOfClass:%c(YTIYPCGetOfflineUpsellEndpoint)]) continue;
 
+        NSString *videoID = [YTMUMenuDownload videoIDOfParams:endpoint.params];
+        if (videoID) {
+            if (!downloadsSongs()) return NO;
+            [YTMUSongDownloader downloadVideoID:videoID];
+            return YES;
+        }
+
         NSString *playlistID = playlistIDFromUpsellParams(endpoint.params);
         if (!playlistID) return NO;
 
@@ -133,6 +159,43 @@ static BOOL handleUpsellCommand(GPBMessage *command) {
 %hook YTYPCGetOfflineUpsellEndpointCommandHandlerImpl
 - (void)executeWithCommand:(id)command entry:(id)entry fromView:(id)fromView sender:(id)sender {
     if (!handleUpsellCommand(command)) %orig;
+}
+%end
+
+// Other menus have this command for songs. 1 is to add one, others remove it or try it again.
+static BOOL handleOfflineVideoCommand(GPBMessage *command) {
+    if (!downloadsSongs() || ![command respondsToSelector:@selector(extensionsCurrentlySet)]) return NO;
+
+    for (id extension in [command extensionsCurrentlySet]) {
+        YTIOfflineVideoEndpoint *endpoint = [command getExtension:extension];
+        if (![endpoint isKindOfClass:%c(YTIOfflineVideoEndpoint)]) continue;
+        if (endpoint.action != 1 || endpoint.videoId.length == 0) return NO;
+        [YTMUSongDownloader downloadVideoID:endpoint.videoId];
+        return YES;
+    }
+    return NO;
+}
+
+%hook YTMOfflineVideoEndpointCommandImpl
+- (void)executeWithCommand:(id)command entry:(id)entry fromView:(id)fromView sender:(id)sender completionBlock:(void (^)(id, id))completion {
+    if (!handleOfflineVideoCommand(command)) return %orig;
+    if (completion) completion(nil, nil);
+}
+%end
+
+// The row in the menus is ours then, so it doesn't need Premium
+%hook YTMMenuController
+- (void)menuItemWithElementRenderer:(YTIElementRenderer *)renderer entry:(id)entry firstResponder:(id)firstResponder {
+    if (downloadsSongs() && [renderer isKindOfClass:%c(YTIElementRenderer)]) {
+        NSData *data = [renderer elementData];
+        NSData *newData = [data isKindOfClass:[NSData class]] ? [YTMUMenuDownload ownRow:data] : nil;
+        YTIElementRenderer *newRenderer = newData ? [[%c(YTIElementRenderer) alloc] initWithElementData:newData] : nil;
+        if (newRenderer) {
+            newRenderer.trackingParams = renderer.trackingParams;
+            renderer = newRenderer;
+        }
+    }
+    %orig(renderer, entry, firstResponder);
 }
 %end
 

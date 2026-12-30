@@ -4,6 +4,7 @@
 #import "YTMUOfflineLibrary.h"
 #import "YTMUOfflineMode.h"
 #import "YTMULyrics.h"
+#import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/YTIThumbnailDetails_Thumbnail.h"
 
@@ -63,6 +64,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
 @interface YTMUAutoDownloadItem : NSObject
 @property (nonatomic, strong) YTMUDownloadRequest *request;
+@property (nonatomic) BOOL isChosen; // By the user, see saveVideoID
 @property (nonatomic, copy) NSString *videoID;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *author;
@@ -127,6 +129,22 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 - (BOOL)isBlockedByCellular {
     NSDictionary *settings = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
     return self.isOnCellular && ![settings[@"cellularDownload"] boolValue];
+}
+
+- (void)askForCellular:(void (^)(void))completion {
+    if (!self.isBlockedByCellular) return completion();
+
+    YTAlertView *alertView = [NSClassFromString(@"YTAlertView") confirmationDialogWithAction:^{
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:@"YTMUltimate"]];
+        settings[@"cellularDownload"] = @YES;
+        [defaults setObject:settings forKey:@"YTMUltimate"];
+        [self settingsDidChange];
+        dispatch_async(dispatch_get_main_queue(), completion);
+    } actionTitle:LOC(@"YES")];
+    alertView.title = LOC(@"CELLULAR_DOWNLOAD");
+    alertView.subtitle = LOC(@"CELLULAR_BLOCKED");
+    [alertView show];
 }
 
 - (BOOL)canDownload {
@@ -423,20 +441,10 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
         return;
     }
 
-    // Same naming as manual downloads, so a song saved either way is recognized
-    NSString *title = [details.title stringByReplacingOccurrencesOfString:@"/" withString:@""];
-    NSString *author = [details.author ?: @"" stringByReplacingOccurrencesOfString:@"/" withString:@""];
-
-    YTMUAutoDownloadItem *item = [[YTMUAutoDownloadItem alloc] init];
-    item.videoID = videoID;
+    YTMUAutoDownloadItem *item = [self itemForVideoID:videoID playerData:playerData];
     item.request = self.request == request ? request : nil;
     item.folder = item.request.folder ?: @"";
-    item.title = title;
-    item.author = author;
     item.duration = duration;
-    item.mediaName = [NSString stringWithFormat:@"%@ - %@", author, title];
-    item.manifestURL = playerData.streamingData.hlsManifestURL;
-    item.coverURL = [(YTIThumbnailDetails_Thumbnail *)details.thumbnail.thumbnailsArray.lastObject URL];
     item.request.item = item;
 
     if ([self isDownloaded:item]) {
@@ -445,19 +453,67 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
         return;
     }
 
-    NSArray *unfinishedItems = self.currentItem ? [self.queue arrayByAddingObject:self.currentItem] : self.queue;
-    for (YTMUAutoDownloadItem *unfinished in unfinishedItems) {
-        if ([unfinished.videoID isEqualToString:videoID]) {
-            if (item.request) {
-                unfinished.request = item.request;
-                unfinished.folder = item.folder;
-            }
-            return;
-        }
+    YTMUAutoDownloadItem *unfinished = [self unfinishedItemForVideoID:videoID];
+    if (!unfinished) {
+        [self.queue addObject:item];
+        [self startNext];
+    } else if (item.request) {
+        unfinished.request = item.request;
+        unfinished.folder = item.folder;
+    }
+}
+
+- (void)saveVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData folder:(NSString *)folder {
+    YTIVideoDetails *details = playerData.videoDetails;
+    if ([details respondsToSelector:@selector(isLive)] && details.isLive) {
+        [self showMessage:LOC(@"SONG_DOWNLOAD_FAILED") title:details.title];
+        return;
     }
 
-    [self.queue addObject:item];
+    YTMUAutoDownloadItem *item = [self itemForVideoID:videoID playerData:playerData];
+    if ([self isDownloaded:item]) {
+        [self rememberItem:item];
+        [self showMessage:LOC(@"SONG_ALREADY_SAVED") title:nil];
+        return;
+    }
+
+    [self showMessage:LOC(@"SONG_DOWNLOADING") title:item.title];
+    YTMUAutoDownloadItem *unfinished = [self unfinishedItemForVideoID:videoID];
+    if (!unfinished) [self.queue addObject:item];
+    item = unfinished ?: item;
+    item.isChosen = YES;
+    item.folder = folder ?: @"";
     [self startNext];
+}
+
+- (void)showMessage:(NSString *)message title:(NSString *)title {
+    if (title.length > 0) message = [NSString stringWithFormat:@"%@: %@", message, title];
+    [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:message];
+}
+
+- (YTMUAutoDownloadItem *)unfinishedItemForVideoID:(NSString *)videoID {
+    if ([self.currentItem.videoID isEqualToString:videoID]) return self.currentItem;
+    for (YTMUAutoDownloadItem *item in self.queue) {
+        if ([item.videoID isEqualToString:videoID]) return item;
+    }
+    return nil;
+}
+
+- (YTMUAutoDownloadItem *)itemForVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData {
+    YTIVideoDetails *details = playerData.videoDetails;
+
+    // Same naming as manual downloads, so a song saved either way is recognized
+    NSString *title = [details.title stringByReplacingOccurrencesOfString:@"/" withString:@""];
+    NSString *author = [details.author ?: @"" stringByReplacingOccurrencesOfString:@"/" withString:@""];
+
+    YTMUAutoDownloadItem *item = [[YTMUAutoDownloadItem alloc] init];
+    item.videoID = videoID;
+    item.title = title;
+    item.author = author;
+    item.mediaName = [NSString stringWithFormat:@"%@ - %@", author, title];
+    item.manifestURL = playerData.streamingData.hlsManifestURL;
+    item.coverURL = [(YTIThumbnailDetails_Thumbnail *)details.thumbnail.thumbnailsArray.lastObject URL];
+    return item;
 }
 
 #pragma mark - Downloading
@@ -466,7 +522,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     if (self.currentItem) return;
 
     if (![self isEnabled]) {
-        [self.queue filterUsingPredicate:[NSPredicate predicateWithFormat:@"request != nil"]];
+        [self.queue filterUsingPredicate:[NSPredicate predicateWithFormat:@"request != nil OR isChosen == YES"]];
     }
 
     // Continues from settingsDidChange once the network allows it
@@ -542,8 +598,9 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
     // Requested songs are shown on the progress page
     if (!item.request && [UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
-        NSString *status = success ? LOC(@"AUTO_DOWNLOAD_DONE") : LOC(@"AUTO_DOWNLOAD_FAILED");
-        [[[NSClassFromString(@"YTMToastController") alloc] init] showMessage:[NSString stringWithFormat:@"%@: %@", status, item.title]];
+        NSString *done = item.isChosen ? LOC(@"SONG_DOWNLOADED") : LOC(@"AUTO_DOWNLOAD_DONE");
+        NSString *failed = item.isChosen ? LOC(@"SONG_DOWNLOAD_FAILED") : LOC(@"AUTO_DOWNLOAD_FAILED");
+        [self showMessage:success ? done : failed title:item.title];
     }
 
     self.currentItem = nil;
