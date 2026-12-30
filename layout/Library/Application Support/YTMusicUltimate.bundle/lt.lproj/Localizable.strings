@@ -135,6 +135,7 @@
 "KTV_COVER" = "Karaokės versija";
 "KTV_COVER_BY" = "Atlieka: %@";
 "KTV_SINGER" = "Jūsų vardas (nebūtina)";
+"KTV_SINGER_TITLE" = "Atlikėjas vaizdo įraše";
 "KTV_LOADING" = "Įkeliama daina…";
 "KTV_PART" = "Dainuojama dalis";
 "KTV_TOTAL" = "Iš viso %@";

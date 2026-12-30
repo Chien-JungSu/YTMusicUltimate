@@ -135,6 +135,7 @@
 "KTV_COVER" = "Cover karaoke";
 "KTV_COVER_BY" = "Cover: %@";
 "KTV_SINGER" = "Il tuo nome (facoltativo)";
+"KTV_SINGER_TITLE" = "Cantante nel video";
 "KTV_LOADING" = "Caricamento del brano…";
 "KTV_PART" = "Parte da cantare";
 "KTV_TOTAL" = "%@ in totale";

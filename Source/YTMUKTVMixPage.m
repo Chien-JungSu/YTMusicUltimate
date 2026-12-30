@@ -3,6 +3,7 @@
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVLayout.h"
+#import "YTMUPlayerIcons.h"
 #import "YTMUVideoExport.h"
 #import "Headers/Localization.h"
 
@@ -28,7 +29,9 @@ static const CGFloat kPreviewScale = 2;
 
 @end
 
-@interface YTMUKTVMixPage ()
+@interface YTMUKTVMixPage () <UITextFieldDelegate>
+@property (nonatomic, strong) UITextField *nameField;
+@property (nonatomic) BOOL isNameNew; // Not in the preview yet
 @property (nonatomic, strong) UIView *previewArea;
 @property (nonatomic, strong) UIView *preview;
 @property (nonatomic, strong) UIImageView *background;
@@ -102,9 +105,13 @@ static const CGFloat kPreviewScale = 2;
     scoring.distribution = UIStackViewDistributionEqualSpacing;
     scoring.hidden = !self.score;
 
-    UIStackView *stack = [YTMUKTVControls stackOf:@[self.previewArea, playRow, look, scoring, [self mixSection]] axis:UILayoutConstraintAxisVertical spacing:14];
+    UIStackView *stack = [YTMUKTVControls stackOf:@[[self nameSection], self.previewArea, playRow, look, scoring, [self mixSection]] axis:UILayoutConstraintAxisVertical spacing:14];
     UIScrollView *scroller = [[UIScrollView alloc] init];
     scroller.showsVerticalScrollIndicator = NO;
+    scroller.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    UITapGestureRecognizer *recognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(endEditing)];
+    recognizer.cancelsTouchesInView = NO;
+    [scroller addGestureRecognizer:recognizer];
     [YTMUKTVControls pin:stack to:scroller insets:UIEdgeInsetsMake(0, 0, 12, 0)];
     self.saveButton = [YTMUKTVControls buttonWithTitle:LOC(@"SAVE_VIDEO") icon:@"square.and.arrow.down" size:16 height:52 target:self action:@selector(save)];
     self.shareButton = [YTMUKTVControls mainButtonWithTitle:LOC(@"SHARE") icon:@"square.and.arrow.up" target:self action:@selector(share)];
@@ -125,6 +132,73 @@ static const CGFloat kPreviewScale = 2;
         [buttons.bottomAnchor constraintEqualToAnchor:self.content.bottomAnchor]
     ]];
     [self updateLayout];
+}
+
+// At the top, so that the keyboard doesn't cover it and the preview below shows the name
+- (UIView *)nameSection {
+    static const CGFloat kHeight = 50;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"music.mic" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold]]];
+    icon.tintColor = YTMUPlayerIcons.activeColor;
+    icon.contentMode = UIViewContentModeCenter;
+    [icon.widthAnchor constraintEqualToConstant:24].active = YES;
+
+    UITextField *field = [[UITextField alloc] init];
+    field.text = YTMUKTVSong.singer;
+    field.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+    field.textColor = [UIColor whiteColor];
+    field.tintColor = YTMUPlayerIcons.activeColor;
+    field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:LOC(@"KTV_SINGER") attributes:@{
+        NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.55], NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightMedium]
+    }];
+    field.returnKeyType = UIReturnKeyDone;
+    field.autocorrectionType = UITextAutocorrectionTypeNo;
+    field.keyboardAppearance = UIKeyboardAppearanceDark;
+    field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    field.accessibilityLabel = LOC(@"KTV_SINGER_TITLE");
+    field.delegate = self;
+    [field addTarget:self action:@selector(nameDidChange) forControlEvents:UIControlEventEditingChanged];
+    [field.heightAnchor constraintEqualToConstant:kHeight].active = YES; // Can be tapped everywhere
+    self.nameField = field;
+
+    UIView *box = [[UIView alloc] init];
+    box.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    box.layer.cornerRadius = 14;
+    box.layer.cornerCurve = kCACornerCurveContinuous;
+    box.layer.borderWidth = 1.5;
+    box.layer.borderColor = [YTMUPlayerIcons.activeColor colorWithAlphaComponent:0.7].CGColor;
+    [YTMUKTVControls pin:[YTMUKTVControls stackOf:@[icon, field] axis:UILayoutConstraintAxisHorizontal spacing:8] to:box insets:UIEdgeInsetsMake(0, 12, 0, 10)];
+    UILabel *title = [YTMUKTVControls labelWithText:LOC(@"KTV_SINGER_TITLE") size:15 weight:UIFontWeightSemibold alpha:1];
+    return [YTMUKTVControls stackOf:@[title, box] axis:UILayoutConstraintAxisVertical spacing:8];
+}
+
+- (void)nameDidChange {
+    if (self.nameField.markedTextRange) return; // Not completely typed
+    NSString *name = YTMUKTVSong.singer;
+    YTMUKTVSong.singer = self.nameField.text;
+    if ([YTMUKTVSong.singer isEqualToString:name]) return;
+    self.isNameNew = YES;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showName) object:nil];
+    [self performSelector:@selector(showName) withObject:nil afterDelay:0.4];
+}
+
+- (void)showName {
+    if (!self.isNameNew) return;
+    self.isNameNew = NO;
+    [self updateLayout];
+}
+
+- (void)textFieldDidEndEditing:(UITextField *)field {
+    [self nameDidChange];
+    [self showName];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)field {
+    [field resignFirstResponder];
+    return YES;
+}
+
+- (void)endEditing {
+    [self.view endEditing:YES];
 }
 
 - (UIView *)choice:(NSString *)title isOn:(BOOL)isOn change:(void (^)(BOOL isOn))change {
@@ -335,6 +409,7 @@ static const CGFloat kPreviewScale = 2;
 // Only called if it worked and nothing was changed meanwhile
 - (void)exportWithCompletion:(void (^)(NSURL *url))completion {
     if (self.export) return;
+    [self endEditing]; // With the whole name
     [self pause];
     if (self.exportedURL) return completion(self.exportedURL);
 

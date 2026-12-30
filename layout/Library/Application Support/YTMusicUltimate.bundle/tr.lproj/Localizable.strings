@@ -135,6 +135,7 @@
 "KTV_COVER" = "Karaoke cover";
 "KTV_COVER_BY" = "Cover: %@";
 "KTV_SINGER" = "Adınız (isteğe bağlı)";
+"KTV_SINGER_TITLE" = "Videodaki şarkıcı";
 "KTV_LOADING" = "Şarkı yükleniyor…";
 "KTV_PART" = "Söylenecek bölüm";
 "KTV_TOTAL" = "Toplam %@";

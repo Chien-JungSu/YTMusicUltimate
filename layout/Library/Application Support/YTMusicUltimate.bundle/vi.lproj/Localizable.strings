@@ -135,6 +135,7 @@
 "KTV_COVER" = "Bản cover karaoke";
 "KTV_COVER_BY" = "Cover: %@";
 "KTV_SINGER" = "Tên của bạn (không bắt buộc)";
+"KTV_SINGER_TITLE" = "Người hát trong video";
 "KTV_LOADING" = "Đang tải bài hát…";
 "KTV_PART" = "Đoạn muốn hát";
 "KTV_TOTAL" = "Tổng cộng %@";

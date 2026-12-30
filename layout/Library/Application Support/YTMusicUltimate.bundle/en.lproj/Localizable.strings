@@ -135,6 +135,7 @@
 "KTV_COVER" = "Karaoke cover";
 "KTV_COVER_BY" = "Cover: %@";
 "KTV_SINGER" = "Your name (optional)";
+"KTV_SINGER_TITLE" = "Singer shown in the video";
 "KTV_LOADING" = "Loading the song…";
 "KTV_PART" = "Part to sing";
 "KTV_TOTAL" = "%@ in total";

@@ -135,6 +135,7 @@
 "KTV_COVER" = "卡拉OK 翻唱";
 "KTV_COVER_BY" = "翻唱：%@";
 "KTV_SINGER" = "你的名字（可不填）";
+"KTV_SINGER_TITLE" = "视频中显示的演唱者";
 "KTV_LOADING" = "正在加载歌曲…";
 "KTV_PART" = "演唱范围";
 "KTV_TOTAL" = "共 %@";

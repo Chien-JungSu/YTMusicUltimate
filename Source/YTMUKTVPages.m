@@ -178,7 +178,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 }
 @end
 
-@interface YTMUKTVPreparePage () <UITextFieldDelegate>
+@interface YTMUKTVPreparePage ()
 @property (nonatomic, strong) UIScrollView *scroller;
 @property (nonatomic, strong) UIStackView *stack;
 @property (nonatomic, strong) UIImageView *coverView;
@@ -225,7 +225,6 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     self.scroller = [[YTMUKTVScrollView alloc] init];
     self.scroller.showsVerticalScrollIndicator = NO;
     self.scroller.alwaysBounceVertical = YES;
-    self.scroller.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.scroller.delaysContentTouches = NO;
     self.stack = [YTMUKTVControls stackOf:@[
         [self songRow],
@@ -256,8 +255,6 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
         [self.indicator.centerXAnchor constraintEqualToAnchor:self.partView.centerXAnchor],
         [self.indicator.centerYAnchor constraintEqualToAnchor:self.partView.centerYAnchor]
     ]];
-    [self.scroller addGestureRecognizer:[self tapToEndEditing]];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardWillChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
 
     __weak YTMUKTVPreparePage *weakSelf = self;
     self.engine.didStop = ^{
@@ -265,22 +262,6 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     };
     [self update];
     [self load];
-}
-
-- (UIGestureRecognizer *)tapToEndEditing {
-    UITapGestureRecognizer *recognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(endEditing)];
-    recognizer.cancelsTouchesInView = NO;
-    return recognizer;
-}
-
-- (void)endEditing {
-    [self.view endEditing:YES];
-}
-
-- (void)keyboardWillChange:(NSNotification *)notification {
-    CGRect frame = [self.view convertRect:[notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
-    CGFloat covered = MAX(0, CGRectGetMaxY(self.scroller.frame) - CGRectGetMinY(frame));
-    self.scroller.contentInset = UIEdgeInsetsMake(0, 0, covered, 0);
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -336,24 +317,9 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     [self.coverView.widthAnchor constraintEqualToConstant:64].active = YES;
     [self.coverView.heightAnchor constraintEqualToConstant:64].active = YES;
 
-    UITextField *nameField = [[UITextField alloc] init];
-    nameField.text = YTMUKTVSong.singer;
-    nameField.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-    nameField.textColor = [UIColor whiteColor];
-    nameField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:LOC(@"KTV_SINGER") attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.45]}];
-    nameField.returnKeyType = UIReturnKeyDone;
-    nameField.autocorrectionType = UITextAutocorrectionTypeNo;
-    nameField.clearButtonMode = UITextFieldViewModeWhileEditing;
-    nameField.delegate = self;
-    [nameField addTarget:self action:@selector(nameDidChange:) forControlEvents:UIControlEventEditingChanged];
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"music.mic" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
-    icon.tintColor = [UIColor colorWithWhite:1.0 alpha:0.6];
-    [icon setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-
     UILabel *titleLabel = [YTMUKTVControls labelWithText:self.song.title size:18 weight:UIFontWeightBold alpha:1];
     UILabel *artistLabel = [YTMUKTVControls labelWithText:self.song.artist size:14 weight:UIFontWeightRegular alpha:0.65];
-    UIStackView *nameRow = [YTMUKTVControls stackOf:@[icon, nameField] axis:UILayoutConstraintAxisHorizontal spacing:6];
-    UIStackView *texts = [YTMUKTVControls stackOf:@[titleLabel, artistLabel, nameRow] axis:UILayoutConstraintAxisVertical spacing:3];
+    UIStackView *texts = [YTMUKTVControls stackOf:@[titleLabel, artistLabel] axis:UILayoutConstraintAxisVertical spacing:3];
     return [YTMUKTVControls stackOf:@[self.coverView, texts] axis:UILayoutConstraintAxisHorizontal spacing:14];
 }
 
@@ -480,15 +446,6 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     UILabel *hint = [YTMUKTVControls labelWithText:LOC(@"KTV_SCORING_HINT") size:12 weight:UIFontWeightRegular alpha:0.6];
     hint.numberOfLines = 0;
     return [YTMUKTVControls stackOf:@[[YTMUKTVControls stackOf:@[choice, spacer()] axis:UILayoutConstraintAxisHorizontal spacing:8], hint] axis:UILayoutConstraintAxisVertical spacing:10];
-}
-
-- (void)nameDidChange:(UITextField *)field {
-    YTMUKTVSong.singer = field.text;
-}
-
-- (BOOL)textFieldShouldReturn:(UITextField *)field {
-    [field resignFirstResponder];
-    return YES;
 }
 
 #pragma mark State
@@ -766,7 +723,6 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 - (void)startRecording {
     if (self.busyView) return;
     [self stopPreview];
-    [self.view endEditing:YES];
     [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL isGranted) {
         dispatch_async(dispatch_get_main_queue(), ^{
             isGranted ? [self getModel] : [self showAlert:LOC(@"KTV_NO_MICROPHONE") text:LOC(@"KTV_NO_MICROPHONE_DESC") hasSettings:YES];

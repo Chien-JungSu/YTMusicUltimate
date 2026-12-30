@@ -16,7 +16,7 @@
 - (void)showAlert:(NSString *)title text:(NSString *)text hasSettings:(BOOL)hasSettings;
 @end
 
-// Choosing the part, the time of the lyrics, the tempo of the metronome, and how the video looks
+// Choosing the part, the time of the lyrics, the key, and the tempo of the metronome
 @interface YTMUKTVPreparePage : YTMUKTVPage
 @end
 

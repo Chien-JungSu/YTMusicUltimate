@@ -135,6 +135,7 @@
 "KTV_COVER" = "歌ってみた";
 "KTV_COVER_BY" = "歌：%@";
 "KTV_SINGER" = "あなたの名前（任意）";
+"KTV_SINGER_TITLE" = "動画に表示する歌手名";
 "KTV_LOADING" = "曲を読み込み中…";
 "KTV_PART" = "歌う範囲";
 "KTV_TOTAL" = "合計 %@";
