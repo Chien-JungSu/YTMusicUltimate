@@ -515,6 +515,113 @@ static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const 
     return false;
 }
 
+#pragma mark - Shouts
+
+enum { kAround = 24, kSpeedSide = 4 }; // Values that are looked at next to a note, and on each side for the speed
+
+// Follows the voice from inside of the note to both sides, NAN where it isn't clear anymore. The octave may be another one.
+static void followVoice(const Voice *voice, YTMUKTVNote note, int first, int count, float *path) {
+    static const float kLower = 5, kRange = 9.5, kClearest = 0.8, kClearer = 0.7, kLeastClear = 0.3, kFast = 2.5;
+    enum { kGap = 2 };
+    size_t half = voice->values * kStep / 2;
+    int length = note.end - note.start, seed = -1;
+    for (int i = 0; i < count; i++) path[i] = NAN;
+    for (int i = 0; i < 2 * length && seed < 0; i++) {
+        // From the middle, first where it is very clear
+        int offset = i % length, value = note.start + length / 2 + (offset % 2 ? (offset + 1) / 2 : -offset / 2);
+        if (value < note.start || value >= note.end) continue;
+        float pitch = pitchNear(note.pitch - kLower, kRange, i < length ? kClearest : kClearer, voice->slow, half, value);
+        if (isnan(pitch)) continue;
+        seed = value - first;
+        path[seed] = pitch;
+    }
+    if (seed < 0) return;
+    for (int direction = -1; direction <= 1; direction += 2) {
+        float last = path[seed];
+        for (int i = seed + direction, missing = 0; i >= 0 && i < count && missing <= kGap; i += direction) {
+            float pitch = first + i < 0 ? NAN : pitchNear(last, kFast, kLeastClear, voice->slow, half, first + i);
+            missing = isnan(pitch) ? missing + 1 : 0;
+            if (missing > 0) continue;
+            for (int j = i - direction; isnan(path[j]); j -= direction) path[j] = (last + pitch) / 2;
+            path[i] = last = pitch;
+        }
+    }
+}
+
+// How many values in a row stay about the same at most
+static int longestStay(const float *path, int count, float range) {
+    int longest = 0;
+    for (int first = 0; first < count; first++) {
+        float low = path[first], high = low;
+        int i = first;
+        while (i < count && high - low < range) {
+            if (++i >= count) break;
+            low = fminf(low, path[i]);
+            high = fmaxf(high, path[i]);
+        }
+        longest = MAX(longest, i - first);
+    }
+    return longest;
+}
+
+// Where it goes up or down a long way without staying anywhere, and what is left between that and going back
+static void findGlides(const float *path, int count, bool *isGlide) {
+    static const float kSlowest = 2, kLeast = 5, kStay = 0.8; // Semitones on both sides together, and in total
+    enum { kMostStay = 4, kTurn = 16, kNoJump = 8 };
+    memset(isGlide, 0, count * sizeof(bool));
+    int lastEnd = -1, lastDirection = 0;
+    bool wasSlow = false;
+    for (int i = kSpeedSide; i + kSpeedSide < count; i++) {
+        float change = path[i + kSpeedSide] - path[i - kSpeedSide];
+        if (!(fabsf(change) >= kSlowest)) continue;
+        int direction = change > 0 ? 1 : -1, end = i;
+        while (end + 1 + kSpeedSide < count && direction * (path[end + 1 + kSpeedSide] - path[end + 1 - kSpeedSide]) >= kSlowest) end++;
+        if (fabsf(path[end + kSpeedSide] - path[i - kSpeedSide]) >= kLeast) {
+            // Without what stays at the pitches where it starts and ends
+            int start = i - kSpeedSide, last = end + kSpeedSide;
+            for (float from = path[start]; fabsf(path[start + 1] - from) < kStay; start++);
+            for (float to = path[last]; fabsf(path[last - 1] - to) < kStay; last--);
+            i = end;
+            if (longestStay(path + start, last - start + 1, kStay) > kMostStay) continue;
+            bool isSlow = last - start >= kNoJump;
+            if (lastEnd >= 0 && lastDirection != direction && start - lastEnd <= kTurn && isSlow && wasSlow) start = lastEnd;
+            wasSlow = isSlow;
+            for (int j = start; j <= last; j++) isGlide[j] = true;
+            lastEnd = last;
+            lastDirection = direction;
+        }
+        i = end;
+    }
+}
+
+// A shout goes up and down, and a word that is shouted falls a long way. The network makes notes of that, but nobody
+// sings a melody there. A syllable that stays at a pitch first is left. Returns how many are left.
+static size_t removeShouts(const Voice *voice, YTMUKTVNote *notes, size_t count) {
+    static const float kMost = 0.6; // Of a note
+    enum { kLongest = 50, kLeast = 4, kShortest = 6, kUsual = 25 };
+    float path[kLongest + 2 * kAround];
+    bool isGlide[kLongest + 2 * kAround];
+    size_t result = 0;
+    for (size_t i = 0; i < count; i++) {
+        YTMUKTVNote note = notes[i];
+        int length = note.end - note.start, glide = 0, held = 0;
+        if (length <= kLongest) {
+            followVoice(voice, note, note.start - kAround, length + 2 * kAround, path);
+            findGlides(path, length + 2 * kAround, isGlide);
+            for (int j = 0; j < length; j++) glide += isGlide[kAround + j];
+            while (held < length && !isGlide[kAround + held]) held++;
+        }
+        if (glide < kMost * length || length <= 0) {
+            notes[result++] = note;
+            continue;
+        }
+        if (held < kLeast) continue;
+        if (length > kUsual) note.end = note.start + MAX(held, kShortest);
+        notes[result++] = note;
+    }
+    return result;
+}
+
 #pragma mark -
 
 size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNote *notes, size_t count, YTMUKTVNote *corrected) {
@@ -604,6 +711,7 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             memmove(line + 1, line, (result++ - before) * sizeof(YTMUKTVNote));
             *line = syllable;
         }
+        result = removeShouts(&voice, corrected, result);
     }
     free(slow);
     free(space);
