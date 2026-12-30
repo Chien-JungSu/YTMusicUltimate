@@ -1,5 +1,6 @@
 #import "YTMUKTVModelFile.h"
 #import "YTMUKTVModel.h"
+#import "YTMUKTVCorrection.h"
 #import "YTMUKTVModelOffsets.h"
 #import "YTMUKTVAnalysis.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -146,7 +147,13 @@ NSData *YTMUKTVModelNotesOf(NSData *weights, const int16_t *samples, const int16
         size_t first = starts[part], length = starts[part + 1] - first;
         float loudest = 0;
         for (size_t i = first; i < first + length; i++) loudest = MAX(loudest, loudness[i]);
-        if (loudest >= kSilence) counts[part] = YTMUKTVModelRun(weights.bytes, voice + first * YTMUKTVEnvelopeStep, length, isCancelled, found + first);
+        if (loudest >= kSilence) {
+            float *sides = malloc(length * YTMUKTVEnvelopeStep * sizeof(float));
+            const int16_t *with = samples + 2 * first * YTMUKTVEnvelopeStep, *music = without + 2 * first * YTMUKTVEnvelopeStep;
+            for (size_t i = 0; sides && i < length * YTMUKTVEnvelopeStep; i++) sides[i] = (with[2 * i] - music[2 * i] - with[2 * i + 1] + music[2 * i + 1]) / 65536.0f;
+            counts[part] = sides ? YTMUKTVModelRun(weights.bytes, voice + first * YTMUKTVEnvelopeStep, sides, length, isCancelled, found + first) : -1;
+            free(sides);
+        }
         progress((float)(atomic_fetch_add(&done, 1) + 1) / parts);
     });
 
@@ -161,6 +168,10 @@ NSData *YTMUKTVModelNotesOf(NSData *weights, const int16_t *samples, const int16
         }
     }
     NSMutableData *notes = [NSMutableData dataWithLength:MAX(1, total) * sizeof(YTMUKTVNote)];
-    notes.length = YTMUKTVModelJoin(found, total, loudness, count, notes.mutableBytes) * sizeof(YTMUKTVNote);
-    return notes;
+    size_t joined = YTMUKTVModelJoin(found, total, loudness, count, notes.mutableBytes);
+    NSMutableData *corrected = [NSMutableData dataWithLength:MAX(1, 3 * joined) * sizeof(YTMUKTVNote)];
+    size_t left = YTMUKTVCorrectNotes(voice, count, notes.bytes, joined, corrected.mutableBytes);
+    notes.length = joined * sizeof(YTMUKTVNote);
+    corrected.length = left * sizeof(YTMUKTVNote);
+    return left > 0 ? corrected : notes;
 }

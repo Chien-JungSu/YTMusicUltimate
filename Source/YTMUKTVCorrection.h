@@ -1,0 +1,9 @@
+#import "YTMUKTVPitch.h"
+
+// Compares the notes of YTMUKTVModelJoin with what is really sung. Plain C like the other analysis.
+//
+// The network rounds to the notes that are written most often: a vibrato that is wide or slow becomes several notes
+// up and down, and a note that is reached from a lower one is as high as its end from the start on.
+// Samples are the middle of both channels, YTMUKTVEnvelopeStep for each value. Space for 3 * count notes. Returns how
+// many there are now, 0 if there is no memory.
+size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNote *notes, size_t count, YTMUKTVNote *corrected);

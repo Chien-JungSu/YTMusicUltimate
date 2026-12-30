@@ -17,11 +17,14 @@ typedef struct {
     float pitch;
     float shares[3]; // How likely an octave lower, this one, and an octave higher is
     float odd; // How loud its odd overtones are compared with the others, dB. An octave higher has only the others.
+    float width; // How loud the difference of both channels is at its overtones compared with their middle, dB
 } YTMUKTVModelNote;
-// Of one part. Samples are of one channel, up to 1, YTMUKTVEnvelopeStep for each value. Space for count notes.
+// Of one part. Samples are the middle of both channels, up to 1, YTMUKTVEnvelopeStep for each value, and sides half
+// of their difference. Space for count notes.
 // Can be called on several threads. Returns -1 if there is no memory or it was cancelled.
-long YTMUKTVModelRun(const float *weights, const float *samples, size_t count, bool (^isCancelled)(void), YTMUKTVModelNote *notes);
+long YTMUKTVModelRun(const float *weights, const float *samples, const float *sides, size_t count, bool (^isCancelled)(void), YTMUKTVModelNote *notes);
 
-// Decides which octaves fit together, and makes notes of all parts, without what is left of other instruments.
+// Decides which octaves fit together, and makes notes of all parts, without what is left of other instruments
+// and without the singers in the background.
 // Loudness has the same values as for YTMUKTVModelSplit. Space for count notes. Returns how many.
 size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float *loudness, size_t values, YTMUKTVNote *notes);

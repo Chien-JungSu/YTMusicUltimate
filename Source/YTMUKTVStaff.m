@@ -2,12 +2,13 @@
 #import "YTMUPlayerIcons.h"
 #import "Headers/Localization.h"
 
-static const double kBefore = 35, kAfter = 45; // Values next to a page that can also be seen
-static const double kPreview = 200; // Until a page after an interlude
+static const double kBefore = 35, kAfter = 70; // Values next to a page that can also be seen
+static const double kPreview = 225; // Until a page after an interlude
 static const int kLeastOnPage = 20; // Of a note that started before it
-static const double kGradeDelay = 35, kGradeTime = 115; // The voice arrives a bit later
+static const double kGradeDelay = 10, kGradeTime = 115;
 static const float kLeastRange = 14, kMostRange = 24, kEdge = 1.5; // Semitones
 static const double kMoveTime = 45;
+static const NSTimeInterval kShownLater = 0.25; // While singing, so that the voice is already there and doesn't change any more
 static const int kLineStep = 4; // Semitones, so that an octave has three
 static const CGFloat kStaffHeight = 78, kRowHeight = 16, kSpacing = 6, kNameWidth = 17;
 
@@ -440,7 +441,7 @@ static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
 }
 
 - (void)showTime:(NSTimeInterval)time {
-    self.time = time;
+    self.time = time - kShownLater;
     [self setNeedsDisplay];
 }
 

@@ -18,5 +18,5 @@
 // All of it, for the page while singing
 @interface YTMUKTVStaffView : UIView
 - (instancetype)initWithScore:(YTMUKTVScore *)score;
-- (void)showTime:(NSTimeInterval)time;
+- (void)showTime:(NSTimeInterval)time; // Of the song, it is drawn a bit later
 @end

@@ -1,0 +1,371 @@
+#import "YTMUKTVCorrection.h"
+#import <math.h>
+#import <stdlib.h>
+#import <string.h>
+#import <sys/param.h>
+
+enum {
+    kStep = YTMUKTVEnvelopeStep,
+    kCompared = 768, kMaxPeriod = 512, // Samples at half the rate
+    kFilter = 7, // Samples on each side
+    kLegato = 3 // Values between two notes without a break
+};
+
+// What is sung without a break
+typedef struct {
+    int count; // Values
+    float *pitches;
+    bool *isGap; // Nothing clear, the pitch is only in between
+    float *centers; // Of the vibrato, NAN if there is none
+    int *swings; // How many there were until here, count + 1
+} Stretch;
+
+static int compare(const void *a, const void *b) {
+    float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
+}
+
+// Of what isn't NAN. Space for count.
+static float medianOf(const float *values, int count, float *space) {
+    int found = 0;
+    for (int i = 0; i < count; i++) if (!isnan(values[i])) space[found++] = values[i];
+    if (found == 0) return NAN;
+    qsort(space, found, sizeof(float), compare);
+    return (space[(found - 1) / 2] + space[found / 2]) / 2;
+}
+
+#pragma mark - Pitch
+
+static float productOf(const float *a, const float *b) {
+    // Eight at once, the compiler isn't allowed to do that by itself
+    float sums[8] = {0}, sum = 0;
+    for (int i = 0; i < kCompared; i += 8) for (int j = 0; j < 8; j++) sums[j] += a[i + j] * b[i + j];
+    for (int j = 0; j < 8; j++) sum += sums[j];
+    return sum;
+}
+
+// The pitch at one value close to that of the note, so other octaves don't matter. NAN if it isn't clear.
+static float pitchNear(float note, const float *samples, size_t count, size_t value) {
+    static const float kRate = YTMUKTVSampleRate / 2, kRange = 3, kLeast = 0.55;
+    int shortest = kRate / (440 * exp2f((note + kRange - 69) / 12)) - 1, longest = ceilf(kRate / (440 * exp2f((note - kRange - 69) / 12))) + 2;
+    if (shortest < 1 || longest >= kMaxPeriod) return NAN;
+    long start = (long)((value + 0.5) * kStep / 2) - (kCompared + longest) / 2;
+    if (start < 0 || start + kCompared + longest + 1 > (long)count) return NAN;
+    const float *first = samples + start;
+    float likeness[kMaxPeriod], energy = productOf(first, first), later = productOf(first + shortest, first + shortest);
+    int best = 0;
+    for (int period = shortest; period <= longest; period++) {
+        likeness[period] = productOf(first, first + period) / sqrtf(energy * fmaxf(0, later) + 1e-12f);
+        later += first[period + kCompared] * first[period + kCompared] - first[period] * first[period];
+        if (period > shortest && period < longest && (best == 0 || likeness[period] > likeness[best])) best = period;
+    }
+    float before = likeness[best - 1], value2 = likeness[best], after = likeness[best + 1], curve = before - 2 * value2 + after;
+    if (value2 < kLeast || value2 < before || value2 < after) return NAN;
+    float offset = curve < 0 ? 0.5f * (before - after) / curve : 0;
+    return 69 + 12 * log2f(kRate / (best + offset) / 440);
+}
+
+// Fills the gaps, and makes it smoother. Returns if there is anything.
+static bool smooth(Stretch *stretch, float *space) {
+    int count = stretch->count, found = 0, last = -1;
+    for (int i = 0; i < count; i++) {
+        stretch->isGap[i] = isnan(stretch->pitches[i]);
+        if (stretch->isGap[i]) continue;
+        for (int j = last + 1; j < i; j++) stretch->pitches[j] = last < 0 ? stretch->pitches[i] : stretch->pitches[last] + (stretch->pitches[i] - stretch->pitches[last]) * (j - last) / (i - last);
+        last = i;
+        found++;
+    }
+    if (found <= 10) return false;
+    for (int i = last + 1; i < count; i++) stretch->pitches[i] = stretch->pitches[last];
+    memcpy(space, stretch->pitches, count * sizeof(float));
+    static const float kWeights[3] = {0.4, 0.2, 0.1};
+    for (int i = 0; i < count; i++) {
+        float sum = kWeights[0] * space[i];
+        for (int j = 1; j < 3; j++) sum += kWeights[j] * (space[MAX(0, i - j)] + space[MIN(count - 1, i + j)]);
+        stretch->pitches[i] = sum;
+    }
+    return true;
+}
+
+#pragma mark - Vibrato
+
+typedef struct {
+    int value;
+    float pitch;
+} Turn;
+
+// Where it goes up and down regularly, and what is in the middle of that. Space for twice the count.
+static void findVibrato(Stretch *stretch, float *space) {
+    static const float kDepth = 0.5, kMaxDepth = 3.2;
+    static const int kShortest = 4, kLongest = 20; // From one turn to the next, 12 to 2.5 Hz
+    int count = stretch->count, turns = 0, high = 0, low = 0, direction = 0;
+    const float *pitches = stretch->pitches;
+    Turn *turn = (Turn *)space;
+    for (int i = 0; i < count; i++) stretch->centers[i] = NAN;
+    memset(stretch->swings, 0, (count + 1) * sizeof(int));
+    for (int i = 1; i < count; i++) {
+        if (direction >= 0 && pitches[i] > pitches[high]) high = i;
+        if (direction <= 0 && pitches[i] < pitches[low]) low = i;
+        if (direction >= 0 && pitches[i] < pitches[high] - kDepth) {
+            turn[turns++] = (Turn){high, pitches[high]};
+            direction = -1;
+            low = i;
+        } else if (direction <= 0 && pitches[i] > pitches[low] + kDepth) {
+            turn[turns++] = (Turn){low, pitches[low]};
+            direction = 1;
+            high = i;
+        }
+    }
+    for (int first = 0, end; first + 1 < turns; first = end + 1) {
+        for (end = first; end + 1 < turns; end++) {
+            Turn from = turn[end], to = turn[end + 1];
+            int length = to.value - from.value, gaps = 0;
+            for (int i = from.value; i < to.value; i++) gaps += stretch->isGap[i];
+            if (length < kShortest || length > kLongest || fabsf(to.pitch - from.pitch) > kMaxDepth || 2 * gaps >= length) break;
+        }
+        int swings = end - first;
+        if (swings > 0) end--; // The next ones can start with the turn that ended these
+        if (swings < 3) continue;
+        float lastTime = 0, lastCenter = 0;
+        int filled = MAX(0, turn[first].value - 4), last = MIN(count, turn[first + swings].value + 5);
+        for (int i = 0; i < swings; i++) {
+            float time = (turn[first + i].value + turn[first + i + 1].value) / 2.0f, center = 0;
+            int near = 0;
+            for (int j = MAX(0, i - 1); j <= MIN(swings - 1, i + 1); j++, near++) center += (turn[first + j].pitch + turn[first + j + 1].pitch) / 2;
+            center /= near;
+            for (; filled < last && filled <= time; filled++) stretch->centers[filled] = i == 0 ? center : lastCenter + (center - lastCenter) * (filled - lastTime) / (time - lastTime);
+            lastTime = time;
+            lastCenter = center;
+            stretch->swings[(int)time + 1]++;
+        }
+        for (; filled < last; filled++) stretch->centers[filled] = lastCenter;
+    }
+    for (int i = 0; i < count; i++) stretch->swings[i + 1] += stretch->swings[i];
+}
+
+// If the pitch really stays where the note is for a while
+static bool isHeld(const float *pitches, const bool *isGap, int count, float pitch) {
+    static const float kNear = 0.4, kRange = 0.3;
+    static const int kLeast = 12;
+    for (int i = 0, start = 0; i < count; i++) {
+        if (isGap[i] || fabsf(pitches[i] - pitch) > kNear) {
+            start = i + 1;
+            continue;
+        }
+        for (;; start++) {
+            float low = pitches[i], high = low;
+            for (int j = start; j < i; j++) {
+                low = fminf(low, pitches[j]);
+                high = fmaxf(high, pitches[j]);
+            }
+            if (high - low <= kRange) break;
+        }
+        if (i - start + 1 >= kLeast) return true;
+    }
+    return false;
+}
+
+static float rounded(float pitch, float tuning) {
+    return roundf(pitch - tuning) + tuning;
+}
+
+// If it is another one, but too long to be a part of the vibrato
+static bool isOther(YTMUKTVNote note, float pitch) {
+    static const int kLong = 26; // Values
+    return note.end - note.start > kLong && fabsf(note.pitch - pitch) > 0.5f;
+}
+
+// Joins the parts of a vibrato that became notes. Notes start at the values of the stretch. Returns how many are left.
+static int joinVibrato(const Stretch *stretch, YTMUKTVNote *notes, int count, float tuning, float *space) {
+    static const float kNear = 0.7;
+    float *centers = malloc(count * sizeof(float));
+    if (!centers) return count;
+    for (int i = 0; i < count; i++) {
+        int start = notes[i].start, length = notes[i].end - start, vibrato = 0;
+        for (int j = 0; j < length; j++) vibrato += !isnan(stretch->centers[start + j]);
+        centers[i] = length > 0 && 2 * vibrato >= length ? medianOf(stretch->centers + start, length, space) : NAN;
+        float difference = fabsf(notes[i].pitch - centers[i]);
+        if (difference > 2.4f || (difference >= 0.6f && isHeld(stretch->pitches + start, stretch->isGap + start, length, notes[i].pitch))) centers[i] = NAN;
+    }
+    int result = 0;
+    for (int first = 0, last; first < count; first = last + 1) {
+        last = first;
+        if (isnan(centers[first])) {
+            notes[result++] = notes[first];
+            continue;
+        }
+        float low = centers[first], high = low;
+        while (last + 1 < count && !isnan(centers[last + 1])) {
+            low = fminf(low, centers[last + 1]);
+            high = fmaxf(high, centers[last + 1]);
+            if (high - low > kNear) break;
+            last++;
+        }
+        int start = notes[first].start, length = notes[last].end - start, skipped = length / 5;
+        float pitch = rounded(medianOf(stretch->centers + start + skipped, length - skipped, space), tuning);
+        for (int i = first, end; i <= last; i = end + 1) {
+            end = i;
+            if (isOther(notes[i], pitch)) {
+                notes[result++] = notes[i];
+                continue;
+            }
+            bool isUpAndDown = false;
+            while (end + 1 <= last && fabsf(notes[end + 1].pitch - notes[end].pitch) > 0.5f && !isOther(notes[end + 1], pitch)) {
+                end++;
+                if (end - i >= 2 && (notes[end].pitch > notes[end - 1].pitch) != (notes[end - 1].pitch > notes[end - 2].pitch)) isUpAndDown = true;
+            }
+            int swings = stretch->swings[notes[end].end] - stretch->swings[notes[i].start];
+            // A single step can be a real one
+            if (end > i && swings >= (isUpAndDown ? 2 : 5)) {
+                notes[result++] = (YTMUKTVNote){notes[i].start, notes[end].end, pitch};
+            } else {
+                for (int j = i; j <= end; j++) notes[result++] = notes[j];
+            }
+        }
+    }
+    free(centers);
+    return result;
+}
+
+#pragma mark - Steps
+
+// How many values in a row are close to the note at most
+static int longestNear(const float *pitches, const bool *isGap, int count, int direction, float pitch) {
+    int longest = 0;
+    for (int i = 0, near = 0; i < count; i++) {
+        near = !isGap[i * direction] && fabsf(pitches[i * direction] - pitch) < 0.45f ? near + 1 : 0;
+        longest = MAX(longest, near);
+    }
+    return longest;
+}
+
+// How many values from the start (or from the end, if the direction is -1) stay at another pitch before the one of
+// the note, 0 if it is there at once
+static int lengthOfStep(const float *pitches, const bool *isGap, int count, int direction, float note, float *pitch, float *space) {
+    static const float kRange = 0.6, kSmallest = 1.3, kLargest = 5;
+    static const int kFlat = 9, kShortest = 12;
+    int end = 0, longest = 0;
+    // The first values can still be on the way
+    for (int offset = 0; offset < 5 && offset < count; offset++) {
+        float low = INFINITY, high = -INFINITY;
+        int length = 0, found = 0;
+        for (int i = 0; offset + i < count; i++) {
+            int index = (offset + i) * direction;
+            if (isGap[index]) {
+                if (i < 4 && low > high) continue;
+                break;
+            }
+            low = fminf(low, pitches[index]);
+            high = fmaxf(high, pitches[index]);
+            if (high - low > kRange) break;
+            space[found++] = pitches[index];
+            length = i + 1;
+        }
+        if (length <= longest) continue;
+        longest = length;
+        end = offset + length;
+        qsort(space, found, sizeof(float), compare);
+        *pitch = (space[(found - 1) / 2] + space[found / 2]) / 2;
+    }
+    if (longest < kFlat || fabsf(*pitch - note) < kSmallest || fabsf(*pitch - note) > kLargest) return 0;
+    if (longestNear(pitches + end * direction, isGap + end * direction, count - end, direction, note) < kFlat) return 0;
+    while (end < count && fabsf(pitches[end * direction] - note) > fabsf(pitches[end * direction] - *pitch)) end++;
+    return end >= kShortest && count - end >= kShortest ? end : 0;
+}
+
+// How much of the time would be right for the original singer, with the average of a vibrato like in YTMUKTVJudge
+static float shareNear(const float *pitches, const bool *isGap, int count, float note) {
+    static const int kVibrato = 9, kFirst = 3;
+    int right = 0, clear = 0;
+    for (int i = kFirst; i < count; i++) {
+        if (isGap[i]) continue;
+        float sum = 0;
+        int first = MAX(0, i - kVibrato), end = MIN(count, i + kVibrato + 1);
+        for (int j = first; j < end; j++) sum += pitches[j];
+        right += fabsf(sum / (end - first) - note) <= 0.5f;
+        clear++;
+    }
+    return clear > 0 ? (float)right / clear : 0;
+}
+
+// Where nobody sings the note as it is, but another one next to it
+static float closest(const float *pitches, const bool *isGap, int count, float note) {
+    int clear = 0;
+    for (int i = 0; i < count; i++) clear += !isGap[i];
+    if (count < 25 || clear < 0.6f * count || longestNear(pitches, isGap, count, 1, note) >= 9) return note;
+    float lower = shareNear(pitches, isGap, count, note - 1), same = shareNear(pitches, isGap, count, note), higher = shareNear(pitches, isGap, count, note + 1);
+    if (fmaxf(lower, higher) <= same + 0.5f) return note;
+    return lower >= higher ? note - 1 : note + 1;
+}
+
+#pragma mark -
+
+size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNote *notes, size_t count, YTMUKTVNote *corrected) {
+    static const float kFilterWeights[kFilter + 1] = {0.5, 0.3075, 0, -0.077, 0, 0.0235, 0, -0.004};
+    if (count == 0) return 0;
+    size_t longest = 0, half = values * kStep / 2, result = 0;
+    for (size_t first = 0, last; first < count; first = last + 1) {
+        for (last = first; last + 1 < count && notes[last + 1].start - notes[last].end < kLegato; last++);
+        longest = MAX(longest, (size_t)(notes[last].end - notes[first].start));
+    }
+    float *slow = malloc(half * sizeof(float)), *space = malloc((2 * longest + 2) * sizeof(float));
+    Stretch stretch = {0, malloc((longest + 1) * sizeof(float)), malloc((longest + 1) * sizeof(bool)), malloc((longest + 1) * sizeof(float)), malloc((longest + 2) * sizeof(int))};
+    YTMUKTVNote *local = malloc(count * sizeof(YTMUKTVNote));
+    if (slow && space && stretch.pitches && stretch.isGap && stretch.centers && stretch.swings && local) {
+        for (size_t i = 0; i < half; i++) {
+            const float *center = samples + 2 * i;
+            if (2 * i < kFilter || 2 * i + kFilter >= values * kStep) {
+                slow[i] = 0;
+                continue;
+            }
+            float sum = kFilterWeights[0] * center[0];
+            for (int j = 1; j <= kFilter; j += 2) sum += kFilterWeights[j] * (center[-j] + center[j]);
+            slow[i] = sum;
+        }
+        float tuning = notes[0].pitch - floorf(notes[0].pitch); // The same for all of them
+        for (size_t first = 0, last; first < count; first = last + 1) {
+            for (last = first; last + 1 < count && notes[last + 1].start - notes[last].end < kLegato; last++);
+            int start = notes[first].start, found = (int)(last - first + 1);
+            stretch.count = MIN(notes[last].end, (int)values) - start;
+            for (int i = 0; i < stretch.count; i++) stretch.pitches[i] = NAN;
+            for (int i = 0; i < found; i++) {
+                YTMUKTVNote note = notes[first + i];
+                for (int j = note.start; j < note.end && j < (int)values; j++) stretch.pitches[j - start] = pitchNear(note.pitch, slow, half, j);
+                local[i] = (YTMUKTVNote){note.start - start, MIN(note.end - start, stretch.count), note.pitch};
+            }
+            if (stretch.count <= 0 || !smooth(&stretch, space)) {
+                for (int i = 0; i < found; i++) corrected[result++] = notes[first + i];
+                continue;
+            }
+            findVibrato(&stretch, space);
+            found = joinVibrato(&stretch, local, found, tuning, space);
+            for (int i = 0; i < found; i++) {
+                YTMUKTVNote note = local[i], end = note;
+                const float *pitches = stretch.pitches;
+                const bool *isGap = stretch.isGap;
+                float pitch = 0;
+                int length = lengthOfStep(pitches + note.start, isGap + note.start, note.end - note.start, 1, note.pitch, &pitch, space);
+                if (length > 0) {
+                    corrected[result++] = (YTMUKTVNote){start + note.start, start + note.start + length, rounded(pitch, tuning)};
+                    note.start += length;
+                }
+                length = lengthOfStep(pitches + note.end - 1, isGap + note.end - 1, note.end - note.start, -1, note.pitch, &pitch, space);
+                if (length > 0) {
+                    end = (YTMUKTVNote){start + note.end - length, start + note.end, rounded(pitch, tuning)};
+                    note.end -= length;
+                }
+                note.pitch = closest(pitches + note.start, isGap + note.start, note.end - note.start, note.pitch);
+                corrected[result++] = (YTMUKTVNote){start + note.start, start + note.end, note.pitch};
+                if (length > 0) corrected[result++] = end;
+            }
+        }
+    }
+    free(slow);
+    free(space);
+    free(stretch.pitches);
+    free(stretch.isGap);
+    free(stretch.centers);
+    free(stretch.swings);
+    free(local);
+    return result;
+}
