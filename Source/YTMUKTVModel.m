@@ -460,7 +460,7 @@ static bool runJoint(const Stream *stream, const Stream *noteStream, float *valu
 
 #pragma mark - Input
 
-static void transform(float *real, float *imaginary, int size) {
+void YTMUKTVModelTransform(float *real, float *imaginary, int size) {
     for (int i = 1, j = 0; i < size; i++) {
         int bit = size / 2;
         for (; j & bit; bit /= 2) j ^= bit;
@@ -505,7 +505,7 @@ static bool getBands(const Model *model, const float *samples, int count, float 
             real[i] = samples[index] * model->window[i];
             imaginary[i] = row + 1 < count ? samples[next] * model->window[i] : 0;
         }
-        transform(real, imaginary, kWindow);
+        YTMUKTVModelTransform(real, imaginary, kWindow);
         for (int i = 0; i < kBins; i++) {
             int other = (kWindow - i) % kWindow;
             first[i] = 0.5f * hypotf(real[i] + real[other], imaginary[i] - imaginary[other]);
@@ -690,7 +690,7 @@ static float oddOf(YTMUKTVModelNote note, const float *samples, long length) {
             for (int j = 0; j <= 2 * kSide; j++) value += filter[j] * samples[center - kSide + j];
             real[i] = value / sum * (0.5f - 0.5f * cosf(2 * (float)M_PI * i / (kLooked - 1)));
         }
-        transform(real, imaginary, kSpectrum);
+        YTMUKTVModelTransform(real, imaginary, kSpectrum);
         for (int i = 0; i < kSpectrum / 2; i++) spectrum[i] = hypotf(real[i], imaginary[i]);
         // As exactly as an octave higher would be
         float base = lowest, loudest = -1;
@@ -731,7 +731,7 @@ static float widthOf(YTMUKTVModelNote note, const float *samples, const float *s
             real[i] = isInside ? weight * samples[start + i] : 0;
             imaginary[i] = isInside ? weight * sides[start + i] : 0;
         }
-        transform(real, imaginary, kSize);
+        YTMUKTVModelTransform(real, imaginary, kSize);
         for (int harmonic = 1, former = 0; harmonic <= kHarmonics; harmonic++) {
             int center = (int)lroundf(harmonic * bin);
             for (int i = center - 1 > former ? center - 1 : former + 1; i <= center + 1 && i < kSize / 2; i++) {
@@ -758,6 +758,7 @@ static int compareWidths(const void *first, const void *second) {
 // Compared with the notes around it, because all of a song or a chorus can be wide too
 static void findBackground(const YTMUKTVModelNote *found, size_t count, bool *isBackground) {
     static const int32_t kAround = 800, kNear = 35; // Values
+    static const size_t kLeastOfLine = 3;
     static const float kWider = 7, kWide = -6, kWiderNear = 8, kWideNear = -13; // dB, and less if one next to it is
     Width *widths = malloc(count * sizeof(*widths));
     float *usual = malloc(count * sizeof(float));
@@ -785,6 +786,13 @@ static void findBackground(const YTMUKTVModelNote *found, size_t count, bool *is
             isBackground[i] = isNear;
             hasMore |= isNear;
         }
+    }
+    // Several in a row are a line of their own, that is also in the lyrics
+    for (size_t first = 0, end; first < count; first = end) {
+        end = first + 1;
+        if (!isBackground[first]) continue;
+        while (end < count && isBackground[end] && found[end].start - found[end - 1].end < kNear) end++;
+        if (end - first >= kLeastOfLine) memset(isBackground + first, 0, (end - first) * sizeof(bool));
     }
     free(widths);
     free(usual);
@@ -885,7 +893,7 @@ static float costOfHigher(YTMUKTVModelNote note, float highest) {
 size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float *loudness, size_t values, YTMUKTVNote *notes) {
     static const float kJump = 0.4, kFreeJump = 2; // The cost of each semitone, and how far is free
     static const float kLeastShare = 0.05, kLowest = 36, kHighest = 90;
-    static const float kQuiet = 0.1, kDoubtfulQuiet = 0.4, kDoubtfulShare = 0.7; // Of the typical loudness
+    static const float kQuiet = 0.1, kDoubtfulQuiet = 0.4, kDoubtfulShare = 0.7, kBackgroundQuiet = 0.5; // Of the typical loudness, the last one of the notes next to it
     static const int32_t kBreak = 60, kShortest = 6; // Values
     if (count == 0) return 0;
     float (*costs)[3] = malloc(count * sizeof(*costs));
@@ -925,8 +933,10 @@ size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float
         float tuning = atan2(y, x) / (2 * M_PI), typical = YTMUKTVTypicalLoudness(loudness, values);
         findBackground(found, count, isBackground);
         for (size_t i = 0; i < count; i++) {
-            float quiet = found[i].shares[1] < kDoubtfulShare ? kDoubtfulQuiet : kQuiet;
-            if (isBackground[i] || notes[i].end - notes[i].start < kShortest || loudnessOf(notes[i], loudness, values) < quiet * typical) continue;
+            float level = loudnessOf(notes[i], loudness, values), quiet = found[i].shares[1] < kDoubtfulShare ? kDoubtfulQuiet : kQuiet;
+            if (notes[i].end - notes[i].start < kShortest || level < quiet * typical) continue;
+            float around = (loudnessOf(notes[i > 0 ? i - 1 : i], loudness, values) + loudnessOf(notes[i + 1 < count ? i + 1 : i], loudness, values)) / 2;
+            if (isBackground[i] && level < kBackgroundQuiet * around) continue;
             notes[result] = notes[i];
             notes[result++].pitch = roundf(notes[i].pitch - tuning) + tuning;
         }

@@ -234,6 +234,7 @@ static void judgeNote(const YTMUKTVNote *notes, size_t index, float key, const f
     int right = 0;
     for (int i = 0, run = 0; i < length; i++) {
         bool fits = fabsf(differences[i]) <= kTolerance || fabsf(smooth[i]) <= kTolerance;
+        if (i < note.slide) fits |= differences[i] >= fminf(0, note.slideFrom) - kTolerance && differences[i] <= fmaxf(0, note.slideFrom) + kTolerance;
         run = fits ? run + 1 : 0;
         if (run < 3) continue;
         // All of the three, and what is next to them
@@ -246,7 +247,7 @@ static void judgeNote(const YTMUKTVNote *notes, size_t index, float key, const f
         // The way to the note and away from it doesn't count
         float sum = 0, squares = 0;
         int values = 0;
-        for (int i = 8; i < length - 5; i++) {
+        for (int i = note.slide > 8 ? note.slide : 8; i < length - 5; i++) {
             if (isnan(smooth[i])) continue;
             sum += smooth[i];
             squares += smooth[i] * smooth[i];
@@ -396,7 +397,30 @@ YTMUKTVGrade YTMUKTVGradeOf(YTMUKTVPhrase phrase, const YTMUKTVNote *notes, cons
     return share >= 0.9f ? YTMUKTVGradePerfect : share >= 0.75f ? YTMUKTVGradeGreat : share >= 0.55f ? YTMUKTVGradeGood : YTMUKTVGradeNone;
 }
 
-YTMUKTVRating YTMUKTVRate(const YTMUKTVNote *notes, const YTMUKTVNoteResult *results, size_t noteCount) {
+// From the quiet notes to the loud ones, in decibels. Sorts them.
+static float rangeOf(float *levels, size_t count) {
+    if (count < 5) return NAN;
+    qsort(levels, count, sizeof(float), compare);
+    return levels[(count - 1) * 9 / 10] - levels[(count - 1) / 10];
+}
+
+float YTMUKTVFindRange(const YTMUKTVNote *notes, size_t noteCount, const float *loudness, size_t count) {
+    float *levels = malloc((noteCount + 1) * sizeof(float));
+    if (!levels) return NAN;
+    size_t found = 0;
+    for (size_t i = 0; i < noteCount; i++) {
+        float sum = 0;
+        int32_t end = notes[i].end < (int32_t)count ? notes[i].end : (int32_t)count, start = notes[i].start;
+        for (int32_t j = start; j < end; j++) sum += loudness[j];
+        if (sum > 0) levels[found++] = 20 * log10f(sum / (end - start));
+    }
+    float range = rangeOf(levels, found);
+    free(levels);
+    return range;
+}
+
+YTMUKTVRating YTMUKTVRate(const YTMUKTVNote *notes, const YTMUKTVNoteResult *results, size_t noteCount, float originalRange) {
+    static const float kLeastRange = 5, kMostRange = 14; // Decibels
     YTMUKTVRating rating = {.longNotes = NAN};
     float length = 0, right = 0, steady = 0, steadyLength = 0, rhythm = 0, longLength = 0, longRight = 0;
     int starts = 0, sung = 0;
@@ -431,11 +455,8 @@ YTMUKTVRating YTMUKTVRate(const YTMUKTVNote *notes, const YTMUKTVNoteResult *res
     if (steadyLength > 0) rating.steadiness = 100 * steady / steadyLength;
     if (starts > 0) rating.rhythm = 100 * rhythm / starts;
     if (longLength > 0) rating.longNotes = 100 * longRight / longLength;
-    if (sung >= 5) {
-        // From the quiet notes to the loud ones, in decibels
-        qsort(levels, sung, sizeof(float), compare);
-        rating.dynamics = 100 * limited((levels[(sung - 1) * 9 / 10] - levels[(sung - 1) / 10]) / 14);
-    }
+    float range = rangeOf(levels, sung), enough = isnan(originalRange) ? kMostRange : fmaxf(kLeastRange, fminf(kMostRange, originalRange));
+    if (!isnan(range)) rating.dynamics = 100 * limited(range / enough);
     free(levels);
 
     // Not singing isn't steady

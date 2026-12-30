@@ -1,4 +1,5 @@
 #import "YTMUKTVCorrection.h"
+#import "YTMUKTVModel.h"
 #import <math.h>
 #import <stdlib.h>
 #import <string.h>
@@ -227,6 +228,59 @@ static int joinVibrato(const Stretch *stretch, YTMUKTVNote *notes, int count, fl
     return result;
 }
 
+#pragma mark - Slides
+
+enum { kWindow = 1024, kBands = 23, kMostSlide = 25 }; // Samples, and values
+
+// How loud each band is at one value compared with the others, which is different for each vowel and consonant
+static void getSound(const float *samples, size_t count, long value, const float *window, const float *edges, float *memory, float *bands) {
+    float *real = memory, *imaginary = memory + kWindow, sum = 0;
+    long start = value * kStep + kStep / 2 - kWindow / 2;
+    for (int i = 0; i < kWindow; i++) real[i] = start + i >= 0 && start + i < (long)count ? window[i] * samples[start + i] : 0;
+    memset(imaginary, 0, kWindow * sizeof(float));
+    YTMUKTVModelTransform(real, imaginary, kWindow);
+    for (int band = 0; band < kBands; band++) {
+        float low = edges[band], center = edges[band + 1], high = edges[band + 2], energy = 0;
+        for (int bin = ceilf(low); bin < high && bin <= kWindow / 2; bin++) energy += fminf((bin - low) / (center - low), (high - bin) / (high - center)) * (real[bin] * real[bin] + imaginary[bin] * imaginary[bin]);
+        bands[band] = 10 * log10f(energy + 1e-7f);
+        sum += bands[band];
+    }
+    for (int band = 0; band < kBands; band++) bands[band] -= sum / kBands;
+}
+
+// Joins short notes with the higher one after it if the sound stays the same, so if it is the same syllable.
+// First is the value where the stretch starts. Returns how many are left.
+static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNote *notes, int count) {
+    static const float kMostChange = 6, kLeastStep = 0.5, kMostStep = 3.5; // Decibels, semitones
+    enum { kBefore = 6, kAfter = 4, kDistance = 3, kLooks = kBefore + kAfter + kDistance }; // Values
+    float *memory = malloc((3 * kWindow + kLooks * kBands) * sizeof(float)), edges[kBands + 2];
+    if (!memory) return count;
+    float *window = memory + 2 * kWindow, (*sounds)[kBands] = (float (*)[kBands])(window + kWindow);
+    for (int i = 0; i < kWindow; i++) window[i] = 0.5f - 0.5f * cosf(2 * (float)M_PI * i / (kWindow - 1));
+    float lowest = log10f(1 + 200 / 700.0f), highest = log10f(1 + 9000 / 700.0f);
+    for (int i = 0; i < kBands + 2; i++) edges[i] = 700 * (powf(10, lowest + (highest - lowest) * i / (kBands + 1)) - 1) * kWindow / YTMUKTVSampleRate;
+    int result = 0;
+    for (int i = 0; i < count; i++) {
+        YTMUKTVNote note = notes[i], *last = notes + result - 1;
+        float step = i > 0 ? note.pitch - last->pitch : 0;
+        int before = i > 0 ? last->end - last->start : 0;
+        bool isSlide = step > kLeastStep && step < kMostStep && before <= kMostSlide && note.end - note.start >= before && note.start - last->end < kLegato;
+        if (isSlide) {
+            int start = MAX(last->start, note.start - kBefore), end = MIN(note.end, note.start + kAfter + kDistance);
+            for (int j = start; j < end; j++) getSound(samples, values * kStep, first + j, window, edges, memory, sounds[j - start]);
+            for (int j = 0; j + kDistance < end - start && isSlide; j++) {
+                float sum = 0;
+                for (int band = 0; band < kBands; band++) sum += (sounds[j + kDistance][band] - sounds[j][band]) * (sounds[j + kDistance][band] - sounds[j][band]);
+                isSlide = sqrtf(sum / kBands) < kMostChange;
+            }
+        }
+        if (isSlide) *last = (YTMUKTVNote){last->start, note.end, note.pitch, note.start - last->start, -step};
+        else notes[result++] = note;
+    }
+    free(memory);
+    return result;
+}
+
 #pragma mark - Steps
 
 // How many values in a row are close to the note at most
@@ -339,13 +393,17 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             }
             findVibrato(&stretch, space);
             found = joinVibrato(&stretch, local, found, tuning, space);
+            found = joinSlides(samples, values, start, local, found);
             for (int i = 0; i < found; i++) {
                 YTMUKTVNote note = local[i], end = note;
                 const float *pitches = stretch.pitches;
                 const bool *isGap = stretch.isGap;
                 float pitch = 0;
-                int length = lengthOfStep(pitches + note.start, isGap + note.start, note.end - note.start, 1, note.pitch, &pitch, space);
-                if (length > 0) {
+                int length = note.slide > 0 ? 0 : lengthOfStep(pitches + note.start, isGap + note.start, note.end - note.start, 1, note.pitch, &pitch, space);
+                if (length > 0 && length <= kMostSlide && 2 * length <= note.end - note.start) {
+                    note.slide = length;
+                    note.slideFrom = rounded(pitch, tuning) - note.pitch;
+                } else if (length > 0) {
                     corrected[result++] = (YTMUKTVNote){start + note.start, start + note.start + length, rounded(pitch, tuning)};
                     note.start += length;
                 }
@@ -354,8 +412,12 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
                     end = (YTMUKTVNote){start + note.end - length, start + note.end, rounded(pitch, tuning)};
                     note.end -= length;
                 }
-                note.pitch = closest(pitches + note.start, isGap + note.start, note.end - note.start, note.pitch);
-                corrected[result++] = (YTMUKTVNote){start + note.start, start + note.end, note.pitch};
+                float better = closest(pitches + note.start + note.slide, isGap + note.start + note.slide, note.end - note.start - note.slide, note.pitch);
+                if (note.slide > 0) note.slideFrom += note.pitch - better;
+                note.pitch = better;
+                note.start += start;
+                note.end += start;
+                corrected[result++] = note;
                 if (length > 0) corrected[result++] = end;
             }
         }

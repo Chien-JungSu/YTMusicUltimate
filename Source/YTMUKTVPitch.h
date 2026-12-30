@@ -20,6 +20,10 @@ void YTMUKTVFindPitches(const YTMUKTVPitchFrame *frames, size_t count, float lou
 typedef struct {
     int32_t start, end; // Values
     float pitch;
+    // The original singer slides into it within the first values, from this many semitones higher, or lower if negative.
+    // Both that and the pitch itself are right there.
+    int32_t slide;
+    float slideFrom;
 } YTMUKTVNote;
 // Of the original singer. Returns how many there are, notes has space for count / 6 + 1.
 size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, const bool *starts, size_t count, YTMUKTVNote *notes);
@@ -72,4 +76,8 @@ typedef struct {
     float longNotes; // NAN if there are none
     int vibratos, scoops, turns;
 } YTMUKTVRating;
-YTMUKTVRating YTMUKTVRate(const YTMUKTVNote *notes, const YTMUKTVNoteResult *results, size_t noteCount);
+// The difference in dB between the quiet and the loud notes of the original singer is what makes all of the dynamics.
+// Recordings of singers are often compressed, so a fixed one would be more than they have themselves.
+YTMUKTVRating YTMUKTVRate(const YTMUKTVNote *notes, const YTMUKTVNoteResult *results, size_t noteCount, float originalRange);
+// Loudness has a value for each of the original vocals. NAN if there are too few notes.
+float YTMUKTVFindRange(const YTMUKTVNote *notes, size_t noteCount, const float *loudness, size_t count);

@@ -47,6 +47,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 @interface YTMUKTVScore ()
 @property (nonatomic, strong) YTMUKTVSong *song;
 @property (nonatomic) NSTimeInterval start, lastEnd;
+@property (nonatomic) float originalRange; // Of how loud the original singer is, dB
 @property (nonatomic) NSInteger key;
 @property (nonatomic) NSUInteger count;
 @property (nonatomic, strong) NSData *noteData, *phraseData;
@@ -74,6 +75,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     self.noteData = notes = [self notesOfLinesIn:notes];
     if (notes.length == 0) return nil;
     self.lastEnd = [self findLastEnd];
+    self.originalRange = YTMUKTVFindRange(self.notes, self.noteCount, song.vocals.bytes, song.vocals.length / sizeof(float));
     NSMutableData *phrases = [NSMutableData dataWithLength:self.noteCount * sizeof(YTMUKTVPhrase)];
     phrases.length = YTMUKTVFindPhrases(self.notes, self.noteCount, phrases.mutableBytes) * sizeof(YTMUKTVPhrase);
     self.phraseData = phrases;
@@ -108,6 +110,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     score.song = self.song;
     score.start = self.start;
     score.lastEnd = self.lastEnd;
+    score.originalRange = self.originalRange;
     score.key = self.key;
     score.count = self.count;
     score.noteData = self.noteData;
@@ -247,7 +250,7 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
 - (YTMUKTVRating)ratingUntil:(double)value {
     NSUInteger notes = 0;
     while (notes < self.noteCount && self.notes[notes].end <= value) notes++;
-    return YTMUKTVRate(self.notes, self.results, notes);
+    return YTMUKTVRate(self.notes, self.results, notes, self.originalRange);
 }
 
 // Only what was sung, if the user stopped earlier
