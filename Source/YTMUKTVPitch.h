@@ -24,6 +24,7 @@ typedef struct {
     // Both that and the pitch itself are right there.
     int32_t slide;
     float slideFrom;
+    bool isDoubtful; // Quiet, and perhaps only a breath. Only between YTMUKTVModelJoin and YTMUKTVCorrectNotes.
 } YTMUKTVNote;
 // Of the original singer. Returns how many there are, notes has space for count / 6 + 1.
 size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, const bool *starts, size_t count, YTMUKTVNote *notes);
@@ -44,7 +45,8 @@ typedef struct {
 
 // To the closest octave
 float YTMUKTVPitchDifference(float pitch, float note);
-// The key is added to the notes. isRight has count values, for the parts of the notes to be colored. What is
+// Short notes may be a bit late or early, and more or less in the middle between two of them. The key is added to the
+// notes. isRight has count values, for the parts of the notes to be colored. What is
 // before the first note stays as it is.
 void YTMUKTVJudge(const YTMUKTVNote *notes, size_t noteCount, size_t first, float key, const float *pitches, const float *loudness, size_t count, uint8_t *isRight, YTMUKTVNoteResult *results);
 // How many values the voice is later than the notes, 0 if that isn't clear

@@ -9,7 +9,8 @@ enum {
     kStep = YTMUKTVEnvelopeStep,
     kCompared = 768, kMaxPeriod = 512, // Samples at half the rate
     kFilter = 7, // Samples on each side
-    kLegato = 3 // Values between two notes without a break
+    kLegato = 3, // Values between two notes without a break
+    kPause = 8 // Before the first note of a line
 };
 
 // What is sung without a break
@@ -46,9 +47,9 @@ static float productOf(const float *a, const float *b) {
 }
 
 // The pitch at one value close to that of the note, so other octaves don't matter. NAN if it isn't clear.
-static float pitchNear(float note, const float *samples, size_t count, size_t value) {
-    static const float kRate = YTMUKTVSampleRate / 2, kRange = 3, kLeast = 0.55;
-    int shortest = kRate / (440 * exp2f((note + kRange - 69) / 12)) - 1, longest = ceilf(kRate / (440 * exp2f((note - kRange - 69) / 12))) + 2;
+static float pitchNear(float note, float range, const float *samples, size_t count, size_t value) {
+    static const float kRate = YTMUKTVSampleRate / 2, kLeast = 0.55;
+    int shortest = kRate / (440 * exp2f((note + range - 69) / 12)) - 1, longest = ceilf(kRate / (440 * exp2f((note - range - 69) / 12))) + 2;
     if (shortest < 1 || longest >= kMaxPeriod) return NAN;
     long start = (long)((value + 0.5) * kStep / 2) - (kCompared + longest) / 2;
     if (start < 0 || start + kCompared + longest + 1 > (long)count) return NAN;
@@ -228,9 +229,71 @@ static int joinVibrato(const Stretch *stretch, YTMUKTVNote *notes, int count, fl
     return result;
 }
 
+#pragma mark - Passing notes
+
+// How many values in a row are close to the note at most
+static int longestNear(const float *pitches, const bool *isGap, int count, int direction, float pitch) {
+    int longest = 0;
+    for (int i = 0, near = 0; i < count; i++) {
+        near = !isGap[i * direction] && fabsf(pitches[i * direction] - pitch) < 0.45f ? near + 1 : 0;
+        longest = MAX(longest, near);
+    }
+    return longest;
+}
+
+static float levelOf(const float *samples, int first, YTMUKTVNote note) {
+    float sum = 0;
+    int start = (first + note.start) * kStep, end = (first + note.end) * kStep;
+    for (int i = start; i < end; i++) sum += samples[i] * samples[i];
+    return end > start ? sqrtf(sum / (end - start)) : 0;
+}
+
+// The network also makes notes of the way from one to another, of a voice that breaks for a moment between two
+// vowels, and of what is left of the noise after a word. Nobody can sing them. Returns how many are left.
+static int removePassing(const float *samples, int first, const Stretch *stretch, YTMUKTVNote *notes, int count) {
+    static const int kLongest = 17, kLongestStep = 10, kLeastHeld = 6; // Values
+    static const float kQuiet = 0.3, kNear = 2.5, kFar = 5; // Of the notes around it, semitones
+    int result = 0;
+    for (int i = 0; i < count; i++) {
+        YTMUKTVNote note = notes[i], *last = result > 0 ? notes + result - 1 : NULL, *next = i + 1 < count ? notes + i + 1 : NULL;
+        int length = note.end - note.start, clear = 0;
+        for (int j = note.start; j < note.end; j++) clear += !stretch->isGap[j];
+        float before = last ? note.pitch - last->pitch : 0, after = next ? note.pitch - next->pitch : 0;
+        if (length > kLongest || length <= 0 || (!last && !next)) {
+            notes[result++] = note;
+            continue;
+        }
+        if (clear < 0.3f * length) {
+            float level = levelOf(samples, first, note), around = fmaxf(last ? levelOf(samples, first, *last) : 0, next ? levelOf(samples, first, *next) : 0);
+            if (level >= kQuiet * around) notes[result++] = note;
+            continue;
+        }
+        // Up and down, or a quick step in one direction. The first one after a break is a short syllable.
+        // Between two with the same pitch it may be a consonant that isn't clear, and stays a note.
+        bool isStep = !next || before * after < 0, isTurn = last && next && fabsf(last->pitch - next->pitch) < 0.5f && fabsf(before) < kNear;
+        bool isPassing = last && fabsf(before) > 0.5f && (!next || fabsf(after) > 0.5f) && length <= (isStep ? kLongestStep : kLongest) && clear >= (isTurn ? 0.3f : 0.85f) * length;
+        if (isPassing) isPassing = longestNear(stretch->pitches + note.start, stretch->isGap + note.start, length, 1, note.pitch) < fminf(kLeastHeld, 0.6f * length);
+        if (!isPassing) {
+            notes[result++] = note;
+            continue;
+        }
+        if (isTurn) {
+            note.pitch = last->pitch;
+            notes[result++] = note;
+        } else if (next && fabsf(after) < kFar) {
+            next->slide = next->start - note.start;
+            next->slideFrom = after;
+            next->start = note.start;
+        } else if (next) {
+            notes[result++] = note;
+        }
+    }
+    return result;
+}
+
 #pragma mark - Slides
 
-enum { kWindow = 1024, kBands = 23, kMostSlide = 25 }; // Samples, and values
+enum { kWindow = 1024, kBands = 23, kMostSlide = 25, kMostFall = 12 }; // Samples, and values
 
 // How loud each band is at one value compared with the others, which is different for each vowel and consonant
 static void getSound(const float *samples, size_t count, long value, const float *window, const float *edges, float *memory, float *bands) {
@@ -248,8 +311,8 @@ static void getSound(const float *samples, size_t count, long value, const float
     for (int band = 0; band < kBands; band++) bands[band] -= sum / kBands;
 }
 
-// Joins short notes with the higher one after it if the sound stays the same, so if it is the same syllable.
-// First is the value where the stretch starts. Returns how many are left.
+// Joins short notes with the one after it if the sound stays the same, so if it is the same syllable. Most of them
+// start lower. First is the value where the stretch starts. Returns how many are left.
 static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNote *notes, int count) {
     static const float kMostChange = 6, kLeastStep = 0.5, kMostStep = 3.5; // Decibels, semitones
     enum { kBefore = 6, kAfter = 4, kDistance = 3, kLooks = kBefore + kAfter + kDistance }; // Values
@@ -264,7 +327,7 @@ static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNot
         YTMUKTVNote note = notes[i], *last = notes + result - 1;
         float step = i > 0 ? note.pitch - last->pitch : 0;
         int before = i > 0 ? last->end - last->start : 0;
-        bool isSlide = step > kLeastStep && step < kMostStep && before <= kMostSlide && note.end - note.start >= before && note.start - last->end < kLegato;
+        bool isSlide = fabsf(step) > kLeastStep && fabsf(step) < kMostStep && before <= (step > 0 ? kMostSlide : kMostFall) && note.end - note.start >= before && note.start - last->end < kLegato;
         if (isSlide) {
             int start = MAX(last->start, note.start - kBefore), end = MIN(note.end, note.start + kAfter + kDistance);
             for (int j = start; j < end; j++) getSound(samples, values * kStep, first + j, window, edges, memory, sounds[j - start]);
@@ -274,7 +337,7 @@ static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNot
                 isSlide = sqrtf(sum / kBands) < kMostChange;
             }
         }
-        if (isSlide) *last = (YTMUKTVNote){last->start, note.end, note.pitch, note.start - last->start, -step};
+        if (isSlide) *last = (YTMUKTVNote){last->start, note.end, note.pitch, note.start + note.slide - last->start, fabsf(note.slideFrom) > fabsf(step) ? note.slideFrom : -step};
         else notes[result++] = note;
     }
     free(memory);
@@ -282,16 +345,6 @@ static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNot
 }
 
 #pragma mark - Steps
-
-// How many values in a row are close to the note at most
-static int longestNear(const float *pitches, const bool *isGap, int count, int direction, float pitch) {
-    int longest = 0;
-    for (int i = 0, near = 0; i < count; i++) {
-        near = !isGap[i * direction] && fabsf(pitches[i * direction] - pitch) < 0.45f ? near + 1 : 0;
-        longest = MAX(longest, near);
-    }
-    return longest;
-}
 
 // How many values from the start (or from the end, if the direction is -1) stay at another pitch before the one of
 // the note, 0 if it is there at once
@@ -352,11 +405,80 @@ static float closest(const float *pitches, const bool *isGap, int count, float n
     return lower >= higher ? note - 1 : note + 1;
 }
 
+#pragma mark - Starts
+
+typedef struct {
+    const float *samples, *slow; // At half the rate
+    size_t values;
+    float tuning;
+} Voice;
+
+static float levelAt(const Voice *voice, int start, int end) {
+    return levelOf(voice->samples, 0, (YTMUKTVNote){start, end});
+}
+
+// The voice often starts lower and a bit before the first note of a line, and the network leaves that out. Adds it to
+// the slide of the note, or returns true for a syllable of its own, if the network has a doubtful note there that the
+// voice comes from. A breath has no pitch. Earliest is where the note before it ends. Pitches are those of the note.
+static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const float *pitches, const bool *isGap, const YTMUKTVNote *doubtful, YTMUKTVNote *syllable) {
+    enum { kMost = 30, kGap = 2, kFirst = 3 };
+    static const float kQuiet = 0.15, kLower = 1.5, kRange = 5.9, kFast = 1.5, kNear = 0.6, kSmallest = 0.7, kLowest = -7, kHighest = 1.5;
+    int length = note->end - note->start, before = 0, inside = note->slide;
+    float path[kMost], level = levelAt(voice, note->start, note->start + MIN(15, length)), last = NAN;
+    for (int i = 0; i < length && i < 6 && isnan(last); i++) if (!isGap[i]) last = pitches[i];
+    for (int i = 1, missing = 0; i <= kMost && note->start - i > earliest + 1; i++) {
+        int value = note->start - i;
+        float pitch = levelAt(voice, value, value + 1) < kQuiet * level ? NAN : pitchNear(note->pitch - kLower, kRange, voice->slow, voice->values * kStep / 2, value);
+        if (!isnan(last) && fabsf(pitch - last) > (missing > 0 ? kRange : kFast)) pitch = NAN;
+        path[i - 1] = pitch;
+        missing = isnan(pitch) ? missing + 1 : 0;
+        if (missing > kGap) break;
+        if (missing > 0) continue;
+        last = pitch;
+        before = i;
+    }
+    if (before < kFirst || note->start - before <= earliest + kPause / 2) before = 0; // The end of the note before it
+    // Where it gets to the note
+    for (int i = 0, near = 0; i < length / 2 && i < kMostSlide && note->slide == 0; i++) {
+        near = !isGap[i] && fabsf(pitches[i] - note->pitch) < kNear ? near + 1 : 0;
+        if (near < kFirst) continue;
+        inside = i + 1 - kFirst;
+        break;
+    }
+    if (length < kFirst || (before == 0 && inside < 5)) return false;
+    float space[kMost], first[kFirst];
+    for (int i = 0; i < kFirst; i++) first[i] = i < before ? path[before - 1 - i] : isGap[i - before] ? NAN : pitches[i - before];
+    float from = medianOf(first, kFirst, space) - note->pitch;
+    if (before > 0 && (isnan(from) || from < kLowest || from > kHighest)) return false; // Not the same voice
+    if (before > kFirst && from < -1 && doubtful && doubtful->start < note->start - before && doubtful->end > note->start - before) {
+        float pitch = rounded(medianOf(path, (before + 1) / 2, space), voice->tuning); // It starts creaky
+        *syllable = (YTMUKTVNote){doubtful->start, note->start, pitch};
+        return pitch < note->pitch;
+    }
+    if (isnan(from) || (before == 0 && fabsf(from) < 1)) return false;
+    note->start -= before;
+    if (fabsf(from) < kSmallest) {
+        if (note->slide > 0) note->slide += before;
+        return false;
+    }
+    if (note->slide == 0 || fabsf(from) > fabsf(note->slideFrom)) note->slideFrom = from;
+    note->slide = before + inside;
+    return false;
+}
+
 #pragma mark -
 
 size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNote *notes, size_t count, YTMUKTVNote *corrected) {
     static const float kFilterWeights[kFilter + 1] = {0.5, 0.3075, 0, -0.077, 0, 0.0235, 0, -0.004};
-    if (count == 0) return 0;
+    YTMUKTVNote *all = malloc((count + 1) * sizeof(YTMUKTVNote));
+    if (!all) return 0;
+    // The doubtful ones after the others
+    size_t doubts = 0, doubt = 0;
+    for (size_t i = 0; i < count; i++) doubts += notes[i].isDoubtful;
+    count -= doubts;
+    for (size_t i = 0, sure = 0, other = count; i < count + doubts; i++) all[notes[i].isDoubtful ? other++ : sure++] = notes[i];
+    const YTMUKTVNote *doubtful = all + count;
+    notes = all;
     size_t longest = 0, half = values * kStep / 2, result = 0;
     for (size_t first = 0, last; first < count; first = last + 1) {
         for (last = first; last + 1 < count && notes[last + 1].start - notes[last].end < kLegato; last++);
@@ -365,7 +487,7 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
     float *slow = malloc(half * sizeof(float)), *space = malloc((2 * longest + 2) * sizeof(float));
     Stretch stretch = {0, malloc((longest + 1) * sizeof(float)), malloc((longest + 1) * sizeof(bool)), malloc((longest + 1) * sizeof(float)), malloc((longest + 2) * sizeof(int))};
     YTMUKTVNote *local = malloc(count * sizeof(YTMUKTVNote));
-    if (slow && space && stretch.pitches && stretch.isGap && stretch.centers && stretch.swings && local) {
+    if (count > 0 && slow && space && stretch.pitches && stretch.isGap && stretch.centers && stretch.swings && local) {
         for (size_t i = 0; i < half; i++) {
             const float *center = samples + 2 * i;
             if (2 * i < kFilter || 2 * i + kFilter >= values * kStep) {
@@ -377,14 +499,16 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             slow[i] = sum;
         }
         float tuning = notes[0].pitch - floorf(notes[0].pitch); // The same for all of them
+        Voice voice = {samples, slow, values, tuning};
         for (size_t first = 0, last; first < count; first = last + 1) {
             for (last = first; last + 1 < count && notes[last + 1].start - notes[last].end < kLegato; last++);
             int start = notes[first].start, found = (int)(last - first + 1);
+            size_t before = result;
             stretch.count = MIN(notes[last].end, (int)values) - start;
             for (int i = 0; i < stretch.count; i++) stretch.pitches[i] = NAN;
             for (int i = 0; i < found; i++) {
                 YTMUKTVNote note = notes[first + i];
-                for (int j = note.start; j < note.end && j < (int)values; j++) stretch.pitches[j - start] = pitchNear(note.pitch, slow, half, j);
+                for (int j = note.start; j < note.end && j < (int)values; j++) stretch.pitches[j - start] = pitchNear(note.pitch, 3, slow, half, j);
                 local[i] = (YTMUKTVNote){note.start - start, MIN(note.end - start, stretch.count), note.pitch};
             }
             if (stretch.count <= 0 || !smooth(&stretch, space)) {
@@ -393,6 +517,7 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             }
             findVibrato(&stretch, space);
             found = joinVibrato(&stretch, local, found, tuning, space);
+            found = removePassing(samples, start, &stretch, local, found);
             found = joinSlides(samples, values, start, local, found);
             for (int i = 0; i < found; i++) {
                 YTMUKTVNote note = local[i], end = note;
@@ -420,6 +545,16 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
                 corrected[result++] = note;
                 if (length > 0) corrected[result++] = end;
             }
+            int earliest = before > 0 ? corrected[before - 1].end : 0;
+            if (result == before || start - earliest < kPause) continue;
+            YTMUKTVNote *line = corrected + before, syllable;
+            int offset = line->start - start;
+            while (doubt < doubts && doubtful[doubt].end < start - kPause) doubt++;
+            bool isBefore = doubt < doubts && doubtful[doubt].start < start && doubtful[doubt].start > earliest;
+            if (!addStart(&voice, line, earliest, stretch.pitches + offset, stretch.isGap + offset, isBefore ? doubtful + doubt : NULL, &syllable)) continue;
+            memmove(line + 1, line, (result++ - before) * sizeof(YTMUKTVNote));
+            *line = syllable;
+            doubt++;
         }
     }
     free(slow);
@@ -429,5 +564,6 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
     free(stretch.centers);
     free(stretch.swings);
     free(local);
+    free(all);
     return result;
 }

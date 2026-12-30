@@ -3,6 +3,7 @@
 #import "Headers/Localization.h"
 
 static const double kBefore = 35, kAfter = 70; // Values next to a page that can also be seen
+static const float kMostShown = 5; // Semitones of a slide
 static const double kPreview = 225; // Until a page after an interlude
 static const int kLeastOnPage = 20; // Of a note that started before it
 static const double kGradeDelay = 10, kGradeTime = 115;
@@ -257,6 +258,20 @@ static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
     }
 }
 
+// The way of the original singer into a note, thinner than the note itself. Nil if it is too small to be seen.
+static UIBezierPath *slidePath(YTMUKTVNote note, CGFloat start, CGPoint end, CGFloat startY, CGFloat thickness) {
+    static const int32_t kLeastSlide = 3, kLeastLength = 21; // Values
+    static const float kLeastStep = 0.9;
+    if (note.slide < kLeastSlide || note.end - note.start < kLeastLength || fabsf(note.slideFrom) < kLeastStep) return nil;
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    path.lineWidth = 0.55 * thickness;
+    path.lineCapStyle = kCGLineCapRound;
+    CGFloat x = start + path.lineWidth / 2, middle = x + 0.45 * (end.x - x);
+    [path moveToPoint:CGPointMake(x, startY)];
+    [path addCurveToPoint:end controlPoint1:CGPointMake(middle, startY + 0.25 * (end.y - startY)) controlPoint2:CGPointMake(middle, end.y)];
+    return path;
+}
+
 - (void)drawInRect:(CGRect)rect atTime:(NSTimeInterval)time scale:(CGFloat)scale {
     YTMUKTVScore *score = self.score;
     const Page *pages = self.pages.bytes;
@@ -303,25 +318,36 @@ static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
     const uint8_t *isRight = score.isRight;
     for (NSUInteger i = page.first; i <= page.last; i++) {
         YTMUKTVNote note = score.notes[i];
-        CGFloat x = xOf(note.start), barWidth = MAX(thickness, xOf(note.end) - x - 2 * scale);
-        UIBezierPath *bar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(x, yOf(note.pitch) - thickness / 2, barWidth, thickness) cornerRadius:thickness / 2];
-        [[UIColor colorWithWhite:1.0 alpha:note.end <= value ? 0.28 : 0.45] setFill];
+        CGFloat x = xOf(note.start), y = yOf(note.pitch), slideEnd = xOf(note.start + note.slide);
+        UIBezierPath *slide = slidePath(note, x, CGPointMake(slideEnd, y), yOf(note.pitch + MAX(-kMostShown, MIN(kMostShown, note.slideFrom))), thickness);
+        if (slide) x = slideEnd - thickness / 2;
+        CGFloat barWidth = MAX(thickness, xOf(note.end) - x - 2 * scale);
+        UIBezierPath *bar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(x, y - thickness / 2, barWidth, thickness) cornerRadius:thickness / 2];
+        // Both together, so that it isn't brighter where they meet
+        CGContextSaveGState(context);
+        CGContextSetAlpha(context, note.end <= value ? 0.28 : 0.45);
+        if (slide) CGContextBeginTransparencyLayerWithRect(context, CGRectInset(CGRectUnion(bar.bounds, slide.bounds), -thickness, -thickness), NULL);
+        [[UIColor whiteColor] set];
         [bar fill];
+        [slide stroke];
+        if (slide) CGContextEndTransparencyLayer(context);
+        CGContextRestoreGState(context);
 
         NSInteger end = MIN(note.end, heard);
-        CGContextSaveGState(context);
-        [bar addClip];
-        [YTMUPlayerIcons.activeColor setFill];
+        [YTMUPlayerIcons.activeColor set];
         for (NSInteger first = note.start; first < end; first++) {
             if (!isRight[first]) continue;
             NSInteger last = first;
             while (last < end && isRight[last]) last++;
             // The rounded end of a short note too
-            CGFloat right = last == note.end ? CGRectGetMaxX(bar.bounds) : xOf(last);
-            [[UIBezierPath bezierPathWithRect:CGRectMake(xOf(first), CGRectGetMinY(bar.bounds), right - xOf(first), thickness)] fill];
+            CGFloat left = xOf(first), right = last == note.end ? CGRectGetMaxX(bar.bounds) : xOf(last);
+            CGContextSaveGState(context);
+            CGContextClipToRect(context, CGRectMake(left, CGRectGetMinY(rect), right - left, CGRectGetHeight(rect)));
+            [bar fill];
+            [slide stroke];
+            CGContextRestoreGState(context);
             first = last;
         }
-        CGContextRestoreGState(context);
     }
 
     // The voice in the octave of the closest note

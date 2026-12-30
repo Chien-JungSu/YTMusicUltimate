@@ -933,11 +933,13 @@ size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float
         float tuning = atan2(y, x) / (2 * M_PI), typical = YTMUKTVTypicalLoudness(loudness, values);
         findBackground(found, count, isBackground);
         for (size_t i = 0; i < count; i++) {
-            float level = loudnessOf(notes[i], loudness, values), quiet = found[i].shares[1] < kDoubtfulShare ? kDoubtfulQuiet : kQuiet;
-            if (notes[i].end - notes[i].start < kShortest || level < quiet * typical) continue;
+            float level = loudnessOf(notes[i], loudness, values);
+            if (notes[i].end - notes[i].start < kShortest || level < kQuiet * typical) continue;
+            bool isDoubtful = found[i].shares[1] < kDoubtfulShare && level < kDoubtfulQuiet * typical;
             float around = (loudnessOf(notes[i > 0 ? i - 1 : i], loudness, values) + loudnessOf(notes[i + 1 < count ? i + 1 : i], loudness, values)) / 2;
             if (isBackground[i] && level < kBackgroundQuiet * around) continue;
             notes[result] = notes[i];
+            notes[result].isDoubtful = isDoubtful;
             notes[result++].pitch = roundf(notes[i].pitch - tuning) + tuning;
         }
     }

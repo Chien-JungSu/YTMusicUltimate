@@ -26,6 +26,7 @@ long YTMUKTVModelRun(const float *weights, const float *samples, const float *si
 
 // Decides which octaves fit together, and makes notes of all parts, without what is left of other instruments
 // and without single quiet notes of the singers in the background. What they sing between the lines of the melody stays.
+// Doubtful ones are only marked, for YTMUKTVCorrectNotes.
 // Loudness has the same values as for YTMUKTVModelSplit. Space for count notes. Returns how many.
 size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float *loudness, size_t values, YTMUKTVNote *notes);
 

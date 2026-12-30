@@ -146,6 +146,7 @@ static int compare(const void *first, const void *second) {
 #pragma mark - Judging
 
 static const float kTolerance = 0.5;
+static const float kLateCost = 0.5; // Of a short note, as many wrong values for each one that it is late or early
 enum {
     kVibrato = 9, // Values on each side that are longer than one wave
     kBeforeRight = 4, kAfterRight = 2, // Around what is right, the first consonant isn't wrong
@@ -207,7 +208,60 @@ static bool hasTurn(const float *differences, int length, float middle) {
     return false;
 }
 
-static void judgeNote(const YTMUKTVNote *notes, size_t index, float key, const float *pitches, const float *loudness, int count, uint8_t *isRight, YTMUKTVNoteResult *result) {
+// Nobody hits every note of a fast run on time and in the middle. What is right for this one, from its own pitch.
+typedef struct {
+    float lowest, highest;
+    int latest; // Values, and as much earlier
+} Tolerance;
+
+static Tolerance toleranceOf(const YTMUKTVNote *notes, size_t noteCount, size_t index) {
+    enum { kShort = 20, kUsual = 35, kFast = 25, kLatest = 10, kNoBreak = 5 }; // Values
+    static const float kMost = 0.65, kBetween = 1, kTurn = 2.2; // Semitones
+    YTMUKTVNote note = notes[index];
+    int length = note.end - note.start;
+    float part = fmaxf(0, fminf(1, (float)(kUsual - length) / (kUsual - kShort))), usual = kTolerance + part * (kMost - kTolerance);
+    Tolerance result = {-usual, usual, length <= kFast ? kLatest : (int)(part * kLatest)};
+    if (length > kShort) return result;
+    float steps[2] = {0, 0};
+    if (index > 0 && note.start - notes[index - 1].end < kNoBreak) steps[0] = notes[index - 1].pitch - note.pitch;
+    if (index + 1 < noteCount && notes[index + 1].start - note.end < kNoBreak) steps[1] = notes[index + 1].pitch - note.pitch;
+    // Who stays at the same pitch when the original only leaves it for a moment, for example because of a consonant,
+    // and who goes through the middle of two notes
+    bool isTurn = fabsf(steps[0] - steps[1]) < 0.5f && fabsf(steps[0]) > 0.5f && fabsf(steps[0]) < kTurn;
+    for (int i = 0; i < 2; i++) {
+        float allowed = isTurn ? fabsf(steps[i]) + kTolerance : fminf(kBetween, fabsf(steps[i]) / 2);
+        if (steps[i] > 0) result.highest = fmaxf(result.highest, allowed);
+        else result.lowest = fminf(result.lowest, -allowed);
+    }
+    return result;
+}
+
+static void getDifferences(YTMUKTVNote note, float key, const float *pitches, int count, int later, int length, float *differences) {
+    for (int i = 0; i < length; i++) {
+        int value = note.start + i + later;
+        differences[i] = value >= 0 && value < count ? YTMUKTVPitchDifference(pitches[value], note.pitch + key) : NAN;
+        // The octave shouldn't change within a note
+        if (i > 0 && !isnan(differences[i - 1]) && fabsf(differences[i] - differences[i - 1]) > 8) differences[i] += differences[i] < 0 ? 12 : -12;
+    }
+}
+
+// Marks the values that are right, and returns how many
+static int findRight(YTMUKTVNote note, Tolerance tolerance, const float *differences, const float *smooth, int length, uint8_t *isRight) {
+    memset(isRight, 0, length);
+    for (int i = 0, run = 0; i < length; i++) {
+        bool fits = (differences[i] >= tolerance.lowest && differences[i] <= tolerance.highest) || (smooth[i] >= tolerance.lowest && smooth[i] <= tolerance.highest);
+        if (i < note.slide) fits |= differences[i] >= fminf(0, note.slideFrom) - kTolerance && differences[i] <= fmaxf(0, note.slideFrom) + kTolerance;
+        run = fits ? run + 1 : 0;
+        if (run < 3) continue;
+        // All of the three, and what is next to them
+        for (int j = i - 2 - kBeforeRight < 0 ? 0 : i - 2 - kBeforeRight; j <= i + kAfterRight && j < length; j++) isRight[j] = 1;
+    }
+    int right = 0;
+    for (int i = 0; i < length; i++) right += isRight[i];
+    return right;
+}
+
+static void judgeNote(const YTMUKTVNote *notes, size_t noteCount, size_t index, float key, const float *pitches, const float *loudness, int count, uint8_t *isRight, YTMUKTVNoteResult *result) {
     YTMUKTVNote note = notes[index];
     *result = (YTMUKTVNoteResult){.difference = NAN, .unsteadiness = NAN, .delay = NAN};
     int start = note.start, length = (note.end < count ? note.end : count) - start;
@@ -215,33 +269,39 @@ static void judgeNote(const YTMUKTVNote *notes, size_t index, float key, const f
     float *differences = malloc(3 * length * sizeof(float)), *smooth = differences + length, *sorted = smooth + length;
     if (!differences) return;
 
+    // The time that fits best, if it is short
+    Tolerance tolerance = toleranceOf(notes, noteCount, index);
+    int later = 0;
+    float most = 0;
+    for (int i = 0; i <= 2 * tolerance.latest; i++) {
+        int shift = i % 2 ? (i + 1) / 2 : -i / 2;
+        getDifferences(note, key, pitches, count, shift, length, differences);
+        for (int j = 0; j < length; j++) smooth[j] = smoothed(differences, length, j, kVibrato);
+        float right = findRight(note, tolerance, differences, smooth, length, isRight + start) - kLateCost * abs(shift);
+        if (right <= most) continue;
+        most = right;
+        later = shift;
+        if (i == 0 && right >= length) break;
+    }
+    getDifferences(note, key, pitches, count, later, length, differences);
+    for (int i = 0; i < length; i++) smooth[i] = smoothed(differences, length, i, kVibrato);
+    int right = findRight(note, tolerance, differences, smooth, length, isRight + start);
+    // How to get to the note is up to the singer
+    int sliding = 0;
+    for (int i = 0; i < note.slide && i < length; i++) sliding += !isRight[start + i];
+    result->share = fmaxf(0, right - kLateCost * abs(later)) / (note.end - note.start - sliding);
+
     int voiced = 0;
     for (int i = 0; i < length; i++) {
-        differences[i] = YTMUKTVPitchDifference(pitches[start + i], note.pitch + key);
-        // The octave shouldn't change within a note
-        if (i > 0 && !isnan(differences[i - 1]) && fabsf(differences[i] - differences[i - 1]) > 8) differences[i] += differences[i] < 0 ? 12 : -12;
         if (isnan(differences[i])) continue;
         sorted[voiced++] = differences[i];
-        result->loudness += loudness[start + i];
+        if (start + i + later < count) result->loudness += loudness[start + i + later];
     }
     if (voiced > 0) {
         result->loudness /= voiced;
         qsort(sorted, voiced, sizeof(float), compare);
         result->difference = sorted[voiced / 2];
     }
-    for (int i = 0; i < length; i++) smooth[i] = smoothed(differences, length, i, kVibrato);
-
-    int right = 0;
-    for (int i = 0, run = 0; i < length; i++) {
-        bool fits = fabsf(differences[i]) <= kTolerance || fabsf(smooth[i]) <= kTolerance;
-        if (i < note.slide) fits |= differences[i] >= fminf(0, note.slideFrom) - kTolerance && differences[i] <= fmaxf(0, note.slideFrom) + kTolerance;
-        run = fits ? run + 1 : 0;
-        if (run < 3) continue;
-        // All of the three, and what is next to them
-        for (int j = i - 2 - kBeforeRight < 0 ? 0 : i - 2 - kBeforeRight; j <= i + kAfterRight && j < length; j++) isRight[start + j] = 1;
-    }
-    for (int i = 0; i < length; i++) right += isRight[start + i];
-    result->share = (float)right / (note.end - note.start);
 
     if (length >= 30 && voiced >= length * 2 / 3) {
         // The way to the note and away from it doesn't count
@@ -288,7 +348,7 @@ void YTMUKTVJudge(const YTMUKTVNote *notes, size_t noteCount, size_t first, floa
     if (first >= noteCount) return;
     size_t start = notes[first].start;
     if (start < count) memset(isRight + start, 0, count - start);
-    for (size_t i = first; i < noteCount; i++) judgeNote(notes, i, key, pitches, loudness, (int)count, isRight, results + i);
+    for (size_t i = first; i < noteCount; i++) judgeNote(notes, noteCount, i, key, pitches, loudness, (int)count, isRight, results + i);
 }
 
 int YTMUKTVFindNoteDelay(const YTMUKTVNote *notes, size_t noteCount, float key, const float *pitches, size_t count) {
