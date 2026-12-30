@@ -15,6 +15,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ### Fixed
 - 君 is read きみ in lyrics, unless a name is before it, and 時 is read とき, unless a number is before it. The system often read them くん and じ.
+- About 130 more words are read like in songs and not in a formal way, such as 宝物 (たからもの), 夜風 (よかぜ) and 台詞 (せりふ).
 
 ## 2026-12-29
 
