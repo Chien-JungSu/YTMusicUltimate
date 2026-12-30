@@ -22,7 +22,7 @@ typedef struct {
     float pitch;
 } YTMUKTVNote;
 // Of the original singer. Returns how many there are, notes has space for count / 6 + 1.
-size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t count, YTMUKTVNote *notes);
+size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, const bool *starts, size_t count, YTMUKTVNote *notes);
 
 // The first note of a line of the lyrics that starts about at this value, also if that isn't exact: the one after
 // the longest break near it. noteCount if there is none before the end of the part, which has count values.

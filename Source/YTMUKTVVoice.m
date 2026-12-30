@@ -18,12 +18,17 @@ static const float kLowest = 38, kStep = 0.1; // Semitones
 static const float kPi = 3.14159265358979f;
 static const float kLowestBand = 40, kBandStep = 0.1; // Hz, ERB
 static const float kWeakest = 0.05; // Of a candidate
+static const float kSides = 1.5, kLeastMiddle = 0.1;
+static const float kLowestVowel = 500, kHighestVowel = 8000; // Hz
+enum { kBandWindow = 3 }; // Which one of them
 static const float kPeriodWeight = 0.5, kMostPeriodCost = 0.3;
 
 static const float kQuiet = 0.03; // Of the loudest
 static const float kEcho = 0.12; // Of the loudest one shortly before it
 static const float kSlide = 1.2, kReached = 1; // Semitones
 enum { kEchoValues = 60, kShortNote = 15, kTouching = 3 };
+static const float kRise = 1.2, kSyllableFloor = 0.02;
+enum { kRiseValues = 4, kSyllableValues = 8 };
 static const float kClearCost = 0.3, kSameNote = 0.7, kArrived = 0.7;
 enum { kMostTooEarly = 25, kShortestLeft = 8, kAttack = 3 };
 static const float kSilenceStrength = 0.2, kLoudStrength = 0.12; // As strong as silence, less if it is loud
@@ -149,18 +154,39 @@ static float oddOf(const float *spectrum, float pitch, bool isSure) {
     return 20 * log10f(isSure ? fminf(middle, odd / even) : middle);
 }
 
-void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, YTMUKTVVoiceFrame *frame) {
+// Without what isn't in the middle, such as other voices that sing with the singer
+static void getMiddle(const YTMUKTVVoice *voice, const float *samples, const float *sides, int length, float *spectrum) {
+    getSpectrum(voice, samples, length, spectrum);
+    if (!sides) return;
+    float others[kLongest / 2];
+    getSpectrum(voice, sides, length, others);
+    for (int i = 0; i < length / 2; i++) spectrum[i] = fmaxf(kLeastMiddle * spectrum[i], spectrum[i] - kSides * others[i]);
+}
+
+static void getBands(const float *spectrum, int length, float *bands) {
+    float edges[YTMUKTVVoiceBands + 2], first = log2f(229 + kLowestVowel), last = log2f(229 + kHighestVowel);
+    for (int i = 0; i < YTMUKTVVoiceBands + 2; i++) edges[i] = (powf(2, first + (last - first) * i / (YTMUKTVVoiceBands + 1)) - 229) * length / YTMUKTVSampleRate;
+    for (int band = 0; band < YTMUKTVVoiceBands; band++) {
+        for (int i = (int)edges[band] + 1; i < edges[band + 2]; i++) {
+            float weight = i < edges[band + 1] ? (i - edges[band]) / (edges[band + 1] - edges[band]) : (edges[band + 2] - i) / (edges[band + 2] - edges[band + 1]);
+            bands[band] += weight * spectrum[i] * spectrum[i];
+        }
+    }
+}
+
+void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, const float *side, YTMUKTVVoiceFrame *frame) {
     YTMUKTVPitchFrame periods;
     YTMUKTVGetPitch(window + (kLongest - YTMUKTVPitchWindow) / 2, &periods);
     *frame = (YTMUKTVVoiceFrame){.loudness = periods.loudness, .periods = periods};
     if (periods.loudness < 0.0001f) return;
 
-    float samples[kLongest], spectrum[kLongest / 2], bands[kBands], strengths[kPitches] = {0};
+    float samples[kLongest], sides[kLongest], spectrum[kLongest / 2], bands[kBands], strengths[kPitches] = {0};
     for (int index = 0; index < kWindows; index++) {
         int length = kLongest >> index;
         const float *center = window + (kLongest - length) / 2;
         for (int i = 0; i < length; i++) samples[i] = center[i] * voice->windows[index][i];
-        getSpectrum(voice, samples, length, spectrum);
+        for (int i = 0; side && i < length; i++) sides[i] = side[(kLongest - length) / 2 + i] * voice->windows[index][i];
+        getMiddle(voice, samples, side ? sides : NULL, length, spectrum);
         float sum = 0;
         for (int i = 0; i < kBands; i++) {
             float position = voice->bands[i] * length / YTMUKTVSampleRate;
@@ -169,6 +195,7 @@ void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, YTMUKTVVoic
             sum += value;
             bands[i] = sqrtf(value);
         }
+        if (index == kBandWindow) getBands(spectrum, length, frame->bands);
         float scale = 1 / (sqrtf(sum) + 1e-9f);
         for (int pitch = 0; pitch < kPitches; pitch++) {
             float weight = voice->weights[index][pitch] * scale;
@@ -208,7 +235,9 @@ void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, YTMUKTVVoic
     }
     memset(samples, 0, sizeof(samples));
     for (int i = 0; i < kHarmonicWindow; i++) samples[i] = window[(kLongest - kHarmonicWindow) / 2 + i] * voice->windows[1][i];
-    getSpectrum(voice, samples, kLongest, spectrum);
+    memset(sides, 0, sizeof(sides));
+    for (int i = 0; side && i < kHarmonicWindow; i++) sides[i] = side[(kLongest - kHarmonicWindow) / 2 + i] * voice->windows[1][i];
+    getMiddle(voice, samples, side ? sides : NULL, kLongest, spectrum);
     for (int i = 0; i < frame->count; i++) {
         if (lowest < INFINITY) frame->strengths[i] = fmaxf(kWeakest, frame->strengths[i] - kPeriodWeight * fminf(kMostPeriodCost, fmaxf(0, costs[i] - lowest)));
         frame->odd[i] = oddOf(spectrum, frame->pitches[i], false);
@@ -330,15 +359,54 @@ static void correctOctaves(const YTMUKTVVoiceFrame *frames, const int8_t *chosen
     free(origins);
 }
 
+// Where syllables start: at a vowel, much of the spectrum gets louder at once
+static void findSyllables(const YTMUKTVVoiceFrame *frames, size_t count, bool *starts) {
+    float *levels = malloc(MAX(count, 1) * sizeof(float)), *rises = calloc(MAX(count, 1), sizeof(float));
+    for (size_t i = 0; levels && i < count; i++) {
+        float sum = 0;
+        for (int band = 0; band < YTMUKTVVoiceBands; band++) sum += frames[i].bands[band];
+        levels[i] = sqrtf(sum);
+    }
+    if (levels && rises) {
+        float quiet = kSyllableFloor * YTMUKTVTypicalLoudness(levels, count);
+        quiet = quiet * quiet / YTMUKTVVoiceBands + 1e-12f;
+        for (size_t i = kRiseValues + 1; i + kRiseValues + 1 < count; i++) {
+            for (int band = 0; band < YTMUKTVVoiceBands; band++) {
+                float before = 0, after = 0;
+                for (int j = 1; j <= kRiseValues; j++) {
+                    before += logf(frames[i - 1 - j].bands[band] + quiet);
+                    after += logf(frames[i + j].bands[band] + quiet);
+                }
+                rises[i] += fmaxf(0, after - before) / (kRiseValues * YTMUKTVVoiceBands);
+            }
+        }
+    }
+    for (size_t i = 0; i < count; i++) {
+        starts[i] = levels && rises && rises[i] >= kRise;
+        for (size_t j = i > kSyllableValues ? i - kSyllableValues : 0; starts[i] && j < MIN(count, i + kSyllableValues + 1); j++) {
+            if (rises[j] > rises[i] || (rises[j] == rises[i] && j < i)) starts[i] = false;
+        }
+    }
+    free(levels);
+    free(rises);
+}
+
+static bool isNearStart(const bool *starts, size_t count, int value) {
+    for (int i = MAX(0, value - kTouching); i <= value + kTouching && i < (int)count; i++) if (starts[i]) return true;
+    return false;
+}
+
 // What only slides to the next note isn't one itself. Returns how many are left.
-static size_t withoutSlides(const float *pitches, YTMUKTVNote *notes, size_t noteCount) {
+static size_t withoutSlides(const float *pitches, const bool *starts, size_t count, YTMUKTVNote *notes, size_t noteCount) {
     size_t left = 0;
     for (size_t i = 0; i < noteCount; i++) {
         YTMUKTVNote note = notes[i];
         int length = note.end - note.start;
         bool hasNext = i + 1 < noteCount && notes[i + 1].start - note.end <= kTouching;
         bool hasLast = left > 0 && note.start - notes[left - 1].end <= kTouching;
-        if (length < kShortNote && (hasNext || hasLast)) {
+        // Another syllable, which is a note even if it slides
+        bool isSyllable = isNearStart(starts, count, note.start) && (!hasNext || isNearStart(starts, count, notes[i + 1].start));
+        if (length < kShortNote && !isSyllable && (hasNext || hasLast)) {
             int first = note.start + length / 5, last = note.end - 1 - length / 5;
             while (first < last && isnan(pitches[first])) first++;
             while (first < last && isnan(pitches[last])) last--;
@@ -391,17 +459,20 @@ static void correctStarts(const YTMUKTVVoiceFrame *frames, YTMUKTVNote *notes, s
 size_t YTMUKTVVoiceFindNotes(const YTMUKTVVoiceFrame *frames, size_t count, float *pitches, YTMUKTVNote *notes) {
     int8_t *chosen = malloc(MAX(count, 1));
     float *loudness = malloc(MAX(count, 1) * sizeof(float));
+    bool *starts = malloc(MAX(count, 1) * sizeof(bool));
     size_t noteCount = 0;
-    if (chosen && loudness) {
+    if (chosen && loudness && starts) {
         for (size_t i = 0; i < count; i++) loudness[i] = frames[i].loudness;
         findPitches(frames, count, pitches, chosen);
-        noteCount = YTMUKTVFindNotes(pitches, loudness, count, notes);
+        findSyllables(frames, count, starts);
+        noteCount = YTMUKTVFindNotes(pitches, loudness, starts, count, notes);
         correctOctaves(frames, chosen, pitches, notes, noteCount);
-        noteCount = YTMUKTVFindNotes(pitches, loudness, count, notes); // They may belong together now
-        noteCount = withoutSlides(pitches, notes, noteCount);
+        noteCount = YTMUKTVFindNotes(pitches, loudness, starts, count, notes); // They may belong together now
+        noteCount = withoutSlides(pitches, starts, count, notes, noteCount);
         correctStarts(frames, notes, noteCount);
     }
     free(chosen);
     free(loudness);
+    free(starts);
     return noteCount;
 }

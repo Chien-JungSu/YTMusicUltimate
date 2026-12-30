@@ -14,6 +14,8 @@ enum {
 void YTMUKTVGetOnsets(const int16_t *samples, size_t frames, float *onsets);
 // The loudness of the first one without the second one, which may be NULL
 void YTMUKTVGetLoudness(const int16_t *samples, const int16_t *without, unsigned channels, size_t frames, float *loudness);
+// How many frames later the same music is in the second one, both with two channels. Negative if it is earlier.
+int YTMUKTVFindMusicDelay(const int16_t *samples, const int16_t *music, size_t frames);
 // Of the loud parts, so that breaks don't matter
 float YTMUKTVTypicalLoudness(const float *loudness, size_t count);
 

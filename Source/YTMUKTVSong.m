@@ -304,7 +304,26 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     YTMUVocalsMixerFree(mixer);
     YTMUVocalsUnitFree(unit);
     NSData *music = isOK && !isCancelled() ? [NSData dataWithContentsOfURL:file options:NSDataReadingMappedAlways error:nil] : nil;
-    return (int64_t)(music.length / kFrameSize) == end - start ? music : nil;
+    if ((int64_t)(music.length / kFrameSize) != end - start) return nil;
+    return [self music:music at:YTMUKTVFindMusicDelay(input + 2 * start, music.bytes, end - start) file:file];
+}
+
+// The unit may be later than it says. Even a few frames would leave much of the music in the vocals.
+- (NSData *)music:(NSData *)music at:(int)delay file:(NSURL *)file {
+    if (delay == 0) return music;
+    NSLog(@"[YTMusicUltimate] KTV: the music is %d frames late", delay);
+    size_t distance = abs(delay) * kFrameSize, length = music.length - distance;
+    NSData *silence = [NSMutableData dataWithLength:distance];
+    NSURL *moved = [file URLByAppendingPathExtension:@"moved"];
+    FILE *stream = fopen(moved.fileSystemRepresentation, "wb");
+    if (!stream) return music;
+    BOOL isOK = delay > 0 || fwrite(silence.bytes, 1, distance, stream) == distance;
+    isOK = isOK && fwrite((const char *)music.bytes + (delay > 0 ? distance : 0), 1, length, stream) == length;
+    isOK = isOK && (delay < 0 || fwrite(silence.bytes, 1, distance, stream) == distance);
+    if (fclose(stream) != 0) isOK = NO;
+    NSData *result = isOK ? [NSData dataWithContentsOfURL:moved options:NSDataReadingMappedAlways error:nil] : nil;
+    [[NSFileManager defaultManager] removeItemAtURL:result ? file : moved error:nil]; // Not both
+    return result.length == music.length ? result : music;
 }
 
 #pragma mark - Key

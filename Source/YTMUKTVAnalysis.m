@@ -42,6 +42,40 @@ void YTMUKTVGetLoudness(const int16_t *samples, const int16_t *without, unsigned
     }
 }
 
+int YTMUKTVFindMusicDelay(const int16_t *samples, const int16_t *music, size_t frames) {
+    enum { kMost = 1024, kLength = 8192, kParts = 24, kDelays = 2 * kMost + 1 };
+    if (frames < kLength + 2 * kMost + 1) return 0;
+    double *sums = calloc(kDelays, sizeof(double));
+    float *first = malloc(kLength * sizeof(float)), *second = malloc((kLength + 2 * kMost) * sizeof(float));
+    int best = kMost;
+    if (sums && first && second) {
+        size_t last = frames - kLength - 2 * kMost - 1;
+        for (size_t part = 0; part < kParts; part++) {
+            size_t start = last * part / (kParts - 1);
+            // Only how it changes, otherwise the bass is similar for many delays
+            for (size_t i = 0; i < kLength; i++) {
+                const int16_t *frame = samples + 2 * (start + kMost + i);
+                first[i] = (frame[2] + frame[3] - frame[0] - frame[1]) / 65536.0f;
+            }
+            for (size_t i = 0; i < kLength + 2 * kMost; i++) {
+                const int16_t *frame = music + 2 * (start + i);
+                second[i] = (frame[2] + frame[3] - frame[0] - frame[1]) / 65536.0f;
+            }
+            for (int delay = 0; delay < kDelays; delay++) {
+                float sum = 0;
+                for (int i = 0; i < kLength; i++) sum += first[i] * second[delay + i];
+                sums[delay] += sum;
+            }
+        }
+        for (int delay = 0; delay < kDelays; delay++) if (sums[delay] > sums[best]) best = delay;
+        if (sums[best] < 1.05 * sums[kMost]) best = kMost; // Not clear
+    }
+    free(sums);
+    free(first);
+    free(second);
+    return best - kMost;
+}
+
 static int compare(const void *first, const void *second) {
     float a = *(const float *)first, b = *(const float *)second;
     return a < b ? -1 : a > b;

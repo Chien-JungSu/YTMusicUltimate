@@ -23,7 +23,7 @@ enum { kAttack, kStable, kSilent, kStates };
 enum {
     kSteps = 3, kPitches = 69 * kSteps, // Per semitone, and all
     kFarthest = 24 * kSteps, kStays = UINT8_MAX,
-    kShortestNote = 9, kShortestPart = 6
+    kShortestSyllable = 7, kNearStart = 3, kShortestPart = 6
 };
 _Static_assert(kPitches < kStays, "Origins have to fit");
 static const float kLowestPitch = 35;
@@ -42,6 +42,7 @@ static const float kChange = 0.7, kSlide = 0.6; // Semitones
 enum { kShortestStable = 10 };
 
 enum { kDipSide = 12, kDipWidth = 3 };
+static const float kSyllable = 0.3; // Of the typical loudness
 static const float kDip = 0.3; // Of the loudness on both sides, for a consonant
 
 // Not all songs are tuned to 440 Hz
@@ -265,6 +266,8 @@ static size_t splitNote(float *pitches, size_t length, const float *sorted, size
         end = i;
         note = origin;
     }
+    // It only slides
+    if (found == 0) notes[found++] = (YTMUKTVNote){(int32_t)first, (int32_t)(first + length), roundf(sorted[values / 2] - tuning) + tuning};
     for (size_t i = 0; i < found / 2; i++) {
         YTMUKTVNote other = notes[i];
         notes[i] = notes[found - 1 - i];
@@ -274,14 +277,32 @@ static size_t splitNote(float *pitches, size_t length, const float *sorted, size
     return found;
 }
 
-size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t count, YTMUKTVNote *notes) {
+// Quick syllables whose pitch moves all the time are notes too
+static void addSyllables(const float *pitches, const float *loudness, const bool *starts, float typical, size_t count, bool *isNote, bool *isStart) {
+    for (size_t first = 0; first < count;) {
+        size_t end = first;
+        float sum = 0;
+        while (end < count && !isNote[end] && !isnan(pitches[end]) && (end == first || !starts[end])) sum += loudness[end++];
+        bool hasStart = false;
+        for (size_t i = first > kNearStart ? first - kNearStart : 0; i <= first + kNearStart && i < count; i++) hasStart |= starts[i];
+        if (end - first >= kShortestSyllable && hasStart && sum >= kSyllable * typical * (end - first)) {
+            for (size_t i = first; i < end; i++) isNote[i] = true;
+            isStart[first] = true;
+            if (end < count) isStart[end] = true;
+        }
+        first = MAX(end, first + 1);
+    }
+}
+
+size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, const bool *starts, size_t count, YTMUKTVNote *notes) {
     if (count == 0) return 0;
-    float tuning = tuningOf(pitches, count), quiet = 0.14f * YTMUKTVTypicalLoudness(loudness, count);
+    float tuning = tuningOf(pitches, count), typical = YTMUKTVTypicalLoudness(loudness, count), quiet = 0.14f * typical;
     bool *isNote = malloc(count * sizeof(bool)), *isStart = malloc(count * sizeof(bool));
     float *sorted = malloc(count * sizeof(float)), *contour = malloc(count * sizeof(float));
     size_t found = 0;
     if (isNote && isStart && sorted && contour && follow(pitches, count, isNote, isStart)) {
-        for (size_t i = 0; i < count; i++) isStart[i] |= isDip(loudness, count, i);
+        for (size_t i = 0; i < count; i++) isStart[i] |= isDip(loudness, count, i) || starts[i];
+        addSyllables(pitches, loudness, starts, typical, count, isNote, isStart);
         for (size_t start = 0; start < count;) {
             if (!isNote[start]) {
                 start++;
@@ -300,7 +321,7 @@ size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, size_t coun
                 sum += loudness[i];
             }
             // Without what is left of instruments
-            if (values >= kShortestNote && sum >= quiet * (last - first)) {
+            if (values >= kShortestSyllable && sum >= quiet * (last - first)) {
                 qsort(sorted, values, sizeof(float), compare);
                 memcpy(contour, pitches + first, (last - first) * sizeof(float));
                 found += splitNote(contour, last - first, sorted, values, tuning, first, notes + found);

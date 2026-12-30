@@ -241,7 +241,7 @@ static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
     const uint8_t *isRight = score.isRight;
     for (NSUInteger i = page.first; i <= page.last; i++) {
         YTMUKTVNote note = score.notes[i];
-        CGFloat x = xOf(note.start), barWidth = MAX(thickness, xOf(note.end) - x - scale);
+        CGFloat x = xOf(note.start), barWidth = MAX(thickness, xOf(note.end) - x - 2 * scale);
         UIBezierPath *bar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(x, yOf(note.pitch) - thickness / 2, barWidth, thickness) cornerRadius:thickness / 2];
         [[UIColor colorWithWhite:1.0 alpha:note.end <= value ? 0.28 : 0.45] setFill];
         [bar fill];
