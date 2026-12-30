@@ -28,6 +28,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The lines on that page can be moved by holding and dragging them, and deleted with a swipe to the left. Several can be selected to delete them or clear their times. All of it can be undone.
 
 ### Fixed
+- Button titles that are only a little too long, such as "最初から" while singing in Japanese, are no longer cut off. They get smaller edges first, and smaller letters if that isn't enough.
 - A syllable that is held at the start of a line, far below or above the next note, is a note of its own again if the network didn't find it. It was only shown as a long slide into the next one.
 - A syllable at the start of a line that the original singer whispers, or that goes up from far below, is a line that leads up to the first note. Before, it had no note at all, or one with a pitch that nobody sings. Short and low syllables there that were missing got a note too.
 - Shouts between the lines, and words that are shouted and fall a long way, are no longer notes. The voice never stays at a pitch there, so they became a few strange low or high ones.

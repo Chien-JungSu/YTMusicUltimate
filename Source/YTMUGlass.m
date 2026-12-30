@@ -28,6 +28,7 @@ API_AVAILABLE(ios(15.0))
 static const CGFloat kPadding = 14;
 static const CGFloat kSmallPadding = 8;
 static const CGFloat kMinScale = 0.7; // Of titles that are too long
+static const CGFloat kSpare = 1; // A title is already cut off if less than a pixel is missing
 
 static BOOL isOn(NSString *key) {
     NSDictionary *settings = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
@@ -64,17 +65,28 @@ API_AVAILABLE(ios(15.0))
 // The icon and the space next to it
 - (CGFloat)iconWidth {
     UIButtonConfiguration *configuration = self.configuration;
-    return [super intrinsicContentSize].width - configuration.attributedTitle.size.width - 2 * configuration.contentInsets.leading;
+    UIImage *image = configuration.image;
+    UIImageSymbolConfiguration *symbol = configuration.preferredSymbolConfigurationForImage;
+    if (image && symbol) image = [image imageByApplyingSymbolConfiguration:symbol] ?: image;
+    CGFloat width = image ? image.size.width + configuration.imagePadding : 0;
+    // The button may not say that it needs more than it has now
+    return MAX(width, [super intrinsicContentSize].width - configuration.attributedTitle.size.width - 2 * configuration.contentInsets.leading);
 }
 
 // Always for the full size, so that it is used again once there is room for it
 - (CGSize)intrinsicContentSize {
     CGSize size = [super intrinsicContentSize];
-    if (self.text.length > 0) size.width = ceil([self iconWidth] + [self titleOfSize:self.fontSize].size.width + 2 * kPadding);
+    if (self.text.length > 0) size.width = ceil([self iconWidth] + [self titleOfSize:self.fontSize].size.width + 2 * kPadding + 2 * kSpare);
     return size;
 }
 
 - (void)layoutSubviews {
+    UILabel *label = self.titleLabel;
+    if (self.text.length > 0 && !label.adjustsFontSizeToFitWidth) {
+        // If the space for it is still a bit smaller than expected
+        label.adjustsFontSizeToFitWidth = YES;
+        label.minimumScaleFactor = kMinScale;
+    }
     [super layoutSubviews];
     UIButtonConfiguration *configuration = self.configuration;
     NSAttributedString *title = configuration.attributedTitle;
@@ -84,7 +96,7 @@ API_AVAILABLE(ios(15.0))
     CGFloat width = CGRectGetWidth(self.bounds) - [self iconWidth];
     __block CGFloat size = self.fontSize, newPadding = kPadding;
     BOOL (^fits)(void) = ^BOOL {
-        return [self titleOfSize:size].size.width + 2 * newPadding <= width + 0.4; // Rounded to pixels
+        return [self titleOfSize:size].size.width + 2 * newPadding + kSpare <= width;
     };
     if (!fits()) newPadding = kSmallPadding;
     while (!fits() && size - 0.5 >= kMinScale * self.fontSize) size -= 0.5;
