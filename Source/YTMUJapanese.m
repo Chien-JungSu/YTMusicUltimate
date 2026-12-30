@@ -131,6 +131,66 @@ static NSDictionary<NSString *, NSString *> *commonReadings(void) {
     return table;
 }
 
+static BOOL hasCharacter(NSString *characters, unichar c) {
+    return c != 0 && [characters rangeOfString:[NSString stringWithCharacters:&c length:1] options:NSLiteralSearch].location != NSNotFound;
+}
+
+static unichar characterBefore(NSString *line, NSUInteger index) {
+    return index > 0 && index <= line.length ? [line characterAtIndex:index - 1] : 0;
+}
+
+static unichar characterAt(NSString *line, NSUInteger index) {
+    return index < line.length ? [line characterAtIndex:index] : 0;
+}
+
+static BOOL isNumber(unichar c) {
+    return (c >= '0' && c <= '9') || (c >= 0xff10 && c <= 0xff19) || hasCharacter(@"一二三四五六七八九十零〇", c);
+}
+
+// Whether someone's name is before the index, 田中君. Not those that are also usual words, like 星 or 林.
+static BOOL isAfterName(NSString *line, NSUInteger index) {
+    static NSArray<NSString *> *names;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        names = [@"佐藤 鈴木 高橋 田中 伊藤 渡辺 渡邉 渡邊 渡部 山本 中村 小林 加藤 吉田 山田 佐々木 山口 松本 井上 木村 斎藤 斉藤 齋藤 齊藤 清水 山崎 阿部 安部 池田 橋本 山下 石川 中島 前田 藤田 後藤 小川 岡田 村上 長谷川 近藤 石井 坂本 遠藤 青木 藤井 西村 福田 太田 三浦 藤原 岡本 松田 中川 中野 原田 小野 田村 竹内 金子 和田 中山 石田 上田 森田 柴田 酒井 工藤 横山 宮崎 宮本 内田 高木 安藤 谷口 大野 丸山 今井 高田 藤本 武田 村田 上野 杉山 増田 平野 大塚 千葉 久保 松井 小島 岩崎 桜井 木下 野口 松尾 菊地 菊池 野村 新井 佐野 杉本 古川 浜田 小松 水野 五十嵐 吉川 山内 西田 西川 北村 安田 伊東 川口 本田 中田 飯田 "
+                 @"直人 隼人 健人 勇人 健一 浩一 純一 雄一 翔平 "
+                 @"タカシ ヒロシ ケンジ サトシ タロウ ジロウ イチロウ ハルト ユウタ ショウタ ケンタ コウタ ダイスケ ツトム アキラ ケンイチ" componentsSeparatedByString:@" "];
+    });
+    NSString *before = [line substringToIndex:index];
+    for (NSString *name in names) if ([before hasSuffix:name]) return YES;
+    unichar last = characterBefore(line, index), previous = characterBefore(line, index - (index > 0));
+    if (last == 0) return NO;
+    if (hasCharacter(@"〇○◯", last)) return YES;
+    // A single letter, T君
+    BOOL isLetter = isalpha(last < 128 ? last : 0) != 0;
+    if (isLetter) return !(previous < 128 && isalpha(previous)) && previous != '\'' && previous != 0x2019;
+    return hasCharacter(@"郎太介助輔斗哉也彦雄樹吾", last) && (isKanji(previous) || isHiragana(previous));
+}
+
+// In songs, 君 nearly always is きみ, but the system often reads it like after a name. Returns how much of the line
+// it is, or 0 if it is part of another word, 諸君 or 君臨.
+static NSUInteger lengthOfYou(NSString *line, NSUInteger index, NSString **reading) {
+    if (characterAt(line, index) != 0x541b) return 0;
+    if (hasCharacter(@"諸主暴名姫若母父大細幼", characterBefore(line, index))) return 0;
+    unichar next = characterAt(line, index + 1);
+    if (hasCharacter(@"主臨子命王侯恩国付", next)) return 0;
+    BOOL isName = isAfterName(line, index);
+    if (hasCharacter(@"達等", next)) {
+        *reading = next == 0x7b49 ? (isName ? @"くんら" : @"きみら") : (isName ? @"くんたち" : @"きみたち");
+        return 2;
+    }
+    *reading = isName ? @"くん" : @"きみ";
+    return 1;
+}
+
+// 時 is another word than the kanji after it, 時私は, and not 時間
+static BOOL isTimeBeforeWord(NSString *line, NSUInteger index) {
+    if (characterAt(line, index) != 0x6642) return NO;
+    unichar previous = characterBefore(line, index), next = characterAt(line, index + 1);
+    if (isKanji(previous) || isNumber(previous) || !isKanji(next)) return NO;
+    return !hasCharacter(@"間代計空々折期機雨速点分刻給差報効限事候世流系局制宜勢評価節短針鐘論好運化務服津任外内圏産下無鳥辞掲", next);
+}
+
 // づ, っ and particles may be written differently in the reading. Keeps the length.
 static NSString *foldedKana(NSString *text) {
     NSString *folded = hiraganaFromKatakana(text);
@@ -178,6 +238,29 @@ static NSArray<YTMURuby *> *alignedPieces(NSString *text, NSString *reading) {
         [pieces addObject:piece];
     }
     return pieces;
+}
+
+// The system often reads 時 like after a number. The position is where the word starts in the line.
+static NSString *withTime(NSString *reading, NSString *word, NSString *line, NSUInteger position) {
+    if ([word rangeOfString:@"時"].location == NSNotFound) return reading;
+    unichar previous = characterBefore(line, position);
+    if ([word isEqualToString:@"時"]) {
+        if (isNumber(previous)) return @"じ";
+        // 何時, or a word like 帰宅時
+        if (hasCharacter(@"何数", previous) || (isKanji(previous) && isKanji(characterBefore(line, position - 1)))) return reading;
+        NSString *before = [line substringToIndex:position];
+        for (NSString *end in @[@"暮れ", @"別れ", @"やめ", @"辞め", @"引き", @"食べ"]) if ([before hasSuffix:end]) return @"どき";
+        return [reading isEqualToString:@"どき"] ? reading : @"とき";
+    }
+    NSArray<YTMURuby *> *pieces = reading.length > 0 ? alignedPieces(word, reading) : nil;
+    if (!pieces) return reading;
+    NSMutableString *result = [NSMutableString string];
+    for (YTMURuby *piece in pieces) {
+        BOOL isFirst = result.length == 0, isTime = [piece.text isEqualToString:@"時"] && [piece.ruby isEqualToString:@"じ"];
+        if (isTime && !(isFirst && (isKanji(previous) || isNumber(previous)))) [result appendString:@"とき"];
+        else [result appendString:piece.ruby ?: hiraganaFromKatakana(piece.text)];
+    }
+    return result;
 }
 
 static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
@@ -516,9 +599,18 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
             key = [self keyOfReadings:commonReadings() atIndex:index ofLine:line];
             reading = commonReadings()[key ?: @""];
             NSUInteger end = index + key.length;
-            BOOL joinsPrevious = key && index > 0 && isKanji([line characterAtIndex:index - 1]);
+            BOOL joinsPrevious = key && index > 0 && isKanji([line characterAtIndex:index - 1]) && !isTimeBeforeWord(line, index - 1);
             BOOL joinsNext = key && end < line.length && isKanji([line characterAtIndex:end]) && isKanji([line characterAtIndex:end - 1]);
             if (joinsPrevious || joinsNext) key = nil;
+            NSString *you;
+            NSUInteger length = key ? 0 : lengthOfYou(line, index, &you);
+            if (length > 0) {
+                key = [line substringWithRange:NSMakeRange(index, length)];
+                reading = you;
+            } else if (!key && isTimeBeforeWord(line, index)) {
+                key = @"時";
+                reading = @"とき";
+            }
         }
         if (key && index + key.length <= givenStart) {
             [ranges addObject:@[@(index), @(key.length), reading]];
@@ -548,11 +640,13 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
             NSUInteger end = MIN(wordEnd, rangeStart);
             if (position == wordStart && end == wordEnd) {
-                [words addObject:[self wordWithText:systemWord[0] reading:systemWord[1]]];
+                [words addObject:[self wordWithText:systemWord[0] reading:withTime(systemWord[1], systemWord[0], line, position)]];
             } else {
                 // The rest of a word that is partly read differently
+                NSUInteger partStart = position;
                 for (NSArray<NSString *> *part in [self systemWordsOfText:[line substringWithRange:NSMakeRange(position, end - position)]]) {
-                    [words addObject:[self wordWithText:part[0] reading:part[1]]];
+                    [words addObject:[self wordWithText:part[0] reading:withTime(part[1], part[0], line, partStart)]];
+                    partStart += part[0].length;
                 }
             }
             position = end;

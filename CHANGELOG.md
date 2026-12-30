@@ -13,6 +13,9 @@ This file lists what was changed in this fork and when. Like the original, all o
 - High notes in falsetto, which the network often takes for an octave lower, are now recognized by their overtones and the melody around them.
 - The pitch bars in karaoke mode show how high notes really are. The lines have fixed pitches, with C4, C5 and so on at the left, and all of it moves up or down when the melody does. Before, each page had its own middle, so that high and low parts looked the same.
 
+### Fixed
+- 君 is read きみ in lyrics, unless a name is before it, and 時 is read とき, unless a number is before it. The system often read them くん and じ.
+
 ## 2026-12-29
 
 ### Added
