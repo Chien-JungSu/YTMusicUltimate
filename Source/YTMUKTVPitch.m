@@ -6,7 +6,7 @@
 
 static const float kRate = YTMUKTVSampleRate / 2; // Enough for voices
 enum {
-    kCompared = 800, kMinPeriod = 18, kMaxPeriod = 316, // Samples at that rate, for 70 to 1200 Hz
+    kCompared = 800, kMinPeriod = 15, kMaxPeriod = 316, // Samples at that rate, for 70 to 1450 Hz
     kSamples = kCompared + kMaxPeriod + 1,
     kFilter = 7 // Frames on each side
 };
@@ -52,10 +52,11 @@ void YTMUKTVGetPitch(const float *window, YTMUKTVPitchFrame *frame) {
     for (int period = 1; period <= kMaxPeriod + 1; period++) {
         // Eight at once, the compiler isn't allowed to do that by itself
         float sums[8] = {0};
-        const float *later = samples + period;
+        // Both around the middle, otherwise high notes would seem to be earlier than low ones
+        const float *first = samples + MAX(0, kMaxPeriod - period) / 2, *later = first + period;
         for (int i = 0; i < kCompared; i += 8) {
             for (int j = 0; j < 8; j++) {
-                float difference = samples[i + j] - later[i + j];
+                float difference = first[i + j] - later[i + j];
                 sums[j] += difference * difference;
             }
         }
@@ -104,8 +105,8 @@ void YTMUKTVFindPitches(const YTMUKTVPitchFrame *frames, size_t count, float lou
         float next[kStates], best = INFINITY, bestOctave = 0;
         for (int state = 0; state < candidates; state++) {
             float octave = costOf(frame->pitches[state]);
-            if (frame->costs[state] + octave < best) {
-                best = frame->costs[state] + octave;
+            if (frame->costs[state] < best) {
+                best = frame->costs[state];
                 bestOctave = octave;
             }
         }
@@ -290,7 +291,7 @@ void YTMUKTVJudge(const YTMUKTVNote *notes, size_t noteCount, size_t first, floa
 }
 
 int YTMUKTVFindNoteDelay(const YTMUKTVNote *notes, size_t noteCount, float key, const float *pitches, size_t count) {
-    enum { kMost = 10 };
+    enum { kMost = 25 }; // Wireless headphones may be much later than iOS says
     int best = 0, bestRight = 0, rightWithout = 0, total = 0;
     for (int delay = -kMost; delay <= kMost; delay++) {
         int right = 0;

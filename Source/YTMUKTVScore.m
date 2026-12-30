@@ -20,19 +20,20 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     NSMutableData *candidates = [NSMutableData dataWithLength:count * sizeof(YTMUKTVVoiceFrame)];
     YTMUKTVVoiceFrame *values = candidates.mutableBytes;
     dispatch_apply((count + kPart - 1) / kPart, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t part) {
-        float *window = malloc(2 * YTMUKTVVoiceWindow * sizeof(float)), *side = window + YTMUKTVVoiceWindow;
-        for (size_t i = part * kPart; window && i < MIN(count, (part + 1) * kPart) && !isCancelled(); i++) {
+        float *middle = malloc(3 * YTMUKTVVoiceWindow * sizeof(float)), *side = middle + YTMUKTVVoiceWindow, *music = side + YTMUKTVVoiceWindow;
+        for (size_t i = part * kPart; middle && i < MIN(count, (part + 1) * kPart) && !isCancelled(); i++) {
             int64_t first = firstFrameOf(i) - (YTMUKTVVoiceWindow - YTMUKTVPitchWindow) / 2;
             for (int j = 0; j < YTMUKTVVoiceWindow; j++) {
                 int64_t frame = first + j;
                 BOOL isInside = frame >= 0 && frame < frames;
                 int left = isInside ? samples[2 * frame] - without[2 * frame] : 0, right = isInside ? samples[2 * frame + 1] - without[2 * frame + 1] : 0;
-                window[j] = (left + right) / 65536.0f;
+                middle[j] = (left + right) / 65536.0f;
                 side[j] = (left - right) / 65536.0f;
+                music[j] = isInside ? (without[2 * frame] + without[2 * frame + 1]) / 65536.0f : 0;
             }
-            YTMUKTVVoiceGet(voice, window, side, values + i);
+            YTMUKTVVoiceGet(voice, &(YTMUKTVVoiceWindows){middle, side, music}, values + i);
         }
-        free(window);
+        free(middle);
     });
     YTMUKTVVoiceFree(voice);
     if (isCancelled()) return nil;

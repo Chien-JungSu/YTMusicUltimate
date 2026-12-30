@@ -21,8 +21,12 @@ typedef struct {
 typedef struct YTMUKTVVoice YTMUKTVVoice; // Can be used by many threads at once
 YTMUKTVVoice *YTMUKTVVoiceCreate(void); // NULL without memory
 void YTMUKTVVoiceFree(YTMUKTVVoice *voice);
-// The window has the middle of both channels, side has half of their difference. NULL if there is only one.
-void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, const float *side, YTMUKTVVoiceFrame *frame);
+// YTMUKTVVoiceWindow frames of each. side has half of the difference between both channels, music what was taken out of
+// the song. Both may be NULL.
+typedef struct {
+    const float *middle, *side, *music;
+} YTMUKTVVoiceWindows;
+void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const YTMUKTVVoiceWindows *windows, YTMUKTVVoiceFrame *frame);
 
 // Returns how many there are, notes has space for count / 6 + 1. pitches has the value of each frame, NAN if nobody sings.
 size_t YTMUKTVVoiceFindNotes(const YTMUKTVVoiceFrame *frames, size_t count, float *pitches, YTMUKTVNote *notes);

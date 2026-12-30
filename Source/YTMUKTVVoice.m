@@ -12,18 +12,20 @@ enum {
     kLongest = YTMUKTVVoiceWindow,
     kPitches = 500,
     kBands = 320, // A multiple of 8
-    kHarmonicWindow = kLongest / 2
+    kHarmonicWindow = 1 // Which one of them
 };
 static const float kLowest = 38, kStep = 0.1; // Semitones
 static const float kPi = 3.14159265358979f;
 static const float kLowestBand = 40, kBandStep = 0.1; // Hz, ERB
 static const float kWeakest = 0.05; // Of a candidate
-static const float kSides = 1.5, kLeastMiddle = 0.1;
+static const float kMusic = 0.12; // Of its energy, that may be left in the voice
+static const float kSides = 1.5, kLeastMiddle = 0.1, kNarrow = 0.5, kWide = 0.7;
+enum { kLowestSide = 80, kHighestSide = 5000 }; // Hz
 static const float kLowestVowel = 500, kHighestVowel = 8000; // Hz
 enum { kBandWindow = 3 }; // Which one of them
 static const float kPeriodWeight = 0.5, kMostPeriodCost = 0.3;
 
-static const float kQuiet = 0.03; // Of the loudest
+static const float kQuiet = 0.05; // Of the typical loudness, a single shout doesn't matter
 static const float kEcho = 0.12; // Of the loudest one shortly before it
 static const float kSlide = 1.2, kReached = 1; // Semitones
 enum { kEchoValues = 60, kShortNote = 15, kTouching = 3 };
@@ -154,13 +156,34 @@ static float oddOf(const float *spectrum, float pitch, bool isSure) {
     return 20 * log10f(isSure ? fminf(middle, odd / even) : middle);
 }
 
-// Without what isn't in the middle, such as other voices that sing with the singer
-static void getMiddle(const YTMUKTVVoice *voice, const float *samples, const float *sides, int length, float *spectrum) {
+// Of the frames in the middle, as many as that window has. More are only a finer spectrum.
+static void getSpectrumOf(const YTMUKTVVoice *voice, const float *frames, int index, int length, float *spectrum) {
+    float samples[kLongest] = {0};
+    int size = kLongest >> index;
+    for (int i = 0; i < size; i++) samples[i] = frames[(kLongest - size) / 2 + i] * voice->windows[index][i];
     getSpectrum(voice, samples, length, spectrum);
-    if (!sides) return;
+}
+
+// Without what is left of the music, and what isn't in the middle, such as other voices that sing with the singer
+static void clean(const YTMUKTVVoice *voice, const YTMUKTVVoiceWindows *windows, int index, int length, float *spectrum) {
     float others[kLongest / 2];
-    getSpectrum(voice, sides, length, others);
-    for (int i = 0; i < length / 2; i++) spectrum[i] = fmaxf(kLeastMiddle * spectrum[i], spectrum[i] - kSides * others[i]);
+    if (windows->music) {
+        getSpectrumOf(voice, windows->music, index, length, others);
+        for (int i = 0; i < length / 2; i++) {
+            float energy = spectrum[i] * spectrum[i];
+            spectrum[i] *= energy / (energy + kMusic * others[i] * others[i] + 1e-20f);
+        }
+    }
+    if (!windows->side) return;
+    getSpectrumOf(voice, windows->side, index, length, others);
+    // Some singers are recorded wide themselves
+    float middle = 1e-12f, side = 0;
+    for (int i = kLowestSide * length / YTMUKTVSampleRate; i < kHighestSide * length / YTMUKTVSampleRate; i++) {
+        middle += spectrum[i] * spectrum[i];
+        side += others[i] * others[i];
+    }
+    float share = kSides * fmaxf(0, fminf(1, (kWide - sqrtf(side / middle)) / (kWide - kNarrow)));
+    for (int i = 0; i < length / 2; i++) spectrum[i] = fmaxf(kLeastMiddle * spectrum[i], spectrum[i] - share * others[i]);
 }
 
 static void getBands(const float *spectrum, int length, float *bands) {
@@ -174,19 +197,18 @@ static void getBands(const float *spectrum, int length, float *bands) {
     }
 }
 
-void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, const float *side, YTMUKTVVoiceFrame *frame) {
+void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const YTMUKTVVoiceWindows *windows, YTMUKTVVoiceFrame *frame) {
     YTMUKTVPitchFrame periods;
-    YTMUKTVGetPitch(window + (kLongest - YTMUKTVPitchWindow) / 2, &periods);
+    YTMUKTVGetPitch(windows->middle + (kLongest - YTMUKTVPitchWindow) / 2, &periods);
     *frame = (YTMUKTVVoiceFrame){.loudness = periods.loudness, .periods = periods};
     if (periods.loudness < 0.0001f) return;
 
-    float samples[kLongest], sides[kLongest], spectrum[kLongest / 2], bands[kBands], strengths[kPitches] = {0};
+    float spectrum[kLongest / 2], bands[kBands], strengths[kPitches] = {0};
     for (int index = 0; index < kWindows; index++) {
         int length = kLongest >> index;
-        const float *center = window + (kLongest - length) / 2;
-        for (int i = 0; i < length; i++) samples[i] = center[i] * voice->windows[index][i];
-        for (int i = 0; side && i < length; i++) sides[i] = side[(kLongest - length) / 2 + i] * voice->windows[index][i];
-        getMiddle(voice, samples, side ? sides : NULL, length, spectrum);
+        getSpectrumOf(voice, windows->middle, index, length, spectrum);
+        if (index == kBandWindow) getBands(spectrum, length, frame->bands);
+        clean(voice, windows, index, length, spectrum);
         float sum = 0;
         for (int i = 0; i < kBands; i++) {
             float position = voice->bands[i] * length / YTMUKTVSampleRate;
@@ -195,7 +217,6 @@ void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, const float
             sum += value;
             bands[i] = sqrtf(value);
         }
-        if (index == kBandWindow) getBands(spectrum, length, frame->bands);
         float scale = 1 / (sqrtf(sum) + 1e-9f);
         for (int pitch = 0; pitch < kPitches; pitch++) {
             float weight = voice->weights[index][pitch] * scale;
@@ -233,11 +254,8 @@ void YTMUKTVVoiceGet(const YTMUKTVVoice *voice, const float *window, const float
         for (int j = 0; j < periods.count; j++) if (fabsf(periods.pitches[j] - frame->pitches[i]) < 0.6f) costs[i] = fminf(costs[i], periods.costs[j]);
         if (frame->strengths[i] > 2 * kWeakest) lowest = fminf(lowest, costs[i]);
     }
-    memset(samples, 0, sizeof(samples));
-    for (int i = 0; i < kHarmonicWindow; i++) samples[i] = window[(kLongest - kHarmonicWindow) / 2 + i] * voice->windows[1][i];
-    memset(sides, 0, sizeof(sides));
-    for (int i = 0; side && i < kHarmonicWindow; i++) sides[i] = side[(kLongest - kHarmonicWindow) / 2 + i] * voice->windows[1][i];
-    getMiddle(voice, samples, side ? sides : NULL, kLongest, spectrum);
+    getSpectrumOf(voice, windows->middle, kHarmonicWindow, kLongest, spectrum);
+    clean(voice, windows, kHarmonicWindow, kLongest, spectrum);
     for (int i = 0; i < frame->count; i++) {
         if (lowest < INFINITY) frame->strengths[i] = fmaxf(kWeakest, frame->strengths[i] - kPeriodWeight * fminf(kMostPeriodCost, fmaxf(0, costs[i] - lowest)));
         frame->odd[i] = oddOf(spectrum, frame->pitches[i], false);
@@ -263,12 +281,11 @@ static int compare(const void *first, const void *second) {
 static void findPitches(const YTMUKTVVoiceFrame *frames, size_t count, float *pitches, int8_t *chosen) {
     enum { kSilence = YTMUKTVVoiceCandidates, kStates };
     int8_t (*origins)[kStates] = malloc(MAX(count, 1) * sizeof(*origins));
-    float *levels = malloc(MAX(count, 1) * sizeof(float)), loudest = 0, costs[kStates] = {0};
+    float *levels = malloc(MAX(count, 1) * sizeof(float)), costs[kStates] = {0};
     int states = 0; // Of the last frame, without silence
     for (size_t i = 0; i < count; i++) {
         pitches[i] = NAN;
         chosen[i] = -1;
-        loudest = fmaxf(loudest, frames[i].loudness);
         if (levels) levels[i] = frames[i].loudness;
     }
     float typical = levels ? fmaxf(YTMUKTVTypicalLoudness(levels, count), 1e-6f) : 0;
@@ -276,7 +293,7 @@ static void findPitches(const YTMUKTVVoiceFrame *frames, size_t count, float *pi
         const YTMUKTVVoiceFrame *frame = frames + i;
         float before = 0;
         for (size_t j = i > kEchoValues ? i - kEchoValues : 0; j < i; j++) before = fmaxf(before, levels[j]);
-        int candidates = frame->loudness >= fmaxf(kQuiet * loudest, kEcho * before) ? frame->count : 0;
+        int candidates = frame->loudness >= fmaxf(kQuiet * typical, kEcho * before) ? frame->count : 0;
         float next[kStates], lowestCost = INFINITY;
         for (int state = 0; state <= candidates; state++) {
             bool isSilence = state == candidates;

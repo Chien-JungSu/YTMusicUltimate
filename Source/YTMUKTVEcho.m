@@ -8,6 +8,8 @@ enum { kWindow = YTMUKTVEchoWindow, kStep = YTMUKTVEchoStep, kBins = kWindow / 2
 typedef float complex Value;
 
 static const float kMemory = 0.9985; // For each step, so about 8 seconds
+static const float kLeastPower = 0.01; // Of the song, so that no single step counts much more than the others
+enum { kMostZeros = 100 };
 static const float kLeftover = 2, kLowest = 0.05; // How much more is taken away than what is left of the song, and the most
 static const float kRise = 0.02, kFall = 0.06; // For each step, so that it follows the quieter ones
 
@@ -101,6 +103,16 @@ static inline float powerOf(Value value) {
     return crealf(value) * crealf(value) + cimagf(value) * cimagf(value);
 }
 
+// Before the recording starts there are only zeros, but every microphone has some noise
+static bool isComplete(const float *microphone) {
+    int zeros = 0;
+    for (int i = 0; i < kWindow; i++) {
+        zeros = microphone[i] == 0 ? zeros + 1 : 0;
+        if (zeros >= kMostZeros) return false;
+    }
+    return true;
+}
+
 void YTMUKTVEchoRemove(YTMUKTVEcho *echo, const float *microphone, const float *song, float *output) {
     // Both are real, so one transform is enough
     Value values[kWindow], voice[kBins];
@@ -108,6 +120,7 @@ void YTMUKTVEchoRemove(YTMUKTVEcho *echo, const float *microphone, const float *
     transform(echo, values, false);
     memmove(echo->song[1], echo->song[0], (kTaps - 1) * sizeof(echo->song[0]));
     float power[kBins], echoPower[kBins];
+    bool learns = isComplete(microphone); // Otherwise it would learn that nothing is heard, and very surely
     for (int bin = 0; bin < kBins; bin++) {
         Value a = values[bin], b = conjf(values[(kWindow - bin) % kWindow]);
         Value recorded = 0.5f * (a + b);
@@ -118,13 +131,17 @@ void YTMUKTVEchoRemove(YTMUKTVEcho *echo, const float *microphone, const float *
             taps[i] = echo->song[i][bin];
             heard += conjf(echo->filter[bin][i]) * taps[i];
         }
+        // At first the filter can be very wrong, but then it isn't quieter without the song
+        if (powerOf(recorded - heard) > 2 * powerOf(recorded)) heard = 0;
         voice[bin] = recorded - heard;
         power[bin] = powerOf(voice[bin]);
         echoPower[bin] = powerOf(heard);
         // Where somebody sings, less can be learned about the room
         echo->power[bin] = 0.7f * echo->power[bin] + 0.3f * power[bin];
-        float weight = 1 / (echo->power[bin] + 1e-7f);
-        for (int i = 0; i < kTaps; i++) {
+        float played = 0;
+        for (int i = 0; i < kTaps; i++) played += powerOf(taps[i]) / kTaps;
+        float weight = 1 / (echo->power[bin] + kLeastPower * played + 1e-6f);
+        for (int i = 0; learns && i < kTaps; i++) {
             Value weighted = weight * taps[i];
             echo->vector[bin][i] = kMemory * echo->vector[bin][i] + weighted * conjf(recorded);
             for (int j = 0; j <= i; j++) echo->matrix[bin][i][j] = kMemory * echo->matrix[bin][i][j] + weighted * conjf(taps[j]);

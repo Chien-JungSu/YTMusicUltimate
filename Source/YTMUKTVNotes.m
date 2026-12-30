@@ -34,7 +34,7 @@ static const float kIsPitched = 0.8, kMayBePitched = 0.35; // With and without a
 
 enum { kSmooth = 1, kRange = 37 }; // Values on each side, and semitones around the middle of a note
 enum { kMinWave = 5, kMaxWave = 14, kWaves = 3 }; // Values from one end of a wave to the other, and how many make a vibrato
-static const float kTurn = 0.15, kMaxWaveSize = 2.3, kMaxDrift = 0.4; // Semitones
+static const float kTurn = 0.15, kMaxWaveSize = 1.8, kMaxDrift = 0.4; // Semitones, whole ones are quick notes
 static const float kNear = 2.2, kFar = 5; // Semitones
 static const float kChangeCost = 5, kSlideCost = 20; // Semitones times values, a singer may also slowly drift away
 enum { kStep = 3 }; // Values on each side of a change
