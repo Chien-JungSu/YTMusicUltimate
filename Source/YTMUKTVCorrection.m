@@ -450,13 +450,25 @@ static bool findSyllable(const Voice *voice, YTMUKTVNote note, int earliest, YTM
     return false;
 }
 
+// How many values the voice stays at a pitch from the start on
+static int lengthOfHold(const Voice *voice, int start, int end, float pitch) {
+    static const float kNear = 0.7, kRange = 2, kClearest = 0.8;
+    enum { kGap = 2 };
+    int length = 0;
+    for (int i = start, missing = 0; i < end && missing <= kGap; i++) {
+        missing = fabsf(pitchNear(pitch, kRange, kClearest, voice->slow, voice->values * kStep / 2, i) - pitch) < kNear ? 0 : missing + 1;
+        if (missing == 0) length = i + 1 - start;
+    }
+    return length;
+}
+
 // The voice often starts lower and a bit before the first note of a line, and the network leaves that out. Adds it to
 // the slide of the note, or returns true for a syllable of its own. The network may have a doubtful note there, which
 // is a syllable whose pitch it can't tell, or a breath. Earliest is where the note before it ends. Pitches are those of
 // the note.
 static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const float *pitches, const bool *isGap, const YTMUKTVNote *doubtful, YTMUKTVNote *syllable) {
-    enum { kMost = 30, kGap = 2, kFirst = 3, kHeld = 6 };
-    static const float kQuiet = 0.15, kLower = 1.5, kRange = 5.9, kFast = 1.5, kNear = 0.6, kSmallest = 0.7, kLowest = -7, kHighest = 1.5, kWhispered = -5;
+    enum { kMost = 30, kGap = 2, kFirst = 3, kHeld = 6, kLeastHeld = 10 };
+    static const float kQuiet = 0.15, kLower = 1.5, kRange = 5.9, kFast = 1.5, kNear = 0.6, kSmallest = 0.7, kLowest = -7, kHighest = 1.5, kWhispered = -5, kMostSlidden = 3.5;
     int length = note->end - note->start, before = 0, inside = note->slide;
     float path[kMost], level = levelAt(voice, note->start, note->start + MIN(15, length)), last = NAN;
     for (int i = 0; i < length && i < 6 && isnan(last); i++) if (!isGap[i]) last = pitches[i];
@@ -506,6 +518,17 @@ static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const 
     }
     if (isnan(from) || (before == 0 && fabsf(from) < 1)) return false;
     note->start -= before;
+    if (fabsf(from) > kMostSlidden || (before >= kLeastHeld && fabsf(from) > 1)) {
+        int held = lengthOfHold(voice, note->start, note->end, note->pitch + from);
+        if (held >= kLeastHeld && note->end - note->start - held >= kLeastHeld) {
+            // A syllable that the network didn't find. Nobody stays there on the way to a note.
+            *syllable = (YTMUKTVNote){note->start, note->start + held, rounded(note->pitch + from, voice->tuning)};
+            note->start += held;
+            note->slide = 0;
+            note->slideFrom = 0;
+            return true;
+        }
+    }
     if (fabsf(from) < kSmallest) {
         if (note->slide > 0) note->slide += before;
         return false;
