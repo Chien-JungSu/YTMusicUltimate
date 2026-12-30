@@ -460,9 +460,9 @@ static bool runJoint(const Stream *stream, const Stream *noteStream, float *valu
 
 #pragma mark - Input
 
-static void transform(float *real, float *imaginary) {
-    for (int i = 1, j = 0; i < kWindow; i++) {
-        int bit = kWindow / 2;
+static void transform(float *real, float *imaginary, int size) {
+    for (int i = 1, j = 0; i < size; i++) {
+        int bit = size / 2;
         for (; j & bit; bit /= 2) j ^= bit;
         j ^= bit;
         if (i >= j) continue;
@@ -473,10 +473,10 @@ static void transform(float *real, float *imaginary) {
         imaginary[i] = imaginary[j];
         imaginary[j] = value;
     }
-    for (int length = 2; length <= kWindow; length *= 2) {
+    for (int length = 2; length <= size; length *= 2) {
         for (int i = 0; i < length / 2; i++) {
             float cosine = cosf(2 * (float)M_PI * i / length), sine = -sinf(2 * (float)M_PI * i / length);
-            for (int first = i; first < kWindow; first += length) {
+            for (int first = i; first < size; first += length) {
                 int second = first + length / 2;
                 float x = real[second] * cosine - imaginary[second] * sine, y = real[second] * sine + imaginary[second] * cosine;
                 real[second] = real[first] - x;
@@ -505,7 +505,7 @@ static bool getBands(const Model *model, const float *samples, int count, float 
             real[i] = samples[index] * model->window[i];
             imaginary[i] = row + 1 < count ? samples[next] * model->window[i] : 0;
         }
-        transform(real, imaginary);
+        transform(real, imaginary, kWindow);
         for (int i = 0; i < kBins; i++) {
             int other = (kWindow - i) % kWindow;
             first[i] = 0.5f * hypotf(real[i] + real[other], imaginary[i] - imaginary[other]);
@@ -641,6 +641,77 @@ static long findNotes(const Model *model, float *input, int rows, const bool *is
     return found;
 }
 
+#pragma mark - Octaves
+
+// The network often thinks that falsetto is an octave lower, and is sure of that. But then every other overtone is missing.
+enum { kStep = 4, kSide = 24, kLooked = 1024, kSpectrum = 4096, kOvertones = 7, kMostLooks = 15 };
+static const float kHighestDoubtful = 76;
+
+static int compare(const void *first, const void *second) {
+    float a = *(const float *)first, b = *(const float *)second;
+    return a < b ? -1 : a > b;
+}
+
+static float medianOf(float *values, int count) {
+    qsort(values, count, sizeof(float), compare);
+    return count % 2 ? values[count / 2] : (values[count / 2 - 1] + values[count / 2]) / 2;
+}
+
+static float amplitudeAt(const float *spectrum, float bin) {
+    int middle = (int)lroundf(bin);
+    float highest = 1e-9f;
+    for (int i = middle - 3; i <= middle + 3; i++) if (i >= 0 && i < kSpectrum / 2) highest = fmaxf(highest, spectrum[i]);
+    return highest;
+}
+
+static float oddOf(YTMUKTVModelNote note, const float *samples, long length) {
+    if (note.pitch > kHighestDoubtful) return 0;
+    float *memory = malloc(3 * kSpectrum * sizeof(float));
+    if (!memory) return 0;
+    float *real = memory, *imaginary = real + kSpectrum, *spectrum = imaginary + kSpectrum;
+    float filter[2 * kSide + 1], sum = 0;
+    for (int i = -kSide; i <= kSide; i++) {
+        float x = (float)M_PI * i / kStep;
+        filter[i + kSide] = (i == 0 ? 1 : sinf(x) / x) * (0.5f + 0.5f * cosf((float)M_PI * i / (kSide + 1)));
+        sum += filter[i + kSide];
+    }
+    float first = note.start + 0.2f * (note.end - note.start), last = note.end - 0.15f * (note.end - note.start);
+    int looks = (int)ceilf((last - first) / 2);
+    looks = looks < 1 ? 1 : looks > kMostLooks ? kMostLooks : looks;
+    float levels[3][kMostLooks];
+    float lowest = 440 * exp2f((note.pitch - 69) / 12) * kSpectrum * kStep / YTMUKTVSampleRate; // Its frequency as a value of the spectrum
+    for (int look = 0; look < looks; look++) {
+        long middle = (long)((first + look * (last - first) / looks) * YTMUKTVEnvelopeStep);
+        memset(memory, 0, 2 * kSpectrum * sizeof(float));
+        for (int i = 0; i < kLooked; i++) {
+            long center = middle + (i - kLooked / 2) * kStep;
+            if (center < kSide || center + kSide >= length) continue;
+            float value = 0;
+            for (int j = 0; j <= 2 * kSide; j++) value += filter[j] * samples[center - kSide + j];
+            real[i] = value / sum * (0.5f - 0.5f * cosf(2 * (float)M_PI * i / (kLooked - 1)));
+        }
+        transform(real, imaginary, kSpectrum);
+        for (int i = 0; i < kSpectrum / 2; i++) spectrum[i] = hypotf(real[i], imaginary[i]);
+        // As exactly as an octave higher would be
+        float base = lowest, loudest = -1;
+        for (int i = -10; i <= 10; i++) {
+            float bin = lowest * exp2f(i * 0.07f / 12), loudness = 0;
+            for (int overtone = 2; overtone <= 6; overtone += 2) loudness += spectrum[(int)lroundf(bin * overtone) % (kSpectrum / 2)];
+            if (loudness <= loudest) continue;
+            loudest = loudness;
+            base = bin;
+        }
+        float decibels[kOvertones + 1];
+        for (int i = 1; i <= kOvertones; i++) decibels[i] = 20 * log10f(amplitudeAt(spectrum, i * base));
+        levels[0][look] = decibels[1] - decibels[2];
+        levels[1][look] = decibels[3] - (decibels[2] + decibels[4]) / 2;
+        levels[2][look] = decibels[5] - (decibels[4] + decibels[6]) / 2;
+    }
+    free(memory);
+    // The first one is also quiet for open vowels
+    return 0.25f * fmaxf(medianOf(levels[0], looks), -12) + 0.5f * fmaxf(medianOf(levels[1], looks), -25) + 0.25f * fmaxf(medianOf(levels[2], looks), -20);
+}
+
 long YTMUKTVModelRun(const float *weights, const float *samples, size_t count, bool (^isCancelled)(void), YTMUKTVModelNote *notes) {
     int rows = (int)count;
     if (rows < 8) return 0;
@@ -670,6 +741,7 @@ long YTMUKTVModelRun(const float *weights, const float *samples, size_t count, b
     free(memory);
     free(positions);
     free(starts);
+    for (long i = 0; i < result; i++) notes[i].odd = oddOf(notes[i], samples, (long)rows * YTMUKTVEnvelopeStep);
     return result;
 }
 
@@ -702,8 +774,35 @@ static float loudnessOf(YTMUKTVNote note, const float *loudness, size_t values) 
     return sqrtf(sum / (note.end - note.start));
 }
 
+// Below which nearly all of it is sung
+static float highestOf(const YTMUKTVModelNote *found, size_t count) {
+    enum { kPitches = 128 };
+    float lengths[kPitches] = {0}, total = 0, sum = 0;
+    for (size_t i = 0; i < count; i++) {
+        int pitch = (int)lroundf(found[i].pitch);
+        if (pitch < 0 || pitch >= kPitches) continue;
+        lengths[pitch] += found[i].end - found[i].start;
+        total += found[i].end - found[i].start;
+    }
+    for (int i = 0; i < kPitches; i++) {
+        sum += lengths[i];
+        if (sum >= 0.97f * total) return i;
+    }
+    return kPitches;
+}
+
+// How unlikely it is that a note is really an octave higher, by its overtones. INFINITY if they don't tell that.
+static float costOfHigher(YTMUKTVModelNote note, float highest) {
+    static const float kUsualOdd = -7.5, kOddWeight = 0.35, kMostCost = 4, kFalsetto = 5; // dB, per dB, and semitones above the highest
+    if (note.pitch > kHighestDoubtful || note.pitch + 12 > highest + kFalsetto) return INFINITY;
+    float cost = fmaxf(-kMostCost, fminf(kMostCost, (note.odd - kUsualOdd) * kOddWeight));
+    // Less certain for a short note, so that one can follow its neighbors
+    cost *= fminf(1.5f, sqrtf((note.end - note.start) / (0.2f * YTMUKTVEnvelopeRate)));
+    return cost < 0.99f * kMostCost ? cost : INFINITY;
+}
+
 size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float *loudness, size_t values, YTMUKTVNote *notes) {
-    static const float kJump = 0.15, kFreeJump = 2; // The cost of each semitone, and how far is free
+    static const float kJump = 0.4, kFreeJump = 2; // The cost of each semitone, and how far is free
     static const float kLeastShare = 0.05, kLowest = 36, kHighest = 90;
     static const float kQuiet = 0.1; // Of the typical loudness
     static const int32_t kBreak = 60, kShortest = 6; // Values
@@ -712,6 +811,7 @@ size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float
     uint8_t (*from)[3] = malloc(count * sizeof(*from));
     size_t result = 0;
     if (costs && from) {
+        float highest = highestOf(found, count);
         for (size_t i = 0; i < count; i++) {
             for (int octave = 0; octave < 3; octave++) {
                 float pitch = found[i].pitch + 12 * (octave - 1), share = found[i].shares[octave];
@@ -725,7 +825,9 @@ size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float
                     best = cost;
                     from[i][octave] = previous;
                 }
-                costs[i][octave] = isPossible ? best - logf(share + 1e-6f) : INFINITY;
+                float cost = isPossible ? -logf(share + 1e-6f) : INFINITY;
+                if (octave == 2) cost = fminf(cost, costOfHigher(found[i], highest));
+                costs[i][octave] = best + cost;
             }
         }
         int octave = 0;

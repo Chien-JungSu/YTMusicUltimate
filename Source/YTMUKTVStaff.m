@@ -6,12 +6,15 @@ static const double kBefore = 35, kAfter = 45; // Values next to a page that can
 static const double kPreview = 200; // Until a page after an interlude
 static const int kLeastOnPage = 20; // Of a note that started before it
 static const double kGradeDelay = 35, kGradeTime = 115; // The voice arrives a bit later
-static const CGFloat kStaffHeight = 78, kRowHeight = 16, kSpacing = 6;
+static const float kLeastRange = 14, kMostRange = 24, kEdge = 1.5; // Semitones
+static const double kMoveTime = 45;
+static const int kLineStep = 4; // Semitones, so that an octave has three
+static const CGFloat kStaffHeight = 78, kRowHeight = 16, kSpacing = 6, kNameWidth = 17;
 
 typedef struct {
     NSUInteger first, last; // Notes that can be seen
     double start; // Value
-    float middle; // Pitch
+    float lowest, highest, middle; // Pitches
 } Page;
 
 @interface YTMUKTVStaff ()
@@ -23,6 +26,30 @@ typedef struct {
 @end
 
 @implementation YTMUKTVStaff
+
+// Of all its notes, or without the few that are too far from the others to fit. Those are drawn at the edge.
+static void findPitches(Page *page, const YTMUKTVNote *notes) {
+    page->lowest = -INFINITY;
+    page->highest = INFINITY;
+    while (YES) {
+        float lowest = INFINITY, highest = -INFINITY, low = 0, high = 0;
+        for (NSUInteger i = page->first; i <= page->last; i++) {
+            if (notes[i].pitch < page->lowest || notes[i].pitch > page->highest) continue;
+            lowest = MIN(lowest, notes[i].pitch);
+            highest = MAX(highest, notes[i].pitch);
+        }
+        page->lowest = lowest;
+        page->highest = highest;
+        if (highest - lowest <= kMostRange - 2 * kEdge) return;
+        for (NSUInteger i = page->first; i <= page->last; i++) {
+            if (notes[i].pitch < lowest || notes[i].pitch > highest) continue;
+            if (notes[i].pitch < (lowest + highest) / 2) low += notes[i].end - notes[i].start;
+            else high += notes[i].end - notes[i].start;
+        }
+        if (low < high) page->lowest = lowest + 0.5;
+        else page->highest = highest - 0.5;
+    }
+}
 
 - (instancetype)initWithScore:(YTMUKTVScore *)score {
     self = [super init];
@@ -44,20 +71,35 @@ typedef struct {
             while (page.first > 0 && notes[page.first - 1].end > start - kBefore) page.first--;
             page.last = page.first;
             while (page.last + 1 < count && notes[page.last + 1].start < end + kAfter) page.last++;
-            float lowest = INFINITY, highest = -INFINITY;
-            for (NSUInteger i = page.first; i <= page.last; i++) {
-                lowest = MIN(lowest, notes[i].pitch);
-                highest = MAX(highest, notes[i].pitch);
-            }
-            page.middle = (lowest + highest) / 2;
-            range = MAX(range, highest - lowest);
+            findPitches(&page, notes);
+            range = MAX(range, page.highest - page.lowest);
             [pages appendBytes:&page length:sizeof(page)];
         }
         while (next < count && notes[next].end <= end) next++;
     }
     self.pages = pages;
-    self.range = MAX(12, MIN(22, range + 4));
+    self.range = MAX(kLeastRange, range + 2 * kEdge);
+    [self findMiddles:pages];
     return self;
+}
+
+// Only moves as far as it has to, so that high notes are also seen to be higher than those of other pages
+- (void)findMiddles:(NSMutableData *)data {
+    Page *pages = data.mutableBytes;
+    NSUInteger count = data.length / sizeof(Page);
+    float space = self.range / 2 - kEdge;
+    for (NSUInteger i = 0; i < count; i++) {
+        float lowest = pages[i].highest - space, highest = pages[i].lowest + space; // Of the middle
+        pages[i].middle = i == 0 ? (pages[i].lowest + pages[i].highest) / 2 : MAX(lowest, MIN(highest, pages[i - 1].middle));
+    }
+}
+
+// It is seen to move
+- (float)middleOfPage:(NSUInteger)index atValue:(double)value {
+    const Page *pages = self.pages.bytes;
+    if (index == 0) return pages[index].middle;
+    double shown = MAX(pages[index - 1].start + self.length, pages[index].start - kPreview), rest = 1 - MAX(0, MIN(1, (value - shown) / kMoveTime));
+    return pages[index].middle - (pages[index].middle - pages[index - 1].middle) * rest * rest * rest;
 }
 
 #pragma mark - Texts
@@ -198,8 +240,23 @@ static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
     [path stroke];
 }
 
+// At real pitches, those of C have their names
+- (void)drawLinesInRect:(CGRect)rect middle:(float)middle row:(CGFloat)row scale:(CGFloat)scale {
+    NSInteger key = self.score.key;
+    float half = CGRectGetHeight(rect) / row / 2 + 0.5;
+    for (int pitch = kLineStep * (int)ceilf((middle + key - half) / kLineStep); pitch <= middle + key + half; pitch += kLineStep) {
+        BOOL isC = pitch % 12 == 0;
+        CGFloat y = CGRectGetMidY(rect) - (pitch - key - middle) * row, x = CGRectGetMinX(rect) + kNameWidth * scale;
+        if (isC) {
+            NSAttributedString *name = textWith([NSString stringWithFormat:@"C%d", pitch / 12 - 1], 8.5 * scale, UIFontWeightSemibold, 0.55);
+            [name drawAtPoint:CGPointMake(CGRectGetMinX(rect), y - [name size].height / 2)];
+        }
+        [[UIColor colorWithWhite:1.0 alpha:isC ? 0.3 : 0.12] setFill];
+        [[UIBezierPath bezierPathWithRect:CGRectMake(x, y, CGRectGetMaxX(rect) - x, 1)] fill];
+    }
+}
+
 - (void)drawInRect:(CGRect)rect atTime:(NSTimeInterval)time scale:(CGFloat)scale {
-    enum { kLines = 8 };
     YTMUKTVScore *score = self.score;
     const Page *pages = self.pages.bytes;
     NSUInteger count = self.pages.length / sizeof(Page), index = 0;
@@ -217,21 +274,25 @@ static void drawSign(UIBezierPath *path, CGFloat x, CGFloat y, CGFloat scale) {
     CGContextRef context = UIGraphicsGetCurrentContext();
     CGContextSaveGState(context);
     CGContextClipToRect(context, CGRectInset(rect, -8 * scale, 0));
-    [[UIColor colorWithWhite:1.0 alpha:0.13] setFill];
-    CGFloat edge = 7 * scale, height = CGRectGetHeight(rect) - 2 * edge;
-    for (int i = 0; i < kLines; i++) [[UIBezierPath bezierPathWithRect:CGRectMake(CGRectGetMinX(rect), CGRectGetMinY(rect) + edge + i * height / (kLines - 1), CGRectGetWidth(rect), 1)] fill];
+    CGFloat edge = 7 * scale, height = CGRectGetHeight(rect) - 2 * edge, row = height / self.range;
+    float middle = [self middleOfPage:index atValue:value];
+    CGFloat (^yOf)(float) = ^CGFloat(float pitch) {
+        return MAX(CGRectGetMinY(rect) + 2, MIN(CGRectGetMaxY(rect) - 2, CGRectGetMidY(rect) - (pitch - middle) * row));
+    };
+    [self drawLinesInRect:CGRectInset(rect, 0, edge) middle:middle row:row scale:scale];
+    // The names stay visible next to the notes
+    rect.origin.x += kNameWidth * scale;
+    rect.size.width -= kNameWidth * scale;
+    CGContextClipToRect(context, CGRectMake(CGRectGetMinX(rect), CGRectGetMinY(rect), CGRectGetWidth(rect) + 8 * scale, CGRectGetHeight(rect)));
 
     if (isEmpty) {
         CGContextRestoreGState(context);
         return [self drawGradeInRect:rect atValue:value x:CGRectGetMidX(rect) scale:scale];
     }
 
-    CGFloat width = CGRectGetWidth(rect) / (self.length + kBefore + kAfter), row = height / self.range, thickness = MIN(9 * scale, MAX(5 * scale, row * 1.15));
+    CGFloat width = CGRectGetWidth(rect) / (self.length + kBefore + kAfter), thickness = MIN(9 * scale, MAX(5 * scale, row * 1.15));
     CGFloat (^xOf)(double) = ^CGFloat(double position) {
         return CGRectGetMinX(rect) + (position - page.start + kBefore) * width;
-    };
-    CGFloat (^yOf)(float) = ^CGFloat(float pitch) {
-        return MAX(CGRectGetMinY(rect) + 2, MIN(CGRectGetMaxY(rect) - 2, CGRectGetMidY(rect) - (pitch - page.middle) * row));
     };
 
     [[UIColor colorWithWhite:1.0 alpha:0.1] setFill];

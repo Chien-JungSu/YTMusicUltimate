@@ -16,6 +16,7 @@ typedef struct {
     int32_t start, end; // Values
     float pitch;
     float shares[3]; // How likely an octave lower, this one, and an octave higher is
+    float odd; // How loud its odd overtones are compared with the others, dB. An octave higher has only the others.
 } YTMUKTVModelNote;
 // Of one part. Samples are of one channel, up to 1, YTMUKTVEnvelopeStep for each value. Space for count notes.
 // Can be called on several threads. Returns -1 if there is no memory or it was cancelled.
