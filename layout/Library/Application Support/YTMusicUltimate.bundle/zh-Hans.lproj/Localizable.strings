@@ -197,6 +197,13 @@
 "KTV_HINT_WIRELESS" = "会用 iPhone 的麦克风收音，请把手机拿近一点。蓝牙延迟会自动修正，录完还可以微调。";
 "KTV_RECORD" = "开始录制";
 "KTV_SEPARATING" = "正在去除人声…";
+"KTV_MODEL" = "更准确的音高";
+"KTV_MODEL_DESC" = "OpenVPI 的 GAME 模型能更准确地找出原唱的音高。模型（46 MB）只需从作者的 GitHub 下载一次，且仅限非商业用途（CC BY-NC-SA 4.0）。";
+"KTV_MODEL_FAILED" = "无法下载模型";
+"KTV_MODEL_DOWNLOAD" = "下载";
+"KTV_MODEL_SKIP" = "暂不使用";
+"KTV_MODEL_LOADING" = "正在下载模型…";
+"KTV_FINDING_NOTES" = "正在分析音高…";
 "KTV_NO_MICROPHONE" = "无法使用麦克风";
 "KTV_NO_MICROPHONE_DESC" = "请在“设置”中允许 YouTube Music 使用麦克风。";
 "KTV_RECORDING_FAILED" = "无法开始录音";

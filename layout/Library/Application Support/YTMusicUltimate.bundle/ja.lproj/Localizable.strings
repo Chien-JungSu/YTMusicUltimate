@@ -197,6 +197,13 @@
 "KTV_HINT_WIRELESS" = "iPhoneのマイクで録音するので、近くで歌ってください。Bluetoothの遅延は自動で補正され、録音後に微調整できます。";
 "KTV_RECORD" = "録音を開始";
 "KTV_SEPARATING" = "ボーカルを除去中…";
+"KTV_MODEL" = "More accurate notes";
+"KTV_MODEL_DESC" = "GAME by OpenVPI finds the notes of the original singer much better. Its model (46 MB) is downloaded once from its authors on GitHub, and may only be used for non-commercial purposes (CC BY-NC-SA 4.0).";
+"KTV_MODEL_FAILED" = "The model couldn't be downloaded";
+"KTV_MODEL_DOWNLOAD" = "Download";
+"KTV_MODEL_SKIP" = "Without it";
+"KTV_MODEL_LOADING" = "Downloading the model…";
+"KTV_FINDING_NOTES" = "Finding the notes…";
 "KTV_NO_MICROPHONE" = "マイクを使用できません";
 "KTV_NO_MICROPHONE_DESC" = "「設定」でYouTube Musicにマイクの使用を許可してください。";
 "KTV_RECORDING_FAILED" = "録音を開始できませんでした";

@@ -9,6 +9,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ### Changed
 - "Download" in the menus of online songs saves the song like the other downloads of this tweak, without the note about Premium. It asks for a folder and works in the background, so what is playing goes on, and several songs can be chosen one after another. If a song can't be saved that way, it offers to open it in the player instead.
+- The notes of the original singer in karaoke mode are much more accurate: hardly any short high notes that nobody sings, long high notes that stay in their octave, one connected melody where several voices sing, and notes that start when they are heard. [GAME](https://github.com/openvpi/GAME), a neural network by Team OpenVPI, finds them on the device. Its model (46 MB, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)) is downloaded from its authors before the first song with pitch bars. Without it, they are found like before.
 
 ## 2026-12-29
 

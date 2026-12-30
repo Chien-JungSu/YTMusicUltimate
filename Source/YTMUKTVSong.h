@@ -45,11 +45,11 @@ typedef struct {
 
 // The same part without the vocals, and only the vocals. Takes a while. The completion isn't called if it
 // is cancelled, also by changing the part.
-- (void)separateWithProgress:(void (^)(float progress))progress completion:(void (^)(BOOL success))completion;
+- (void)separateWithProgress:(void (^)(float progress, BOOL isFindingNotes))progress completion:(void (^)(BOOL success))completion;
 - (void)cancelSeparation;
 @property (nonatomic, strong, readonly) NSData *music; // From the start to the end, nil if that changed
 @property (nonatomic, strong, readonly) NSData *vocals; // floats like loudness, from the start
-@property (nonatomic, strong, readonly) NSData *notes; // YTMUKTVNotes of the vocals, without the key below
+@property (nonatomic, strong, readonly) NSData *notes; // YTMUKTVNotes of the vocals, without the key below. Better ones with YTMUKTVModelFile.
 @property (nonatomic) float bestScore; // Of the whole song, NAN if there is none
 @property (nonatomic, readonly) BOOL isWhole; // Whether all lines are in the part
 

@@ -197,6 +197,13 @@
 "KTV_HINT_WIRELESS" = "The microphone of the iPhone is used, so hold it close to you. The delay of Bluetooth is corrected, and you can adjust it afterwards.";
 "KTV_RECORD" = "Start recording";
 "KTV_SEPARATING" = "Removing the vocals…";
+"KTV_MODEL" = "More accurate notes";
+"KTV_MODEL_DESC" = "GAME by OpenVPI finds the notes of the original singer much better. Its model (46 MB) is downloaded once from its authors on GitHub, and may only be used for non-commercial purposes (CC BY-NC-SA 4.0).";
+"KTV_MODEL_FAILED" = "The model couldn't be downloaded";
+"KTV_MODEL_DOWNLOAD" = "Download";
+"KTV_MODEL_SKIP" = "Without it";
+"KTV_MODEL_LOADING" = "Downloading the model…";
+"KTV_FINDING_NOTES" = "Finding the notes…";
 "KTV_NO_MICROPHONE" = "The microphone can't be used";
 "KTV_NO_MICROPHONE_DESC" = "Allow YouTube Music to use the microphone in Settings.";
 "KTV_RECORDING_FAILED" = "Couldn't start recording";

@@ -1,5 +1,6 @@
 #import "YTMUKTVSong.h"
 #import "YTMUKTVKey.h"
+#import "YTMUKTVModelFile.h"
 #import "YTMUKTVScore.h"
 #import "YTMUVocalsStream.h"
 #import <AVFoundation/AVFoundation.h>
@@ -31,6 +32,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 @property (nonatomic, strong) NSData *music;
 @property (nonatomic, strong) NSData *vocals;
 @property (nonatomic, strong) NSData *notes;
+@property (nonatomic) BOOL hasModelNotes;
 @property (nonatomic, strong) NSData *voicedTimes; // How many values of the vocals before each one are voices
 @property (nonatomic) NSUInteger separation; // The last one that was started
 @property (atomic) NSUInteger cancelledSeparations; // All up to this one
@@ -219,8 +221,9 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     self.cancelledSeparations = self.separation;
 }
 
-- (void)separateWithProgress:(void (^)(float))progress completion:(void (^)(BOOL))completion {
-    if (self.music) return completion(YES);
+- (void)separateWithProgress:(void (^)(float, BOOL))progress completion:(void (^)(BOOL))completion {
+    NSData *weights = YTMUKTVScore.isOn ? YTMUKTVModelFile.weights : nil;
+    if (self.music && (!weights || self.hasModelNotes)) return completion(YES);
     [self cancelSeparation];
     NSUInteger separation = ++self.separation;
     NSURL *file = [self.directory URLByAppendingPathComponent:[NSString stringWithFormat:@"music%lu.pcm", (unsigned long)separation]];
@@ -231,17 +234,29 @@ static const int kFrameSize = 2 * sizeof(int16_t);
         BOOL (^isCancelled)(void) = ^BOOL {
             return self.cancelledSeparations >= separation;
         };
-        NSData *music = [self musicFrom:start to:end of:samples file:file isCancelled:isCancelled progress:progress];
+        NSData *music = [self musicFrom:start to:end of:samples file:file isCancelled:isCancelled progress:^(float value) {
+            progress(value, NO);
+        }];
         size_t frames = music.length / kFrameSize, count = frames / YTMUKTVEnvelopeStep;
         NSMutableData *vocals = [NSMutableData dataWithLength:count * sizeof(float)];
         if (count > 0) YTMUKTVGetLoudness((const int16_t *)samples.bytes + 2 * start, music.bytes, 2, frames, vocals.mutableBytes);
-        NSData *notes = count > 0 ? YTMUKTVNotesOf((const int16_t *)samples.bytes + 2 * start, music.bytes, frames, isCancelled) : nil;
+        NSData *notes;
+        if (count > 0 && weights) {
+            notes = YTMUKTVModelNotesOf(weights, (const int16_t *)samples.bytes + 2 * start, music.bytes, frames, isCancelled, ^(float value) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!isCancelled()) progress(value, YES);
+                });
+            });
+        }
+        BOOL hasModelNotes = notes != nil;
+        if (count > 0 && !notes && !isCancelled()) notes = YTMUKTVNotesOf((const int16_t *)samples.bytes + 2 * start, music.bytes, frames, isCancelled);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.cancelledSeparations >= separation) return;
             if (count == 0) return completion(NO);
             self.music = music;
             self.vocals = vocals;
             self.notes = notes;
+            self.hasModelNotes = hasModelNotes;
             [self findVoices];
             completion(YES);
         });

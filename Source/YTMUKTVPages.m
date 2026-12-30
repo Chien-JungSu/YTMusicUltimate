@@ -2,7 +2,9 @@
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVLayout.h"
+#import "YTMUKTVModelFile.h"
 #import "YTMUGlass.h"
+#import "YTMUOfflineMode.h"
 #import "YTMUPlayerIcons.h"
 #import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
@@ -766,19 +768,62 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     [self.view endEditing:YES];
     [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL isGranted) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            isGranted ? [self separate] : [self showAlert:LOC(@"KTV_NO_MICROPHONE") text:LOC(@"KTV_NO_MICROPHONE_DESC") hasSettings:YES];
+            isGranted ? [self getModel] : [self showAlert:LOC(@"KTV_NO_MICROPHONE") text:LOC(@"KTV_NO_MICROPHONE_DESC") hasSettings:YES];
         });
     }];
 }
 
-- (void)separate {
+// Asks once after each launch
+- (void)getModel {
+    static BOOL isUnwanted;
+    if (!YTMUKTVScore.isOn || isUnwanted || YTMUKTVModelFile.weights) return [self separate];
+    [self askForModel:LOC(@"KTV_MODEL") skip:^{
+        isUnwanted = YES;
+    }];
+}
+
+- (void)askForModel:(NSString *)title skip:(void (^)(void))skip {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:LOC(@"KTV_MODEL_DESC") preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *download = [UIAlertAction actionWithTitle:LOC(@"KTV_MODEL_DOWNLOAD") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [self downloadModel:skip];
+    }];
+    [alert addAction:download];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"KTV_MODEL_SKIP") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        skip();
+        [self separate];
+    }]];
+    alert.preferredAction = download;
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)downloadModel:(void (^)(void))skip {
+    if (YTMUOfflineMode.isOffline) return [self askForModel:LOC(@"KTV_MODEL_FAILED") skip:skip];
+    [self startPreparing:LOC(@"KTV_MODEL_LOADING")];
+    __weak YTMUKTVPreparePage *weakSelf = self;
+    [YTMUKTVModelFile downloadWithProgress:^(float progress) {
+        [weakSelf showProgress:progress of:LOC(@"KTV_MODEL_LOADING")];
+    } completion:^(BOOL success) {
+        YTMUKTVPreparePage *page = weakSelf;
+        if (!page.isSeparating) return;
+        if (success) return [page separate];
+        [page stopPreparing];
+        [page update];
+        [page askForModel:LOC(@"KTV_MODEL_FAILED") skip:skip];
+    }];
+}
+
+- (void)startPreparing:(NSString *)text {
     self.isSeparating = YES;
     self.recordButton.enabled = NO;
     [UIApplication sharedApplication].idleTimerDisabled = YES;
-    [self showProgress:0 of:LOC(@"KTV_SEPARATING")];
+    [self showProgress:0 of:text];
+}
+
+- (void)separate {
+    [self startPreparing:LOC(@"KTV_SEPARATING")];
     __weak YTMUKTVPreparePage *weakSelf = self;
-    [self.song separateWithProgress:^(float progress) {
-        [weakSelf showProgress:progress of:LOC(@"KTV_SEPARATING")];
+    [self.song separateWithProgress:^(float progress, BOOL isFindingNotes) {
+        [weakSelf showProgress:progress of:LOC(isFindingNotes ? @"KTV_FINDING_NOTES" : @"KTV_SEPARATING")];
     } completion:^(BOOL success) {
         success ? [weakSelf prepareKey] : [weakSelf endPreparing:LOC(@"VOCALS_FAILED")];
     }];
