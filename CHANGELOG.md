@@ -27,6 +27,8 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The lines on that page can be moved by holding and dragging them, and deleted with a swipe to the left. Several can be selected to delete them or clear their times. All of it can be undone.
 
 ### Fixed
+- A syllable at the start of a line that the original singer whispers, or that goes up from far below, is a line that leads up to the first note. Before, it had no note at all, or one with a pitch that nobody sings. Short and low syllables there that were missing got a note too.
+- Singing that starts more than half an octave below a note is no longer taken for the octave above it, which made the whole note wrong.
 - Titles that are too long for their buttons get smaller instead of being cut off, such as "Shuffle" on the page with the offline songs.
 - 君 is read きみ in lyrics, unless a name is before it, and 時 is read とき, unless a number is before it. The system often read them くん and じ.
 - About 130 more words are read like in songs and not in a formal way, such as 宝物 (たからもの), 夜風 (よかぜ) and 台詞 (せりふ).

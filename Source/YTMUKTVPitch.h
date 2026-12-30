@@ -26,6 +26,8 @@ typedef struct {
     float slideFrom;
     bool isDoubtful; // Quiet, and perhaps only a breath. Only between YTMUKTVModelJoin and YTMUKTVCorrectNotes.
 } YTMUKTVNote;
+// Where the voice is expected at this value, which is in the middle of the slide during it
+float YTMUKTVPitchAt(YTMUKTVNote note, int value);
 // Of the original singer. Returns how many there are, notes has space for count / 6 + 1.
 size_t YTMUKTVFindNotes(const float *pitches, const float *loudness, const bool *starts, size_t count, YTMUKTVNote *notes);
 

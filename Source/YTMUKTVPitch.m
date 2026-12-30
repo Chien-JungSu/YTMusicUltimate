@@ -236,12 +236,26 @@ static Tolerance toleranceOf(const YTMUKTVNote *notes, size_t noteCount, size_t 
     return result;
 }
 
+float YTMUKTVPitchAt(YTMUKTVNote note, int value) {
+    return note.pitch + (value < note.start + note.slide ? note.slideFrom / 2 : 0);
+}
+
 static void getDifferences(YTMUKTVNote note, float key, const float *pitches, int count, int later, int length, float *differences) {
-    for (int i = 0; i < length; i++) {
-        int value = note.start + i + later;
-        differences[i] = value >= 0 && value < count ? YTMUKTVPitchDifference(pitches[value], note.pitch + key) : NAN;
-        // The octave shouldn't change within a note
-        if (i > 0 && !isnan(differences[i - 1]) && fabsf(differences[i] - differences[i - 1]) > 8) differences[i] += differences[i] < 0 ? 12 : -12;
+    for (int first = 0, end; first < length; first = end + 1) {
+        float sum = 0;
+        for (end = first; end < length; end++) {
+            int value = note.start + end + later;
+            float middle = YTMUKTVPitchAt(note, note.start + end) - note.pitch;
+            differences[end] = value >= 0 && value < count ? middle + YTMUKTVPitchDifference(pitches[value], note.pitch + middle + key) : NAN;
+            if (isnan(differences[end])) break;
+            // The octave shouldn't change within a note
+            if (end > first && fabsf(differences[end] - differences[end - 1]) > 8) differences[end] += differences[end] < differences[end - 1] ? 12 : -12;
+            sum += differences[end] - middle;
+        }
+        if (end == first) continue;
+        // The one that fits most of it. Who starts far below the note is closer to the octave above it for a moment.
+        float octave = 12 * roundf(sum / (end - first) / 12);
+        for (int i = first; i < end && octave != 0; i++) differences[i] -= octave;
     }
 }
 

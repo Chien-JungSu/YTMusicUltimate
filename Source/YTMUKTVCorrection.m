@@ -38,6 +38,8 @@ static float medianOf(const float *values, int count, float *space) {
 
 #pragma mark - Pitch
 
+static const float kClear = 0.55;
+
 static float productOf(const float *a, const float *b) {
     // Eight at once, the compiler isn't allowed to do that by itself
     float sums[8] = {0}, sum = 0;
@@ -46,9 +48,9 @@ static float productOf(const float *a, const float *b) {
     return sum;
 }
 
-// The pitch at one value close to that of the note, so other octaves don't matter. NAN if it isn't clear.
-static float pitchNear(float note, float range, const float *samples, size_t count, size_t value) {
-    static const float kRate = YTMUKTVSampleRate / 2, kLeast = 0.55;
+// The pitch at one value close to that of the note, so other octaves don't matter. NAN if it isn't clear, which is up to 1.
+static float pitchNear(float note, float range, float clear, const float *samples, size_t count, size_t value) {
+    static const float kRate = YTMUKTVSampleRate / 2;
     int shortest = kRate / (440 * exp2f((note + range - 69) / 12)) - 1, longest = ceilf(kRate / (440 * exp2f((note - range - 69) / 12))) + 2;
     if (shortest < 1 || longest >= kMaxPeriod) return NAN;
     long start = (long)((value + 0.5) * kStep / 2) - (kCompared + longest) / 2;
@@ -62,7 +64,7 @@ static float pitchNear(float note, float range, const float *samples, size_t cou
         if (period > shortest && period < longest && (best == 0 || likeness[period] > likeness[best])) best = period;
     }
     float before = likeness[best - 1], value2 = likeness[best], after = likeness[best + 1], curve = before - 2 * value2 + after;
-    if (value2 < kLeast || value2 < before || value2 < after) return NAN;
+    if (value2 < clear || value2 < before || value2 < after) return NAN;
     float offset = curve < 0 ? 0.5f * (before - after) / curve : 0;
     return 69 + 12 * log2f(kRate / (best + offset) / 440);
 }
@@ -417,18 +419,50 @@ static float levelAt(const Voice *voice, int start, int end) {
     return levelOf(voice->samples, 0, (YTMUKTVNote){start, end});
 }
 
+// A whispered syllable goes on until the note, but there always is a moment of silence after a breath
+static bool isWhispered(const Voice *voice, int start, int end, float level) {
+    static const float kQuiet = 0.15;
+    enum { kLook = 3 };
+    for (int i = start; i + kLook <= end; i++) if (levelAt(voice, i, i + kLook) < kQuiet * level) return false;
+    return true;
+}
+
+// A loud syllable with a break after it, if the network didn't find it. Earliest is where it can start.
+static bool findSyllable(const Voice *voice, YTMUKTVNote note, int earliest, YTMUKTVNote *syllable) {
+    enum { kMost = 45, kShortest = 8 };
+    static const float kQuiet = 0.5, kClearest = 0.8, kLower = 3.5, kRange = 9.5, kFast = 0.8, kHeld = 1.5;
+    float pitches[kMost], space[kMost], last = NAN, low = 0, high = 0, level = levelAt(voice, note.start, MIN(note.start + 15, (int)voice->values)); // Also after a short note
+    int first = MAX(earliest, note.start - kMost), found = 0;
+    for (int i = first; i <= note.start; i++) {
+        float pitch = i == note.start || levelAt(voice, i, i + 1) < kQuiet * level ? NAN : pitchNear(note.pitch - kLower, kRange, kClearest, voice->slow, voice->values * kStep / 2, i);
+        if (found > 0 && !(fabsf(pitch - last) < kFast)) {
+            if (found >= kShortest && high - low < kHeld) {
+                *syllable = (YTMUKTVNote){i - found, i, rounded(medianOf(pitches, found, space), voice->tuning)};
+                return true;
+            }
+            found = 0;
+        }
+        if (isnan(pitch)) continue;
+        low = found > 0 ? fminf(low, pitch) : pitch;
+        high = found > 0 ? fmaxf(high, pitch) : pitch;
+        pitches[found++] = last = pitch;
+    }
+    return false;
+}
+
 // The voice often starts lower and a bit before the first note of a line, and the network leaves that out. Adds it to
-// the slide of the note, or returns true for a syllable of its own, if the network has a doubtful note there that the
-// voice comes from. A breath has no pitch. Earliest is where the note before it ends. Pitches are those of the note.
+// the slide of the note, or returns true for a syllable of its own. The network may have a doubtful note there, which
+// is a syllable whose pitch it can't tell, or a breath. Earliest is where the note before it ends. Pitches are those of
+// the note.
 static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const float *pitches, const bool *isGap, const YTMUKTVNote *doubtful, YTMUKTVNote *syllable) {
-    enum { kMost = 30, kGap = 2, kFirst = 3 };
-    static const float kQuiet = 0.15, kLower = 1.5, kRange = 5.9, kFast = 1.5, kNear = 0.6, kSmallest = 0.7, kLowest = -7, kHighest = 1.5;
+    enum { kMost = 30, kGap = 2, kFirst = 3, kHeld = 6 };
+    static const float kQuiet = 0.15, kLower = 1.5, kRange = 5.9, kFast = 1.5, kNear = 0.6, kSmallest = 0.7, kLowest = -7, kHighest = 1.5, kWhispered = -5;
     int length = note->end - note->start, before = 0, inside = note->slide;
     float path[kMost], level = levelAt(voice, note->start, note->start + MIN(15, length)), last = NAN;
     for (int i = 0; i < length && i < 6 && isnan(last); i++) if (!isGap[i]) last = pitches[i];
     for (int i = 1, missing = 0; i <= kMost && note->start - i > earliest + 1; i++) {
         int value = note->start - i;
-        float pitch = levelAt(voice, value, value + 1) < kQuiet * level ? NAN : pitchNear(note->pitch - kLower, kRange, voice->slow, voice->values * kStep / 2, value);
+        float pitch = levelAt(voice, value, value + 1) < kQuiet * level ? NAN : pitchNear(note->pitch - kLower, kRange, kClear, voice->slow, voice->values * kStep / 2, value);
         if (!isnan(last) && fabsf(pitch - last) > (missing > 0 ? kRange : kFast)) pitch = NAN;
         path[i - 1] = pitch;
         missing = isnan(pitch) ? missing + 1 : 0;
@@ -445,15 +479,30 @@ static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const 
         inside = i + 1 - kFirst;
         break;
     }
-    if (length < kFirst || (before == 0 && inside < 5)) return false;
+    if (length < kFirst) return false;
     float space[kMost], first[kFirst];
     for (int i = 0; i < kFirst; i++) first[i] = i < before ? path[before - 1 - i] : isGap[i - before] ? NAN : pitches[i - before];
     float from = medianOf(first, kFirst, space) - note->pitch;
+    if (doubtful && doubtful->end > note->start - kLegato && isWhispered(voice, doubtful->start, note->start, level)) {
+        // It has no pitch, only the way from there to the note
+        note->slideFrom = from < -1 ? fminf(from, kWhispered) : 0;
+        note->slide = note->start - doubtful->start + inside;
+        note->start = doubtful->start;
+        return false;
+    }
+    if (before == 0 && inside < 5) return findSyllable(voice, *note, earliest + kPause, syllable);
     if (before > 0 && (isnan(from) || from < kLowest || from > kHighest)) return false; // Not the same voice
     if (before > kFirst && from < -1 && doubtful && doubtful->start < note->start - before && doubtful->end > note->start - before) {
-        float pitch = rounded(medianOf(path, (before + 1) / 2, space), voice->tuning); // It starts creaky
-        *syllable = (YTMUKTVNote){doubtful->start, note->start, pitch};
-        return pitch < note->pitch;
+        float low = INFINITY, high = -INFINITY;
+        for (int i = 0; i < kHeld && i < before; i++) {
+            low = fminf(low, path[before - 1 - i]);
+            high = fmaxf(high, path[before - 1 - i]);
+        }
+        if (high - low < kSmallest && before >= kHeld) {
+            *syllable = (YTMUKTVNote){doubtful->start, note->start, rounded(medianOf(path, (before + 1) / 2, space), voice->tuning)}; // It starts creaky
+            return true;
+        }
+        before = note->start - doubtful->start; // All of it is on the way
     }
     if (isnan(from) || (before == 0 && fabsf(from) < 1)) return false;
     note->start -= before;
@@ -508,7 +557,7 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             for (int i = 0; i < stretch.count; i++) stretch.pitches[i] = NAN;
             for (int i = 0; i < found; i++) {
                 YTMUKTVNote note = notes[first + i];
-                for (int j = note.start; j < note.end && j < (int)values; j++) stretch.pitches[j - start] = pitchNear(note.pitch, 3, slow, half, j);
+                for (int j = note.start; j < note.end && j < (int)values; j++) stretch.pitches[j - start] = pitchNear(note.pitch, 3, kClear, slow, half, j);
                 local[i] = (YTMUKTVNote){note.start - start, MIN(note.end - start, stretch.count), note.pitch};
             }
             if (stretch.count <= 0 || !smooth(&stretch, space)) {
@@ -554,7 +603,6 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             if (!addStart(&voice, line, earliest, stretch.pitches + offset, stretch.isGap + offset, isBefore ? doubtful + doubt : NULL, &syllable)) continue;
             memmove(line + 1, line, (result++ - before) * sizeof(YTMUKTVNote));
             *line = syllable;
-            doubt++;
         }
     }
     free(slow);

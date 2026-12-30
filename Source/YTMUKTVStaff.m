@@ -350,26 +350,34 @@ static UIBezierPath *slidePath(YTMUKTVNote note, CGFloat start, CGPoint end, CGF
         }
     }
 
-    // The voice in the octave of the closest note
+    // The voice in the octave of the closest notes
     UIBezierPath *line = [UIBezierPath bezierPath];
     line.lineWidth = 2 * scale;
     line.lineCapStyle = kCGLineCapRound;
     line.lineJoinStyle = kCGLineJoinRound;
     const float *pitches = score.pitches;
     CGPoint last = CGPointZero;
-    float lastPitch = NAN;
+    float lastPitch = NAN, octave = 0;
     NSUInteger note = page.first;
     NSInteger firstValue = MAX(0, (NSInteger)(page.start - kBefore)), end = MIN(heard, (NSInteger)(page.start + self.length + kAfter));
-    for (NSInteger i = firstValue; i < end; i++) {
-        while (note < page.last && i > (score.notes[note].end + score.notes[note + 1].start) / 2) note++;
+    for (NSInteger i = firstValue, runEnd = firstValue; i < end; i++) {
         if (isnan(pitches[i])) {
             lastPitch = NAN;
             continue;
         }
+        if (i >= runEnd) {
+            // The same octave until the next break or jump, the one that fits most of it
+            float sum = 0;
+            for (runEnd = i; runEnd < end && !isnan(pitches[runEnd]) && (runEnd == i || fabsf(pitches[runEnd] - pitches[runEnd - 1]) <= 5); runEnd++) {
+                while (note < page.last && runEnd > (score.notes[note].end + score.notes[note + 1].start) / 2) note++;
+                sum += YTMUKTVPitchAt(score.notes[note], (int)runEnd) + score.key - pitches[runEnd];
+            }
+            octave = 12 * roundf(sum / (runEnd - i) / 12);
+        }
         // Without the noise of single values
         float pitch = pitches[i];
         if (i > 0 && i + 1 < (NSInteger)score.count && fabsf(pitches[i - 1] - pitch) < 1 && fabsf(pitches[i + 1] - pitch) < 1) pitch = (pitches[i - 1] + pitch + pitches[i + 1]) / 3;
-        pitch = score.notes[note].pitch + YTMUKTVPitchDifference(pitch - score.key, score.notes[note].pitch);
+        pitch += octave - score.key;
         last = CGPointMake(xOf(i + 0.5), yOf(pitch));
         if (isnan(lastPitch) || fabsf(pitch - lastPitch) > 5) [line moveToPoint:last];
         else [line addLineToPoint:last];
