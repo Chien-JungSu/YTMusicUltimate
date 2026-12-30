@@ -17,9 +17,10 @@ extern NSNotificationName const YTMUJapaneseDidChange;
 @end
 
 // Readings of Japanese lyrics. Words are read by the system, except for
-// 1. readings in the lyrics, 運命(さだめ)
-// 2. readings chosen by the user
-// 3. common words that are usually read in another way in songs
+// 1. readings chosen by the user for a single place, as [location, word, reading]
+// 2. readings in the lyrics, 運命(さだめ)
+// 3. other readings chosen by the user
+// 4. common words that are usually read in another way in songs
 // All methods must be called on the main thread.
 @interface YTMUJapanese : NSObject
 // Chosen on the page with the lyrics, for everything that shows them
@@ -28,7 +29,7 @@ extern NSNotificationName const YTMUJapaneseDidChange;
 + (NSString *)withUsualKanji:(NSString *)text; // For ones that only look the same
 + (BOOL)isJapanese:(NSString *)text; // Of a whole song, a single line may have only kanji
 + (BOOL)isRomanized:(NSString *)text; // Japanese that is written only in romaji
-+ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)line readings:(NSDictionary<NSString *, NSString *> *)readings;
++ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)line readings:(NSDictionary<NSString *, NSString *> *)readings single:(NSArray<NSArray *> *)single;
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words;
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words line:(NSString *)line; // nil if the line looks the same
 + (NSString *)hiraganaFrom:(NSString *)text; // Of katakana and romaji, nil if something else is left

@@ -209,7 +209,9 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 }
 
 + (NSArray<YTMUJapaneseWord *> *)words {
-    if (!currentWords) currentWords = [YTMUJapanese wordsOfLine:self.line readings:lyrics.readings];
+    if (currentWords) return currentWords;
+    BOOL isPause = [self textAtIndex:currentIndex].length == 0;
+    currentWords = isPause ? [YTMUJapanese wordsOfLine:kPause readings:nil single:nil] : [lyrics wordsOfLine:currentIndex];
     return currentWords;
 }
 

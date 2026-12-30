@@ -110,6 +110,7 @@
 "FURIGANA" = "振假名";
 "ROMAJI" = "羅馬拼音";
 "EDIT_READING" = "修改讀音";
+"READING_HERE" = "只改這一個";
 "READING_THIS_SONG" = "只套用到這首歌";
 "READING_ALL_SONGS" = "套用到所有歌曲";
 "READING_INVALID" = "請用假名或羅馬拼音輸入讀音";

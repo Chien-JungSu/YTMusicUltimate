@@ -21,6 +21,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - Shared lyrics and lyrics videos show GitHub's logo and the name of this repository at the bottom instead of those of YouTube Music.
 - The links in the settings are separate for this version, with [Threads](https://www.threads.com/@kyabetsu1010) for updates, a [report form in Chinese](https://forms.gle/ijcozFzYge9278S5A) and [GitHub Issues](https://github.com/Chien-JungSu/YTMusicUltimate/issues) for problems, and for the original authors.
 - Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
+- A corrected reading can also be used only for that one word, if the same word is read differently in other lines of the song.
 - Karaoke mode leaves out lines that only have signs like ♪.
 - The count-in of karaoke mode ends early enough before the first line is really sung, also if that isn't on a beat. In fast songs, only every second beat is counted.
 

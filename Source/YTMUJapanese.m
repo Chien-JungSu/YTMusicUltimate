@@ -480,9 +480,22 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return longest;
 }
 
-+ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)originalLine readings:(NSDictionary<NSString *, NSString *> *)readings {
++ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)originalLine readings:(NSDictionary<NSString *, NSString *> *)readings single:(NSArray<NSArray *> *)single {
     NSMutableString *line = [originalLine mutableCopy];
     NSMutableArray<NSArray *> *fixed = [[self takeReadingsFromLine:line] mutableCopy];
+    for (NSArray *reading in single) {
+        NSString *word = reading[1];
+        NSRange range = NSMakeRange([reading[0] unsignedIntegerValue], word.length);
+        if (range.location >= line.length || range.length > line.length - range.location || ![[line substringWithRange:range] isEqualToString:word]) continue;
+        for (NSUInteger i = fixed.count; i-- > 0;) {
+            NSRange other = NSMakeRange([fixed[i][0] unsignedIntegerValue], [fixed[i][1] unsignedIntegerValue]);
+            if (NSIntersectionRange(range, other).length > 0) [fixed removeObjectAtIndex:i];
+        }
+        [fixed addObject:@[@(range.location), @(range.length), reading[2]]];
+    }
+    [fixed sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
+        return [a[0] compare:b[0]];
+    }];
 
     NSUInteger index = 0;
     NSUInteger given = 0; // Next one of those that were in the line

@@ -1,4 +1,5 @@
 #import "YTMUOfflineLibrary.h"
+#import "YTMUJapanese.h"
 
 extern NSString *const YTMULyricsDidSave; // The object is the name of the song, or the ID of the video if it isn't saved
 extern NSString *const YTMULyricsDidMove; // The object are the lyrics whose offset changed, others of the same song have to be reloaded
@@ -13,6 +14,7 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @property (nonatomic) NSTimeInterval time; // With the offset
 @property (nonatomic) NSTimeInterval savedTime; // Without it
 @property (nonatomic, copy) NSString *text;
+@property (nonatomic, copy) NSArray<NSArray *> *readings; // That the user only chose here, see YTMUJapanese
 @end
 
 // What lyrics are for, a saved song or one that the app plays
@@ -31,8 +33,9 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @property (nonatomic, readonly) BOOL isSynced; // Otherwise the times mean nothing
 @property (nonatomic) NSTimeInterval offset; // Added to all times by the user, saved with the lyrics
 @property (nonatomic, readonly) BOOL isJapanese;
-// Chosen by the user, for this song or for all. See YTMUJapanese.
-@property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *readings;
+- (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line;
+// Readings chosen by the user
+- (BOOL)setReading:(NSString *)reading forWord:(NSString *)word at:(NSUInteger)location ofLine:(NSInteger)line; // Only there, nil removes it
 - (BOOL)setReading:(NSString *)reading forWord:(NSString *)word; // nil removes it, also for all songs
 - (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word;
 - (instancetype)reloaded; // With the current readings

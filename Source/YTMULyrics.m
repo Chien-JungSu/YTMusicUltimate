@@ -19,6 +19,9 @@ static const NSTimeInterval kMaxOffset = 600;
 
 // Readings are lines like [ytmu-reading:運命=さだめ] in the lyrics, or in the settings for all songs
 static NSString *const kReadingTag = @"[ytmu-reading:";
+// Only of one word, [ytmu-reading-here:0:2:運命=さだめ:line], with the number of lines before it that are the same
+// and the place in the line. So it stays right if other lines are changed.
+static NSString *const kSingleReadingTag = @"[ytmu-reading-here:";
 static NSString *const kReadingsKey = @"YTMUltimateLyricsReadings";
 
 static NSString *const kOffsetTag = @"[ytmu-offset:"; // In seconds
@@ -31,6 +34,10 @@ static NSUInteger foundCount;
 static void (^downloadCompletion)(NSUInteger, BOOL);
 
 @implementation YTMULyricsLine
+@end
+
+@interface YTMULyrics ()
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *readings; // For this song or for all
 @end
 
 #pragma mark - Matching
@@ -571,14 +578,55 @@ static NSTimeInterval durationOfFile(NSURL *url) {
 
 // Instead of the lines that start with the tag, nil only removes them
 - (BOOL)saveLine:(NSString *)newLine forTag:(NSString *)tag {
+    return [self saveLine:newLine insteadOf:^BOOL(NSString *line) {
+        return [line hasPrefix:tag];
+    }];
+}
+
+- (BOOL)saveLine:(NSString *)newLine insteadOf:(BOOL (^)(NSString *line))isReplaced {
     NSString *text = [NSString stringWithContentsOfURL:self.url encoding:NSUTF8StringEncoding error:nil];
     if (!text) return NO;
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
-        if (![line hasPrefix:tag]) [lines addObject:line];
+        if (!isReplaced(line)) [lines addObject:line];
     }
     if (newLine) [lines addObject:newLine];
     return [[lines componentsJoinedByString:@"\n"] writeToURL:self.url atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+// Number, location, word, reading and text of the line, or nil
+static NSArray<NSString *> *singleReading(NSString *line) {
+    if (![line hasPrefix:kSingleReadingTag]) return nil;
+    static NSRegularExpression *expression;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        expression = [NSRegularExpression regularExpressionWithPattern:@"^(\\d+):(\\d+):([^=]+)=([^:]+):(.+)\\]\\s*$" options:0 error:nil];
+    });
+    line = [line substringFromIndex:kSingleReadingTag.length];
+    NSTextCheckingResult *match = [expression firstMatchInString:line options:0 range:NSMakeRange(0, line.length)];
+    if (!match) return nil;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSUInteger i = 1; i <= 5; i++) [parts addObject:[line substringWithRange:[match rangeAtIndex:i]]];
+    return parts;
+}
+
+- (void)addSingleReadings:(NSArray<NSArray<NSString *> *> *)readings {
+    if (readings.count == 0) return;
+    NSMutableDictionary<NSString *, NSNumber *> *counts = [NSMutableDictionary dictionary];
+    for (YTMULyricsLine *line in self.lines) {
+        NSInteger number = counts[line.text].integerValue;
+        counts[line.text] = @(number + 1);
+        NSMutableArray<NSArray *> *found = [NSMutableArray array];
+        for (NSArray<NSString *> *reading in readings) {
+            if (reading[0].integerValue == number && [reading[4] isEqualToString:line.text]) [found addObject:@[@(reading[1].integerValue), reading[2], reading[3]]];
+        }
+        if (found.count > 0) line.readings = found;
+    }
+}
+
+- (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)index {
+    YTMULyricsLine *line = self.lines[index];
+    return [YTMUJapanese wordsOfLine:line.text readings:self.readings single:line.readings];
 }
 
 - (instancetype)initWithText:(NSString *)text {
@@ -591,10 +639,17 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     NSMutableArray<YTMULyricsLine *> *plainLines = [NSMutableArray array];
     NSMutableDictionary *readings = [NSMutableDictionary dictionaryWithDictionary:[[NSUserDefaults standardUserDefaults] dictionaryForKey:kReadingsKey]];
 
+    NSMutableArray<NSArray<NSString *> *> *singleReadings = [NSMutableArray array];
+
     for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
         if ([line isEqualToString:kKeepTag]) continue;
         if ([line hasPrefix:kOffsetTag]) {
             _offset = [line substringFromIndex:kOffsetTag.length].doubleValue;
+            continue;
+        }
+        if ([line hasPrefix:kSingleReadingTag]) {
+            NSArray<NSString *> *reading = singleReading(line);
+            if (reading) [singleReadings addObject:reading];
             continue;
         }
         if ([line hasPrefix:kReadingTag]) {
@@ -629,6 +684,7 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     _lines = [_isSynced ? syncedLines : plainLines copy];
     _isJapanese = [YTMUJapanese isJapanese:[[_lines valueForKey:@"text"] componentsJoinedByString:@"\n"]];
     _readings = [readings copy];
+    [self addSingleReadings:singleReadings];
     return self;
 }
 
@@ -689,6 +745,18 @@ static NSTimeInterval durationOfFile(NSURL *url) {
     if (![self saveLine:reading ? [NSString stringWithFormat:@"%@%@]", tag, reading] : nil forTag:tag]) return NO;
     if (!reading) [YTMULyrics saveReadingInAllSongs:nil forWord:word];
     return YES;
+}
+
+- (BOOL)setReading:(NSString *)reading forWord:(NSString *)word at:(NSUInteger)location ofLine:(NSInteger)index {
+    NSString *text = self.lines[index].text;
+    NSInteger number = 0;
+    for (NSInteger i = 0; i < index; i++) if ([self.lines[i].text isEqualToString:text]) number++;
+    NSString *newLine = reading ? [NSString stringWithFormat:@"%@%ld:%lu:%@=%@:%@]", kSingleReadingTag, (long)number, (unsigned long)location, word, reading, text] : nil;
+    return [self saveLine:newLine insteadOf:^BOOL(NSString *line) {
+        NSArray<NSString *> *other = singleReading(line);
+        if (!other || other[0].integerValue != number || ![other[4] isEqualToString:text]) return NO;
+        return NSIntersectionRange(NSMakeRange(location, word.length), NSMakeRange(other[1].integerValue, other[2].length)).length > 0;
+    }];
 }
 
 - (BOOL)setReadingInAllSongs:(NSString *)reading forWord:(NSString *)word {
@@ -873,7 +941,7 @@ static NSDictionary *bestOfAll(NSString *videoID, NSString *artist, NSString *ti
     NSURL *formerURL = source.song ? source.song.lyricsURL : [self currentURLForVideoID:source.videoID];
     NSString *formerText = [NSString stringWithContentsOfURL:formerURL encoding:NSUTF8StringEncoding error:nil];
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:text];
-    for (NSString *line in [formerText componentsSeparatedByString:@"\n"]) if ([line hasPrefix:kReadingTag]) [lines addObject:line];
+    for (NSString *line in [formerText componentsSeparatedByString:@"\n"]) if ([line hasPrefix:kReadingTag] || [line hasPrefix:kSingleReadingTag]) [lines addObject:line];
     [lines addObject:kKeepTag];
     text = [lines componentsJoinedByString:@"\n"];
     if (source.song) return [self saveText:text forSong:source.song];

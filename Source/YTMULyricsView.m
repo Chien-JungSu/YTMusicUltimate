@@ -375,7 +375,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 - (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line {
     NSArray *words = self.words[@(line)];
     if (!words) {
-        words = [YTMUJapanese wordsOfLine:self.lyrics.lines[line].text readings:self.lyrics.readings];
+        words = [self.lyrics wordsOfLine:line];
         self.words[@(line)] = words;
     }
     return words;
@@ -426,28 +426,41 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     if (!indexPath) return;
 
     NSMutableArray<YTMUJapaneseWord *> *words = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *locations = [NSMutableArray array];
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    NSUInteger location = 0;
     for (YTMUJapaneseWord *word in self.lyrics.isJapanese ? [self wordsOfLine:indexPath.row] : @[]) {
+        location += word.text.length;
         if (!word.hasKanji) continue;
         [words addObject:word];
+        [locations addObject:@(location - word.text.length)];
         [titles addObject:[NSString stringWithFormat:@"%@（%@）", word.text, word.reading ?: @"?"]];
     }
     if (words.count == 0) return [self startSelectionAtLine:indexPath.row];
+    // The same word may be there twice
+    NSCountedSet<NSString *> *all = [NSCountedSet setWithArray:titles], *passed = [NSCountedSet set];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        NSString *title = titles[i];
+        [passed addObject:title];
+        if ([all countForObject:title] > 1) titles[i] = [NSString stringWithFormat:@"%@ %lu/%lu", title, (unsigned long)[passed countForObject:title], (unsigned long)[all countForObject:title]];
+    }
 
     YTMULyrics *lyrics = self.lyrics;
     [titles addObject:LOC(@"SHARE_LYRICS")];
     [YTMUFolderPicker chooseFrom:titles title:LOC(@"EDIT_READING") completion:^(NSUInteger index) {
-        if (index < words.count) [self editReadingOfWord:words[index]];
+        if (index < words.count) [self editReadingOfWord:words[index] at:locations[index].unsignedIntegerValue ofLine:indexPath.row inLyrics:lyrics];
         else if (self.lyrics == lyrics) [self startSelectionAtLine:indexPath.row];
     }];
 }
 
-- (void)editReadingOfWord:(YTMUJapaneseWord *)word {
-    YTMULyrics *lyrics = self.lyrics;
+- (void)editReadingOfWord:(YTMUJapaneseWord *)word at:(NSUInteger)location ofLine:(NSInteger)line inLyrics:(YTMULyrics *)lyrics {
+    BOOL isSingle = NO;
+    for (NSArray *reading in lyrics.lines[line].readings) if ([reading[0] unsignedIntegerValue] == location) isSingle = YES;
     NSString *title = [NSString stringWithFormat:@"%@: %@", LOC(@"EDIT_READING"), word.text];
     [YTMUFolderPicker askNameWithTitle:title text:word.reading completion:^(NSString *text) {
         if ([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) {
-            [self didSetReading:[lyrics setReading:nil forWord:word.text]];
+            // Back to the one of the song first
+            [self didSetReading:isSingle ? [lyrics setReading:nil forWord:word.text at:location ofLine:line] : [lyrics setReading:nil forWord:word.text]];
             return;
         }
 
@@ -456,8 +469,10 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
             [self showToast:LOC(@"READING_INVALID")];
             return;
         }
-        [YTMUFolderPicker chooseFrom:@[LOC(@"READING_THIS_SONG"), LOC(@"READING_ALL_SONGS")] title:[NSString stringWithFormat:@"%@（%@）", word.text, reading] completion:^(NSUInteger index) {
-            [self didSetReading:index == 0 ? [lyrics setReading:reading forWord:word.text] : [lyrics setReadingInAllSongs:reading forWord:word.text]];
+        [YTMUFolderPicker chooseFrom:@[LOC(@"READING_HERE"), LOC(@"READING_THIS_SONG"), LOC(@"READING_ALL_SONGS")] title:[NSString stringWithFormat:@"%@（%@）", word.text, reading] completion:^(NSUInteger index) {
+            if (index == 0) return [self didSetReading:[lyrics setReading:reading forWord:word.text at:location ofLine:line]];
+            BOOL success = !isSingle || [lyrics setReading:nil forWord:word.text at:location ofLine:line];
+            [self didSetReading:success && (index == 1 ? [lyrics setReading:reading forWord:word.text] : [lyrics setReadingInAllSongs:reading forWord:word.text])];
         }];
     }];
 }
