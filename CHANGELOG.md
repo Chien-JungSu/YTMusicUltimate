@@ -22,6 +22,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The links in the settings are separate for this version, with [Threads](https://www.threads.com/@kyabetsu1010) for updates, a [report form in Chinese](https://forms.gle/ijcozFzYge9278S5A) and [GitHub Issues](https://github.com/Chien-JungSu/YTMusicUltimate/issues) for problems, and for the original authors.
 - Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
 - Karaoke mode leaves out lines that only have signs like ♪.
+- The count-in of karaoke mode ends early enough before the first line is really sung, also if that isn't on a beat. In fast songs, only every second beat is counted.
 
 ### Fixed
 - Readings that left out a syllable, such as 嘆いて (なげいて), also if only the kanji's part was entered by hand, and verbs like 繋いだ in romaji, which is now one word: tsunaida.

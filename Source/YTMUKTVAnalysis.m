@@ -1,6 +1,7 @@
 #import "YTMUKTVAnalysis.h"
 #import <math.h>
 #import <stdlib.h>
+#import <string.h>
 
 static const double kMinTempo = 60, kMaxTempo = 200;
 
@@ -147,6 +148,29 @@ double YTMUKTVFindBeat(const float *onsets, size_t count, double tempo) {
     if (tempo <= 0) return 0;
     double strength;
     return bestPhase(onsets, count, 60 * YTMUKTVEnvelopeRate / tempo, &strength) / YTMUKTVEnvelopeRate;
+}
+
+#pragma mark - Counting in
+
+static void countBefore(double entry, double beat, double firstBeat, double step, int count, YTMUKTVCount *counts) {
+    const double shortest = 0.48;
+    double last = firstBeat + beat * floor((entry - fmax(0.75 * step, shortest) - firstBeat) / beat + 0.02);
+    for (int i = 0; i < count; i++) {
+        double time = last - (count - 1 - i) * step;
+        counts[i] = (YTMUKTVCount){time, i + 1 < count ? time + step : entry, count - i};
+    }
+}
+
+int YTMUKTVGetCounts(double beat, double firstBeat, double entry, int count, YTMUKTVCount *counts) {
+    if (count <= 0 || !(beat > 0)) return 0;
+    // Nobody can breathe in between the beats of a fast song
+    double step = beat;
+    while (step < 0.499) step *= 2;
+    countBefore(entry, beat, firstBeat, step, count, counts);
+    if (counts[0].time < firstBeat + 2 * step) return count;
+    memmove(counts + count, counts, count * sizeof(YTMUKTVCount));
+    countBefore(firstBeat, beat, firstBeat, step, count, counts);
+    return 2 * count;
 }
 
 #pragma mark - Delay

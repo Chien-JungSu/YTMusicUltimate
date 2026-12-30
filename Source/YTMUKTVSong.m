@@ -507,25 +507,32 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     return beat > 0.85 * [self beat] ? beat - [self beat] : beat;
 }
 
-- (NSTimeInterval)countInStart {
-    if (self.countIn <= 0) return self.start;
-    return self.start + self.firstBeat - self.countIn * [self beat] - 0.4;
-}
-
+// When the first line is really sung, the times of lyrics are often a bit late
 - (NSTimeInterval)firstEntry {
     NSRange lines = self.linesInPart;
-    return lines.length > 0 ? [self startOfLine:lines.location] : self.start;
+    if (lines.length == 0) return self.start;
+    NSTimeInterval entry = [self startOfLine:lines.location];
+    const YTMUKTVNote *notes = self.notes.bytes;
+    for (NSUInteger i = 0; i < self.notes.length / sizeof(YTMUKTVNote); i++) {
+        NSTimeInterval start = self.start + (NSTimeInterval)notes[i].start / YTMUKTVEnvelopeRate;
+        if (start >= entry) break;
+        if (start >= entry - 0.5) return start;
+    }
+    return entry;
 }
 
-- (NSData *)clicksForSinging {
+- (NSData *)counts {
+    NSMutableData *counts = [NSMutableData dataWithLength:2 * MAX(0, self.countIn) * sizeof(YTMUKTVCount)];
+    int count = YTMUKTVGetCounts([self beat], self.start + self.firstBeat, [self firstEntry], (int)self.countIn, counts.mutableBytes);
+    counts.length = count * sizeof(YTMUKTVCount);
+    return counts;
+}
+
++ (NSData *)clicksOfCounts:(NSData *)counts {
     NSMutableData *clicks = [NSMutableData data];
-    if (self.countIn <= 0) return clicks;
-    NSTimeInterval first = self.start + self.firstBeat, entry = [self firstEntry];
-    for (NSInteger beat = -self.countIn; first + beat * [self beat] < MAX(entry, first) - 0.15; beat++) {
-        // Not during a long intro, only before it and before its end
-        NSTimeInterval time = first + beat * [self beat];
-        if (beat >= 0 && entry - time > (self.countIn + 0.2) * [self beat]) continue;
-        YTMUKTVClick click = {llround(time * YTMUKTVSampleRate), (beat + self.countIn) % 4 == 0};
+    const YTMUKTVCount *values = counts.bytes;
+    for (NSUInteger i = 0; i < counts.length / sizeof(YTMUKTVCount); i++) {
+        YTMUKTVClick click = {llround(values[i].time * YTMUKTVSampleRate), values[i].left % 4 == 0};
         [clicks appendBytes:&click length:sizeof(click)];
     }
     return clicks;
@@ -539,19 +546,6 @@ static const int kFrameSize = 2 * sizeof(int16_t);
         [clicks appendBytes:&click length:sizeof(click)];
     }
     return clicks;
-}
-
-- (NSInteger)beatsLeftAtTime:(NSTimeInterval)time {
-    if (self.countIn <= 0) return 0;
-    // The song itself is what comes next if the first line is far away
-    NSTimeInterval entry = [self firstEntry], first = self.start + self.firstBeat;
-    if (time < first - 0.02 && entry - first > (self.countIn + 0.2) * [self beat]) entry = first;
-    if (time >= entry) return 0;
-    // In whole beats of the song, like the clicks
-    double beats = (entry - first) / [self beat], now = floor((time - first) / [self beat] + 0.02);
-    NSInteger left = (NSInteger)ceil(beats - now - 0.2);
-    NSInteger limit = time < first - 0.02 ? self.countIn + 5 : self.countIn;
-    return left > limit || now < -self.countIn ? 0 : MAX(1, left);
 }
 
 @end

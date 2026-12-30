@@ -58,6 +58,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 @property (nonatomic, strong) UIStackView *keyRow;
 @property (nonatomic) BOOL isChangingKey;
 @property (nonatomic, strong) UIButton *restartButton, *doneButton, *pauseButton;
+@property (nonatomic, strong) NSData *counts; // Before the first line
 @property (nonatomic) NSTimeInterval recordingStart; // What is before it is only played
 @property (nonatomic) BOOL didStart;
 @property (nonatomic) BOOL isDone;
@@ -103,13 +104,14 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     ] axis:UILayoutConstraintAxisHorizontal spacing:10];
     buttons.distribution = UIStackViewDistributionFillEqually;
 
+    self.counts = [self.song counts];
     if (YTMUKTVScore.isOn) self.score = [[YTMUKTVScore alloc] initWithSong:self.song];
     self.engine.voiceEnd = self.score ? self.score.lastEnd + kHold : INFINITY;
     self.sungView = [self viewForSung];
     UIView *staffCard;
     if (self.score) {
         self.staffView = [[YTMUKTVStaffView alloc] initWithScore:self.score];
-        [self.staffView showTime:self.song.countInStart];
+        [self.staffView showTime:[self playStart]];
         staffCard = [YTMUKTVControls cardAround:self.staffView];
     }
     UIStackView *top = [YTMUKTVControls stackOf:staffCard ? @[staffCard] : @[] axis:UILayoutConstraintAxisVertical spacing:0];
@@ -262,10 +264,17 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 
 #pragma mark - Recording
 
+// The song itself may already start while it is counted
+- (NSTimeInterval)playStart {
+    if (self.counts.length == 0) return self.song.start;
+    return MIN(self.song.start, ((const YTMUKTVCount *)self.counts.bytes)->time) - 0.4;
+}
+
 - (void)start {
     [self.engine removeRecording];
     [self.score removeVoice];
-    [self recordFrom:self.song.countInStart recordingStart:self.song.start clicks:[self.song clicksForSinging]];
+    self.counts = [self.song counts];
+    [self recordFrom:[self playStart] recordingStart:self.song.start clicks:[YTMUKTVSong clicksOfCounts:self.counts]];
 }
 
 - (void)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks {
@@ -470,7 +479,13 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 // The beats before the first line, or the seconds before one after a break
 - (NSInteger)countAtTime:(NSTimeInterval)time {
     NSInteger next = [self.song lineAtTime:time] + 1;
-    if (next <= (NSInteger)self.lines.location) return [self.song beatsLeftAtTime:time];
+    if (next <= (NSInteger)self.lines.location) {
+        const YTMUKTVCount *counts = self.counts.bytes;
+        for (NSUInteger i = 0; i < self.counts.length / sizeof(YTMUKTVCount); i++) {
+            if (time >= counts[i].time - 0.02 && time < counts[i].end - 0.02) return counts[i].left;
+        }
+        return 0;
+    }
     if (next >= (NSInteger)NSMaxRange(self.lines)) return 0;
     NSTimeInterval start = [self.song startOfLine:next];
     BOOL isBreak = start - [self.song endOfLine:next - 1] >= kBreak;

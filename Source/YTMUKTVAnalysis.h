@@ -21,5 +21,14 @@ float YTMUKTVTypicalLoudness(const float *loudness, size_t count);
 double YTMUKTVFindTempo(const float *onsets, size_t count);
 // Seconds until the first beat, less than one beat
 double YTMUKTVFindBeat(const float *onsets, size_t count, double tempo);
+
+typedef struct {
+    double time, end; // When it is heard, and until when it is shown
+    int left; // 1 is the last one
+} YTMUKTVCount;
+
+// What is counted before the entry, on beats of the song, all in seconds. With a long intro, the song itself is
+// counted in as well. There is always enough time after the last one. Gives up to twice the count.
+int YTMUKTVGetCounts(double beat, double firstBeat, double entry, int count, YTMUKTVCount *counts);
 // How many seconds the second one is later than the first one, at most the limit. NAN if that isn't clear.
 double YTMUKTVFindDelay(const float *first, const float *second, size_t count, double limit);

@@ -156,7 +156,7 @@
 "KTV_TAP_TEMPO" = "Tap along with the beat";
 "KTV_PREVIEW_BEAT" = "Check with the song";
 "KTV_COUNT_IN" = "Beats before the start";
-"KTV_METRONOME_HINT" = "You hear these beats before the recording starts, and again before the first line if there is a long intro. If they are twice as fast or slow as the song, use ½ or ×2.";
+"KTV_METRONOME_HINT" = "You hear these beats before the recording starts, and again before the first line if there is a long intro. In fast songs, only every second beat is counted. If they are twice as fast or slow as the song, use ½ or ×2.";
 "KTV_NONE" = "Off";
 "KTV_ON" = "On";
 "KTV_PITCH" = "Pitch";

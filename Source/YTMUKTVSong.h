@@ -75,10 +75,9 @@ typedef struct {
 - (void)findTempo;
 @property (nonatomic) NSInteger countIn; // Beats before the song starts, 0 for none
 @property (nonatomic, readonly) NSTimeInterval firstBeat; // Since the start of the part, may be before it
-@property (nonatomic, readonly) NSTimeInterval countInStart;
-- (NSData *)clicksForSinging; // YTMUKTVClicks before the song, and again before the first line
+- (NSData *)counts; // YTMUKTVCounts before the first line, and before the song if that is much earlier
++ (NSData *)clicksOfCounts:(NSData *)counts; // YTMUKTVClicks
 - (NSData *)clicksForAll;
-- (NSInteger)beatsLeftAtTime:(NSTimeInterval)time; // Until the user has to sing, 0 if there are more
 
 // Of the user, shown in the video. Empty for none.
 @property (class, nonatomic, copy) NSString *singer;
