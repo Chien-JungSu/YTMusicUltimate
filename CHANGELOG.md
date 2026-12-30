@@ -8,6 +8,9 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-30
 
 ### Changed
+- All texts are translated into Arabic, German, Italian, Japanese, Lithuanian, Polish, Russian, Spanish, Thai, Turkish and Vietnamese. Those of the features of this fork, and some older ones, were only available in English and Chinese. No native speakers have checked them yet, corrections are welcome.
+- While karaoke mode prepares a song or changes its key, and while a video is exported, the progress covers the page, so that nothing else on it can be touched. It can be cancelled. It also says that the app has to stay open.
+- iOS can't make videos while the app is in the background. If the user leaves it during an export, the video now starts over when they come back instead of failing.
 - "Download" in the menus of online songs saves the song like the other downloads of this tweak, without the note about Premium. It asks for a folder and works in the background, so what is playing goes on, and several songs can be chosen one after another. If a song can't be saved that way, it offers to open it in the player instead.
 - The notes of the original singer in karaoke mode are much more accurate: hardly any short high notes that nobody sings, long high notes that stay in their octave, one connected melody where several voices sing, and notes that start when they are heard. [GAME](https://github.com/openvpi/GAME), a neural network by Team OpenVPI, finds them on the device. Its model (46 MB, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)) is downloaded from its authors before the first song with pitch bars. Without it, they are found like before.
 - High notes in falsetto, which the network often takes for an octave lower, are now recognized by their overtones and the melody around them.
@@ -24,6 +27,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The lines on that page can be moved by holding and dragging them, and deleted with a swipe to the left. Several can be selected to delete them or clear their times. All of it can be undone.
 
 ### Fixed
+- Titles that are too long for their buttons get smaller instead of being cut off, such as "Shuffle" on the page with the offline songs.
 - 君 is read きみ in lyrics, unless a name is before it, and 時 is read とき, unless a number is before it. The system often read them くん and じ.
 - About 130 more words are read like in songs and not in a formal way, such as 宝物 (たからもの), 夜風 (よかぜ) and 台詞 (せりふ).
 

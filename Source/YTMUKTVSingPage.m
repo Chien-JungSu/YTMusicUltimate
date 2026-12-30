@@ -1,4 +1,5 @@
 #import "YTMUKTVPages.h"
+#import "YTMUBusyView.h"
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVLayout.h"
@@ -57,6 +58,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 @property (nonatomic, strong) UILabel *keyLabel;
 @property (nonatomic, strong) UIStackView *keyRow;
 @property (nonatomic) BOOL isChangingKey;
+@property (nonatomic, strong) YTMUBusyView *busyView; // Meanwhile
 @property (nonatomic, strong) UIButton *restartButton, *doneButton, *pauseButton;
 @property (nonatomic, strong) NSData *counts; // Before the first line
 @property (nonatomic) NSTimeInterval recordingStart; // What is before it is only played
@@ -258,6 +260,7 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
 - (void)leave {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
     [self.song cancelKeyChange];
+    [self.busyView close];
     [self.engine removeRecording];
     [super goBack];
 }
@@ -334,24 +337,27 @@ static const NSTimeInterval kMuchRecorded = 15; // Asks before it is removed
     [self.engine removeRecording];
     self.isChangingKey = YES;
     self.countLabel.text = nil;
-    [self showKeyProgress:0];
+    self.hintLabel.text = LOC(@"KTV_CHANGING_KEY");
     [self update];
     // Not for each step
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
     [self performSelector:@selector(prepareKey) withObject:nil afterDelay:0.8];
 }
 
-- (void)showKeyProgress:(float)progress {
-    self.hintLabel.text = [NSString stringWithFormat:@"%@ %d%%", LOC(@"KTV_CHANGING_KEY"), (int)(progress * 100)];
-}
-
 - (void)prepareKey {
     __weak YTMUKTVSingPage *weakSelf = self;
+    [self.busyView close];
+    self.busyView = [YTMUBusyView showOn:self hint:LOC(@"BUSY_KEEP_OPEN") cancel:^{
+        [weakSelf leave];
+    }];
+    [self.busyView showTitle:LOC(@"KTV_CHANGING_KEY") progress:0];
     [self.song changeKeyWithProgress:^(float progress) {
-        [weakSelf showKeyProgress:progress];
+        [weakSelf.busyView showTitle:LOC(@"KTV_CHANGING_KEY") progress:progress];
     } completion:^(BOOL success) {
         YTMUKTVSingPage *page = weakSelf;
         if (!page) return;
+        [page.busyView close];
+        page.busyView = nil;
         page.isChangingKey = NO;
         page.hintLabel.text = LOC(@"KTV_PAUSED_HINT");
         if (success) return [page start];

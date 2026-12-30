@@ -366,7 +366,10 @@ static const CGFloat kCoverSize = 44;
 
     // The table gives the header no width at first
     NSLayoutConstraint *trailing = [stack.trailingAnchor constraintEqualToAnchor:self.header.trailingAnchor constant:-16];
-    trailing.priority = UILayoutPriorityDefaultHigh;
+    trailing.priority = UILayoutPriorityRequired - 1;
+    // Unless one of the titles needs more
+    NSLayoutConstraint *sameWidth = [playButton.widthAnchor constraintEqualToAnchor:shuffleButton.widthAnchor];
+    sameWidth.priority = UILayoutPriorityDefaultLow + 1;
 
     [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:self.header.topAnchor constant:kNavigationBarSpace],
@@ -384,7 +387,7 @@ static const CGFloat kCoverSize = 44;
 
         [self.totalLabel.heightAnchor constraintEqualToConstant:kTotalHeight],
         [self.headerButtons.heightAnchor constraintEqualToConstant:40],
-        [playButton.widthAnchor constraintEqualToAnchor:shuffleButton.widthAnchor],
+        sameWidth,
         [sortButton.widthAnchor constraintEqualToConstant:40],
         [selectButton.widthAnchor constraintEqualToConstant:40],
         [moreButton.widthAnchor constraintEqualToConstant:40]

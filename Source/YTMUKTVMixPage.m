@@ -1,4 +1,5 @@
 #import "YTMUKTVPages.h"
+#import "YTMUBusyView.h"
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVLayout.h"
@@ -41,6 +42,7 @@ static const CGFloat kPreviewScale = 2;
 @property (nonatomic, strong) NSURL *directory;
 @property (nonatomic, strong) NSURL *exportedURL; // With the current settings
 @property (nonatomic, strong) YTMUVideoExport *export;
+@property (nonatomic, strong) YTMUBusyView *busyView; // Meanwhile
 @end
 
 @implementation YTMUKTVMixPage
@@ -313,8 +315,8 @@ static const CGFloat kPreviewScale = 2;
 
 - (void)endExport {
     self.export = nil;
-    self.shareButton.enabled = YES;
-    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    [self.busyView close];
+    self.busyView = nil;
 }
 
 - (NSString *)fileName {
@@ -327,7 +329,6 @@ static const CGFloat kPreviewScale = 2;
 
 - (void)failExport {
     [self endExport];
-    [self showSaveTitle:LOC(@"SAVE_VIDEO") icon:@"square.and.arrow.down" isEnabled:YES];
     [self showAlert:LOC(@"VIDEO_FAILED") text:LOC(@"KTV_VIDEO_FAILED_DESC") hasSettings:NO];
 }
 
@@ -346,11 +347,12 @@ static const CGFloat kPreviewScale = 2;
     YTMUVideoExport *export = [[YTMUVideoExport alloc] init];
     export.url = [directory URLByAppendingPathComponent:[self fileName]];
     export.progress = ^(float progress) {
-        [weakSelf showSaveTitle:[NSString stringWithFormat:@"%d%%", (int)(3 + progress * 97)] icon:@"hourglass" isEnabled:NO];
+        [weakSelf.busyView showTitle:LOC(@"MAKING_VIDEO") progress:0.03 + 0.97 * progress];
     };
     self.export = export;
-    self.shareButton.enabled = NO;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    self.busyView = [YTMUBusyView showOn:self hint:LOC(@"VIDEO_KEEP_OPEN") cancel:^{
+        [weakSelf cancelExport];
+    }];
     export.progress(0);
 
     // Its own one, the preview draws at the same time
@@ -380,7 +382,6 @@ static const CGFloat kPreviewScale = 2;
                 if (!isExported) return [page failExport];
                 [page endExport];
                 page.exportedURL = export.url;
-                [page showSaveTitle:LOC(@"SAVE_VIDEO") icon:@"square.and.arrow.down" isEnabled:YES];
                 completion(export.url);
             });
         });

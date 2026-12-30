@@ -1,6 +1,5 @@
 #import "YTMUGlass.h"
 #import <CoreImage/CoreImage.h>
-#import <objc/runtime.h>
 
 @protocol YTMUGlassEffect
 + (UIVisualEffect *)effectWithStyle:(NSInteger)style;
@@ -26,12 +25,78 @@ API_AVAILABLE(ios(15.0))
 + (UIButtonConfiguration *)prominentGlassButtonConfiguration;
 @end
 
-static const void *kFontSizeKey = &kFontSizeKey;
+static const CGFloat kPadding = 14;
+static const CGFloat kSmallPadding = 8;
+static const CGFloat kMinScale = 0.7; // Of titles that are too long
 
 static BOOL isOn(NSString *key) {
     NSDictionary *settings = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"YTMUltimate"];
     return [settings[@"YTMUltimateIsEnabled"] boolValue] && (!settings[key] || [settings[key] boolValue]);
 }
+
+// Some titles are much longer in other languages. A title of a configuration can't adjust its font itself.
+API_AVAILABLE(ios(15.0))
+@interface YTMUGlassButton : UIButton
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic) CGFloat fontSize; // If there is enough room
+@end
+
+@implementation YTMUGlassButton
+
+- (NSAttributedString *)titleOfSize:(CGFloat)size {
+    return [[NSAttributedString alloc] initWithString:self.text attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightSemibold]}];
+}
+
+- (void)setPadding:(CGFloat)padding of:(UIButtonConfiguration *)configuration {
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, padding, 0, padding);
+}
+
+- (void)setText:(NSString *)text icon:(NSString *)icon {
+    self.text = text;
+    UIButtonConfiguration *configuration = self.configuration;
+    configuration.attributedTitle = text ? [self titleOfSize:self.fontSize] : nil;
+    configuration.image = icon ? [UIImage systemImageNamed:icon] : nil;
+    [self setPadding:text ? kPadding : 0 of:configuration];
+    self.configuration = configuration;
+    [self setNeedsLayout];
+}
+
+// The icon and the space next to it
+- (CGFloat)iconWidth {
+    UIButtonConfiguration *configuration = self.configuration;
+    return [super intrinsicContentSize].width - configuration.attributedTitle.size.width - 2 * configuration.contentInsets.leading;
+}
+
+// Always for the full size, so that it is used again once there is room for it
+- (CGSize)intrinsicContentSize {
+    CGSize size = [super intrinsicContentSize];
+    if (self.text.length > 0) size.width = ceil([self iconWidth] + [self titleOfSize:self.fontSize].size.width + 2 * kPadding);
+    return size;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIButtonConfiguration *configuration = self.configuration;
+    NSAttributedString *title = configuration.attributedTitle;
+    if (title.length == 0 || CGRectGetWidth(self.bounds) <= 0) return;
+
+    CGFloat padding = configuration.contentInsets.leading;
+    CGFloat width = CGRectGetWidth(self.bounds) - [self iconWidth];
+    __block CGFloat size = self.fontSize, newPadding = kPadding;
+    BOOL (^fits)(void) = ^BOOL {
+        return [self titleOfSize:size].size.width + 2 * newPadding <= width + 0.4; // Rounded to pixels
+    };
+    if (!fits()) newPadding = kSmallPadding;
+    while (!fits() && size - 0.5 >= kMinScale * self.fontSize) size -= 0.5;
+
+    UIFont *font = [title attribute:NSFontAttributeName atIndex:0 effectiveRange:nil];
+    if (fabs(font.pointSize - size) < 0.1 && padding == newPadding) return;
+    configuration.attributedTitle = [self titleOfSize:size];
+    [self setPadding:newPadding of:configuration];
+    self.configuration = configuration;
+}
+
+@end
 
 @implementation YTMUGlass
 
@@ -118,14 +183,12 @@ static BOOL isOn(NSString *key) {
         configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         configuration.titleLineBreakMode = NSLineBreakByTruncatingTail;
         configuration.imagePadding = 6;
-        CGFloat padding = title ? 14 : 0;
-        configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, padding, 0, padding);
         configuration.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightSemibold];
 
-        UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+        YTMUGlassButton *button = [YTMUGlassButton buttonWithConfiguration:configuration primaryAction:nil];
         button.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        objc_setAssociatedObject(button, kFontSizeKey, @(size), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [self setTitle:title icon:icon ofButton:button];
+        button.fontSize = size;
+        [button setText:title icon:icon];
         return button;
     }
     return nil;
@@ -133,13 +196,7 @@ static BOOL isOn(NSString *key) {
 
 + (void)setTitle:(NSString *)title icon:(NSString *)icon ofButton:(UIButton *)button {
     if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *configuration = button.configuration;
-        if (!configuration) return;
-        CGFloat size = [objc_getAssociatedObject(button, kFontSizeKey) doubleValue];
-        NSDictionary *attributes = @{NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightSemibold]};
-        configuration.attributedTitle = title ? [[NSAttributedString alloc] initWithString:title attributes:attributes] : nil;
-        configuration.image = icon ? [UIImage systemImageNamed:icon] : nil;
-        button.configuration = configuration;
+        if ([button isKindOfClass:[YTMUGlassButton class]]) [(YTMUGlassButton *)button setText:title icon:icon];
     }
 }
 

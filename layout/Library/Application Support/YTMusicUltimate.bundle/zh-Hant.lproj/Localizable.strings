@@ -226,6 +226,9 @@
 "KTV_ALIGN" = "自動對齊";
 "KTV_ALIGN_FAILED" = "你的聲音和原唱差異太大，無法自動對齊。";
 "KTV_VIDEO_FAILED_DESC" = "製作期間請保持 App 開啟。";
+"MAKING_VIDEO" = "正在製作影片…";
+"BUSY_KEEP_OPEN" = "完成前請讓 App 保持開啟。";
+"VIDEO_KEEP_OPEN" = "iOS 不允許在背景製作影片。如果離開 App 或鎖定螢幕，回來後會從頭重新製作。";
 "SEARCH_SONGS" = "搜尋歌曲或歌手";
 "NO_RESULTS" = "沒有符合的歌曲";
 "CHANGE_COVER" = "更換封面";

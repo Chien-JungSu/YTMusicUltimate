@@ -226,6 +226,9 @@
 "KTV_ALIGN" = "Align";
 "KTV_ALIGN_FAILED" = "Your voice is too different from the original to align it automatically.";
 "KTV_VIDEO_FAILED_DESC" = "Keep the app open meanwhile.";
+"MAKING_VIDEO" = "Making the video…";
+"BUSY_KEEP_OPEN" = "Keep the app open until this is done.";
+"VIDEO_KEEP_OPEN" = "iOS can't make videos in the background. If you leave the app or lock the screen, the video starts over when you come back.";
 "SEARCH_SONGS" = "Search songs or artists";
 "NO_RESULTS" = "No results";
 "CHANGE_COVER" = "Change cover";

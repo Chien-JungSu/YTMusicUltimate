@@ -1,4 +1,5 @@
 #import "YTMUKTVPages.h"
+#import "YTMUBusyView.h"
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVLayout.h"
@@ -200,7 +201,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 @property (nonatomic, strong) UIActivityIndicatorView *indicator;
 @property (nonatomic) YTMUKTVPreview preview;
 @property (nonatomic) NSTimeInterval firstBeat;
-@property (nonatomic) BOOL isSeparating; // Until the page for singing opens
+@property (nonatomic, strong) YTMUBusyView *busyView; // Until the page for singing opens
 @property (nonatomic) BOOL isChangingKey; // At the end of it
 @property (nonatomic) BOOL isSettingUp;
 @end
@@ -503,7 +504,6 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     self.tempoLabel.text = self.song.tempo > 0 ? [NSString stringWithFormat:@"%g BPM", self.song.tempo] : @"– BPM";
     [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewLyrics ? @"KTV_STOP" : @"KTV_PREVIEW") icon:self.preview == YTMUKTVPreviewLyrics ? @"stop.fill" : @"play.fill" ofButton:self.lyricsButton];
     [YTMUKTVControls setTitle:LOC(self.preview == YTMUKTVPreviewBeat ? @"KTV_STOP" : @"KTV_PREVIEW_BEAT") icon:self.preview == YTMUKTVPreviewBeat ? @"stop.fill" : @"metronome" ofButton:self.beatButton];
-    if (self.isSeparating) return;
     BOOL isLoaded = self.song.duration > 0;
     self.recordButton.enabled = isLoaded;
     [YTMUKTVControls setTitle:LOC(isLoaded ? @"KTV_RECORD" : @"KTV_LOADING") icon:isLoaded ? @"mic.fill" : nil ofButton:self.recordButton];
@@ -511,11 +511,12 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 
 - (void)stopPreparing {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(prepareKey) object:nil];
-    if (!self.isSeparating) return;
+    if (!self.busyView) return;
     [self.song cancelSeparation];
     [self.song cancelKeyChange];
-    self.isSeparating = self.isChangingKey = NO;
-    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    self.isChangingKey = NO;
+    [self.busyView close];
+    self.busyView = nil;
 }
 
 - (void)partDidChange {
@@ -763,7 +764,7 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 }
 
 - (void)startRecording {
-    if (self.isSeparating) return;
+    if (self.busyView) return;
     [self stopPreview];
     [self.view endEditing:YES];
     [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL isGranted) {
@@ -800,22 +801,25 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
     if (YTMUOfflineMode.isOffline) return [self askForModel:LOC(@"KTV_MODEL_FAILED") skip:skip];
     [self startPreparing:LOC(@"KTV_MODEL_LOADING")];
     __weak YTMUKTVPreparePage *weakSelf = self;
+    __weak YTMUBusyView *busyView = self.busyView;
     [YTMUKTVModelFile downloadWithProgress:^(float progress) {
-        [weakSelf showProgress:progress of:LOC(@"KTV_MODEL_LOADING")];
+        [busyView showTitle:LOC(@"KTV_MODEL_LOADING") progress:progress];
     } completion:^(BOOL success) {
         YTMUKTVPreparePage *page = weakSelf;
-        if (!page.isSeparating) return;
+        if (!busyView || page.busyView != busyView) return; // Cancelled, but it may be needed later
         if (success) return [page separate];
         [page stopPreparing];
-        [page update];
         [page askForModel:LOC(@"KTV_MODEL_FAILED") skip:skip];
     }];
 }
 
 - (void)startPreparing:(NSString *)text {
-    self.isSeparating = YES;
-    self.recordButton.enabled = NO;
-    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    if (!self.busyView) {
+        __weak YTMUKTVPreparePage *weakSelf = self;
+        self.busyView = [YTMUBusyView showOn:self hint:LOC(@"BUSY_KEEP_OPEN") cancel:^{
+            [weakSelf stopPreparing];
+        }];
+    }
     [self showProgress:0 of:text];
 }
 
@@ -840,12 +844,13 @@ typedef NS_ENUM(NSInteger, YTMUKTVPreview) {
 }
 
 - (void)showProgress:(float)progress of:(NSString *)text {
-    if (self.isSeparating) [YTMUKTVControls setTitle:[NSString stringWithFormat:@"%@ %d%%", text, (int)(progress * 100)] icon:nil ofButton:self.recordButton];
+    [self.busyView showTitle:text progress:progress];
 }
 
 - (void)endPreparing:(NSString *)error {
-    self.isSeparating = self.isChangingKey = NO;
-    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    self.isChangingKey = NO;
+    [self.busyView close];
+    self.busyView = nil;
     [self stopPreview];
     if (error) return [self showAlert:error text:nil hasSettings:NO];
     [self.navigationController pushViewController:[[YTMUKTVSingPage alloc] initWithSong:self.song engine:self.engine] animated:YES];

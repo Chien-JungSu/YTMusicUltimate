@@ -3,10 +3,33 @@
 
 static const int32_t kFrameRate = 30;
 
+@interface YTMUVideoExport ()
+@property (atomic) BOOL isInBackground;
+@property (atomic) BOOL isInterrupted; // Was in the background since it started
+@end
+
 @implementation YTMUVideoExport
 
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    self.isInBackground = [UIApplication sharedApplication].applicationState == UIApplicationStateBackground;
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(didEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(willEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
+    return self;
+}
+
+- (void)didEnterBackground {
+    self.isInBackground = self.isInterrupted = YES;
+}
+
+- (void)willEnterForeground {
+    self.isInBackground = NO;
+}
+
 - (BOOL)canAppendTo:(AVAssetWriterInput *)input of:(AVAssetWriter *)writer {
-    while (!self.isCancelled && writer.status == AVAssetWriterStatusWriting) {
+    while (!self.isCancelled && !self.isInterrupted && writer.status == AVAssetWriterStatusWriting) {
         if (input.isReadyForMoreMediaData) return YES;
         usleep(4000);
     }
@@ -48,6 +71,22 @@ static const int32_t kFrameRate = 30;
 }
 
 - (BOOL)run {
+    while (!self.isCancelled) {
+        if (self.isInBackground) {
+            usleep(100000);
+            continue;
+        }
+        self.isInterrupted = NO;
+        [[NSFileManager defaultManager] removeItemAtURL:self.url error:nil];
+        if ([self write]) return YES;
+        if (!self.isInterrupted) return NO;
+        NSLog(@"[YTMusicUltimate] The video starts over, the app was in the background");
+        usleep(100000);
+    }
+    return NO;
+}
+
+- (BOOL)write {
     AVAssetTrack *track = [self.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
     AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:self.asset error:nil] : nil;
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:self.url fileType:AVFileTypeMPEG4 error:nil];
@@ -128,6 +167,7 @@ static const int32_t kFrameRate = 30;
 
     if (frame < frameCount || !hasAudio || writer.status != AVAssetWriterStatusWriting) {
         [reader cancelReading];
+        if (writer.error.code == AVErrorOperationInterrupted) self.isInterrupted = YES; // Sometimes before the notification
         if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
         return NO;
     }
@@ -137,6 +177,7 @@ static const int32_t kFrameRate = 30;
         dispatch_semaphore_signal(semaphore);
     }];
     dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+    if (writer.error.code == AVErrorOperationInterrupted) self.isInterrupted = YES;
     return writer.status == AVAssetWriterStatusCompleted;
 }
 

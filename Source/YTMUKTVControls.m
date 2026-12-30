@@ -57,6 +57,8 @@ static const CGFloat kMaxTouchDistance = 30;
     } else {
         button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.titleLabel.font = [UIFont systemFontOfSize:size weight:UIFontWeightSemibold];
+        button.titleLabel.adjustsFontSizeToFitWidth = YES;
+        button.titleLabel.minimumScaleFactor = 0.7;
         button.tintColor = color ? [UIColor blackColor] : [UIColor whiteColor];
         button.backgroundColor = color ?: [UIColor colorWithWhite:1.0 alpha:0.14];
         button.layer.cornerRadius = height / 2;
@@ -101,6 +103,8 @@ static const CGFloat kMaxTouchDistance = 30;
     label.text = text;
     label.font = [UIFont monospacedDigitSystemFontOfSize:size weight:weight];
     label.textColor = [UIColor colorWithWhite:1.0 alpha:alpha];
+    label.adjustsFontSizeToFitWidth = YES; // Some texts are longer in other languages
+    label.minimumScaleFactor = 0.7;
     return label;
 }
 
