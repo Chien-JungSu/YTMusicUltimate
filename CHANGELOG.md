@@ -5,6 +5,11 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2026-12-31
+
+### Fixed
+- Words like 記念日 that consist of a word and an ending are one word again, with the reading that the ending has there: きねんび and "kinenbi" instead of きねん ひ. This includes about 90 endings, such as 冒険者, 宇宙船 and 宝石箱, and about 340 words that are read differently, such as 臆病者 (おくびょうもの), 世界中 (せかいじゅう) and 一番星 (いちばんぼし).
+
 ## 2026-12-30
 
 ### Changed

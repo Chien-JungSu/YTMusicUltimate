@@ -128,9 +128,50 @@ static NSDictionary<NSString *, NSString *> *commonReadings(void) {
                       @"何処:どこ 此処:ここ 其処:そこ 何故:なぜ 何時か:いつか 何時も:いつも 何時までも:いつまでも 何が:なにが 何も:なにも 何を:なにを 何か:なにか 何で:なんで 何だ:なんだ 何て:なんて 何でも:なんでも 何と:なんと 何の:なんの 何な:なんな 何にも:なんにも 何度:なんど 何度も:なんども "
                       @"行く:いく 行っ:いっ 行こう:いこう 行け:いけ 行き:いき 行かない:いかない 行きたい:いきたい 逝く:いく 身体:からだ 家:いえ 他:ほか 側:そば 傍:そば 頬:ほほ 日々:ひび 人々:ひとびと 時々:ときどき 真っ直ぐ:まっすぐ 真っ赤:まっか 真っ白:まっしろ 真っ青:まっさお 笑顔:えがお 瞳:ひとみ 掌:てのひら 永遠:えいえん 紅葉:もみじ 向日葵:ひまわり 桜:さくら 上手く:うまく 上手:じょうず 下手:へた 相応しい:ふさわしい 儚い:はかない 儚く:はかなく 微笑み:ほほえみ 微笑む:ほほえむ 眩しい:まぶしい 眩しく:まぶしく 煌めき:きらめき 煌めく:きらめく 夜空:よぞら 星空:ほしぞら 青空:あおぞら 夕焼け:ゆうやけ 木漏れ日:こもれび 陽だまり:ひだまり 黄昏:たそがれ 陽炎:かげろう 蜃気楼:しんきろう 吐息:といき 欠片:かけら 温もり:ぬくもり "
                       @"宝物:たからもの 行方:ゆくえ 彼方:かなた 夕陽:ゆうひ 夕日:ゆうひ 朝日:あさひ 朝陽:あさひ 陽射し:ひざし 日差し:ひざし 面影:おもかげ 一筋:ひとすじ 一粒:ひとつぶ 一言:ひとこと 一日:いちにち 七色:なないろ 花束:はなたば 花びら:はなびら 花弁:はなびら 足跡:あしあと 傷跡:きずあと 傷痕:きずあと 足音:あしおと 足元:あしもと 耳元:みみもと 茜色:あかねいろ 旅路:たびじ 海辺:うみべ 岸辺:きしべ 窓辺:まどべ 浜辺:はまべ 砂浜:すなはま 人波:ひとなみ 人混み:ひとごみ 産声:うぶごえ 潮風:しおかぜ 春風:はるかぜ 夜風:よかぜ 北風:きたかぜ 街中:まちなか 街角:まちかど 坂道:さかみち 夜道:よみち 夜中:よなか 真夜中:まよなか 闇夜:やみよ 月夜:つきよ 月日:つきひ 今宵:こよい 心地:ここち 居心地:いごこち 灰色:はいいろ 水色:みずいろ 金色:きんいろ 虹色:にじいろ 何色:なにいろ 何者:なにもの 何事:なにごと 日向:ひなた 日陰:ひかげ 木陰:こかげ 日和:ひより 星屑:ほしくず 雨音:あまおと 雨雲:あまぐも 雨上がり:あめあがり 雨宿り:あまやどり 梅雨:つゆ 吹雪:ふぶき 息吹:いぶき 二十歳:はたち 大空:おおぞら 大声:おおごえ 大粒:おおつぶ 歌声:うたごえ 本音:ほんね 弱音:よわね 素顔:すがお 素肌:すはだ 素足:すあし 裸足:はだし 寝顔:ねがお 泣き顔:なきがお 横顔:よこがお 黒髪:くろかみ 前髪:まえがみ 指先:ゆびさき 小指:こゆび 薬指:くすりゆび 目蓋:まぶた 睫毛:まつげ "
-                      @"仕草:しぐさ 眼差し:まなざし 台詞:せりふ 悪戯:いたずら 我儘:わがまま 我が儘:わがまま 玩具:おもちゃ 硝子:がらす 煙草:たばこ 珈琲:こーひー 浴衣:ゆかた 流石:さすが 所為:せい 嗚呼:ああ 辛い:つらい 辛く:つらく 辛かった:つらかった 辛さ:つらさ 愛しい:いとしい 愛しさ:いとしさ 愛しく:いとしく 愛おしい:いとおしい 可笑しい:おかしい 可笑しく:おかしく 空っぽ:からっぽ 空回り:からまわり 止まない:やまない 止まぬ:やまぬ 止んだ:やんだ 止んで:やんで 歪む:ゆがむ 歪んだ:ゆがんだ 歪んで:ゆがんで 彷徨う:さまよう 彷徨い:さまよい 彷徨って:さまよって 躊躇う:ためらう 躊躇い:ためらい 躊躇って:ためらって 揺蕩う:たゆたう 微睡み:まどろみ");
+                      @"仕草:しぐさ 眼差し:まなざし 台詞:せりふ 悪戯:いたずら 我儘:わがまま 我が儘:わがまま 玩具:おもちゃ 硝子:がらす 煙草:たばこ 珈琲:こーひー 浴衣:ゆかた 流石:さすが 所為:せい 嗚呼:ああ 辛い:つらい 辛く:つらく 辛かった:つらかった 辛さ:つらさ 愛しい:いとしい 愛しさ:いとしさ 愛しく:いとしく 愛おしい:いとおしい 可笑しい:おかしい 可笑しく:おかしく 空っぽ:からっぽ 空回り:からまわり 止まない:やまない 止まぬ:やまぬ 止んだ:やんだ 止んで:やんで 歪む:ゆがむ 歪んだ:ゆがんだ 歪んで:ゆがんで 彷徨う:さまよう 彷徨い:さまよい 彷徨って:さまよって 躊躇う:ためらう 躊躇い:ためらい 躊躇って:ためらって 揺蕩う:たゆたう 微睡み:まどろみ "
+                      @"幸せ者:しあわせもの 愚か者:おろかもの 裏切り者:うらぎりもの 怠け者:なまけもの 独り者:ひとりもの 若い者:わかいもの おもちゃ箱:おもちゃばこ オモチャ箱:おもちゃばこ ゴミ箱:ごみばこ ごみ箱:ごみばこ びっくり箱:びっくりばこ 泣き虫:なきむし 流れ星:ながれぼし 夕焼け空:ゆうやけぞら 遊び場:あそびば 帰り道:かえりみち 回り道:まわりみち 渡り鳥:わたりどり 願い事:ねがいごと 隠し事:かくしごと 悩み事:なやみごと 考え事:かんがえごと 忘れ物:わすれもの 落とし物:おとしもの 贈り物:おくりもの 探し物:さがしもの 生き物:いきもの 乗り物:のりもの 独り言:ひとりごと 恋心:こいごころ 真心:まごころ 女心:おんなごころ 男心:おとこごころ 旅人:たびびと 恋人:こいびと");
     });
     return table;
+}
+
+// Words of several kanji that the system divides and reads like separate ones, 記念日 as きねん ひ. Those here can't be
+// told from their ending, or the ending often is a word of its own.
+static NSDictionary<NSString *, NSString *> *wholeWords(void) {
+    static NSDictionary *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = pairs(@"居場所:いばしょ 合言葉:あいことば 花言葉:はなことば 夢見心地:ゆめみごこち 夢物語:ゆめものがたり 恋物語:こいものがたり 真正面:ましょうめん 真四角:ましかく 生真面目:きまじめ 不真面目:ふまじめ 真面目:まじめ 出来事:できごと 他人事:ひとごと 絵空事:えそらごと 一大事:いちだいじ 大惨事:だいさんじ 不祥事:ふしょうじ 関心事:かんしんじ 日常茶飯事:にちじょうさはんじ "
+                      @"一日中:いちにちじゅう 一晩中:ひとばんじゅう 一年中:いちねんじゅう 世界中:せかいじゅう 日本中:にほんじゅう 身体中:からだじゅう 部屋中:へやじゅう 今日中:きょうじゅう 今年中:ことしじゅう 明日中:あしたじゅう 四六時中:しろくじちゅう 午前中:ごぜんちゅう 仲間内:なかまうち "
+                      @"第三者:だいさんしゃ 第一人者:だいいちにんしゃ 臆病者:おくびょうもの 人気者:にんきもの 正直者:しょうじきもの 未熟者:みじゅくもの 余所者:よそもの 厄介者:やっかいもの 乱暴者:らんぼうもの 馬鹿者:ばかもの 卑怯者:ひきょうもの 新参者:しんざんもの 無法者:むほうもの 日陰者:ひかげもの 田舎者:いなかもの 邪魔者:じゃまもの 利口者:りこうもの 小心者:しょうしんもの 半端者:はんぱもの 果報者:かほうもの 洒落者:しゃれもの 浮気者:うわきもの 無礼者:ぶれいもの 不器用者:ぶきようもの 不束者:ふつつかもの 与太者:よたもの 放蕩者:ほうとうもの 愛嬌者:あいきょうもの 剽軽者:ひょうきんもの 元気者:げんきもの 呑気者:のんきもの "
+                      @"代理人:だいりにん 使用人:しようにん 保証人:ほしょうにん 受取人:うけとりにん 商売人:しょうばいにん 弁護人:べんごにん 怪我人:けがにん 支配人:しはいにん 料理人:りょうりにん 発起人:ほっきにん 管理人:かんりにん 苦労人:くろうにん 被告人:ひこくにん 見物人:けんぶつにん 貧乏人:びんぼうにん 同居人:どうきょにん 案内人:あんないにん 通行人:つうこうにん 交渉人:こうしょうにん 仕事人:しごとにん 仕掛人:しかけにん 依頼人:いらいにん 傍聴人:ぼうちょうにん 参考人:さんこうにん 世話人:せわにん 下宿人:げしゅくにん 犯罪人:はんざいにん 張本人:ちょうほんにん 密売人:みつばいにん 立会人:たちあいにん 奉公人:ほうこうにん 付添人:つきそいにん 仲裁人:ちゅうさいにん 掃除人:そうじにん 天下人:てんかびと "
+                      @"洗濯物:せんたくもの 縁起物:えんぎもの 見世物:みせもの 年代物:ねんだいもの 土産物:みやげもの 絵巻物:えまきもの 一生物:いっしょうもの 一点物:いってんもの 時代物:じだいもの 瀬戸物:せともの 小間物:こまもの 世話物:せわもの 邪魔物:じゃまもの 厄介物:やっかいもの "
+                      @"一軒家:いっけんや 天皇家:てんのうけ 将軍家:しょうぐんけ 仕事場:しごとば 修羅場:しゅらば 正念場:しょうねんば 土壇場:どたんば 波止場:はとば 火事場:かじば 風呂場:ふろば 作業場:さぎょうば 洗濯場:せんたくば 調理場:ちょうりば 稽古場:けいこば 鉄火場:てっかば 世間体:せけんてい 屋形船:やかたぶね 乳母車:うばぐるま 自分家:じぶんち 子供心:こどもごころ 乙女心:おとめごころ 浮気心:うわきごころ 悪戯心:いたずらごころ 出来心:できごころ "
+                      @"応接間:おうせつま 片手間:かたてま 一手間:ひとてま 俗世間:ぞくせけん 自由形:じゆうがた 三日月形:みかづきがた 言葉数:ことばかず 馬鹿力:ばかぢから 心配性:しんぱいしょう 貧乏性:びんぼうしょう 苦労性:くろうしょう 浮気性:うわきしょう 潔癖性:けっぺきしょう 意気地:いくじ 古文書:こもんじょ 風邪薬:かぜぐすり 突破口:とっぱこう 噴火口:ふんかこう 一本橋:いっぽんばし 丸木橋:まるきばし 眼鏡橋:めがねばし 陰陽師:おんみょうじ 居酒屋:いざかや 黄泉路:よみじ 並木路:なみきみち 極彩色:ごくさいしき 国際色:こくさいしょく 保護色:ほごしょく 天然色:てんねんしょく 不用心:ぶようじん 七夕祭:たなばたまつり "
+                      @"研究所:けんきゅうじょ 刑務所:けいむしょ 発電所:はつでんしょ 避難所:ひなんじょ 案内所:あんないじょ 停留所:ていりゅうじょ 事務所:じむしょ 市役所:しやくしょ 裁判所:さいばんしょ 洗面所:せんめんじょ 休憩所:きゅうけいじょ "
+                      @"遊歩道:ゆうほどう 並木道:なみきみち 砂利道:じゃりみち 一本道:いっぽんみち 散歩道:さんぽみち 武士道:ぶしどう 北海道:ほっかいどう 一番星:いちばんぼし 二番星:にばんぼし 綺羅星:きらぼし 双子星:ふたごぼし 北極星:ほっきょくせい 超新星:ちょうしんせい 一等星:いっとうせい 二等星:にとうせい 三等星:さんとうせい 十五夜:じゅうごや 十六夜:いざよい 星月夜:ほしづきよ 熱帯夜:ねったいや 一昼夜:いっちゅうや "
+                      @"商店街:しょうてんがい 繁華街:はんかがい 住宅街:じゅうたくがい 地下街:ちかがい 歓楽街:かんらくがい 温泉街:おんせんがい 中華街:ちゅうかがい 水銀灯:すいぎんとう 走馬灯:そうまとう 蛍光灯:けいこうとう 常夜灯:じょうやとう 万華鏡:まんげきょう 望遠鏡:ぼうえんきょう 顕微鏡:けんびきょう 双眼鏡:そうがんきょう 誕生石:たんじょうせき 時刻表:じこくひょう 文庫本:ぶんこぼん 運転手:うんてんしゅ 五線紙:ごせんし 包装紙:ほうそうし 千代紙:ちよがみ "
+                      @"守護神:しゅごしん 貧乏神:びんぼうがみ 疫病神:やくびょうがみ 吸血鬼:きゅうけつき 殺人鬼:さつじんき 天邪鬼:あまのじゃく 不死鳥:ふしちょう 天道虫:てんとうむし 熱帯魚:ねったいぎょ 深海魚:しんかいぎょ 野良犬:のらいぬ 野良猫:のらねこ 臆病風:おくびょうかぜ 隙間風:すきまかぜ 季節風:きせつふう 飛行機雲:ひこうきぐも 入道雲:にゅうどうぐも 積乱雲:せきらんうん 地下水:ちかすい 炭酸水:たんさんすい 化粧水:けしょうすい 砂糖水:さとうみず 不協和音:ふきょうわおん 五十音:ごじゅうおん 効果音:こうかおん 心臓音:しんぞうおん "
+                      @"応援歌:おうえんか 子守歌:こもりうた 子守唄:こもりうた 鎮魂歌:ちんこんか 主題歌:しゅだいか 流行歌:りゅうこうか 賛美歌:さんびか 花吹雪:はなふぶき 桜吹雪:さくらふぶき 紙吹雪:かみふぶき 雪景色:ゆきげしき 小夜時雨:さよしぐれ 五月雨:さみだれ 大晦日:おおみそか 摩天楼:まてんろう 千鳥足:ちどりあし 有頂天:うちょうてん 勿忘草:わすれなぐさ 彼岸花:ひがんばな 紫陽花:あじさい 金木犀:きんもくせい 曼珠沙華:まんじゅしゃげ 百日紅:さるすべり 蒲公英:たんぽぽ 山茶花:さざんか "
+                      @"春夏秋冬:しゅんかしゅうとう 喜怒哀楽:きどあいらく 花鳥風月:かちょうふうげつ 雪月花:せつげつか 東西南北:とうざいなんぼく 老若男女:ろうにゃくなんにょ 森羅万象:しんらばんしょう 百花繚乱:ひゃっかりょうらん 諸行無常:しょぎょうむじょう 一期一会:いちごいちえ 一喜一憂:いっきいちゆう 三日坊主:みっかぼうず 生年月日:せいねんがっぴ 主人公:しゅじんこう 救世主:きゅうせいしゅ 貴公子:きこうし 未成年:みせいねん 遺伝子:いでんし 世紀末:せいきまつ 不器用:ぶきよう 意地悪:いじわる 心意気:こころいき 逃避行:とうひこう 選択肢:せんたくし 理想郷:りそうきょう 時間帯:じかんたい 街路樹:がいろじゅ 雑木林:ぞうきばやし 記念碑:きねんひ 衝撃波:しょうげきは 電磁波:でんじは 暴風雨:ぼうふうう 普段着:ふだんぎ 寝間着:ねまき 着心地:きごこち 運動靴:うんどうぐつ 水彩画:すいさいが 新聞紙:しんぶんし 一人前:いちにんまえ 一人旅:ひとりたび 百人一首:ひゃくにんいっしゅ");
+    });
+    return table;
+}
+
+// How kanji are read that end another word
+static NSDictionary<NSString *, NSString *> *wordEndings(void) {
+    static NSDictionary *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = pairs(@"日:び 人:じん 者:しゃ 車:しゃ 物:ぶつ 家:か 場:じょう 国:こく 体:たい 船:せん 店:てん 室:しつ 心:しん 中:ちゅう 上:じょう 内:ない 外:がい 後:ご 度:ど 間:かん 形:けい 数:すう 量:りょう 値:ち 界:かい 力:りょく 金:きん 品:ひん 性:せい 化:か 的:てき 法:ほう 機:き 器:き 会:かい 書:しょ 地:ち 率:りつ 生:せい 師:し 士:し 長:ちょう 館:かん 院:いん 園:えん 港:こう 橋:きょう 箱:ばこ 袋:ぶくろ 話:ばなし 事:ごと 病:びょう 薬:やく 戦:せん 民:みん 児:じ 業:ぎょう 図:ず 口:ぐち 祭:さい 役:やく 庫:こ 作:さく 側:がわ 係:がかり 路:ろ 色:いろ 屋:や 線:せん 感:かん 式:しき 論:ろん 観:かん 学:がく 員:いん 部:ぶ 語:ご 症:しょう 点:てん 期:き 状:じょう 席:せき 座:ざ 隊:たい 団:だん 族:ぞく 欲:よく");
+    });
+    return table;
+}
+
+static BOOL isAllKanji(NSString *text) {
+    for (NSUInteger i = 0; i < text.length; i++) {
+        if (!isKanji([text characterAtIndex:i])) return NO;
+    }
+    return text.length > 0;
 }
 
 static BOOL hasCharacter(NSString *characters, unichar c) {
@@ -191,6 +232,26 @@ static BOOL isTimeBeforeWord(NSString *line, NSUInteger index) {
     unichar previous = characterBefore(line, index), next = characterAt(line, index + 1);
     if (isKanji(previous) || isNumber(previous) || !isKanji(next)) return NO;
     return !hasCharacter(@"間代計空々折期機雨速点分刻給差報効限事候世流系局制宜勢評価節短針鐘論好運化務服津任外内圏産下無鳥辞掲", next);
+}
+
+static BOOL isGiven(NSArray<NSArray *> *given, NSUInteger start, NSUInteger length) {
+    for (NSArray *range in given) {
+        NSRange other = NSMakeRange([range[0] unsignedIntegerValue], [range[1] unsignedIntegerValue]);
+        if (NSIntersectionRange(NSMakeRange(start, length), other).length > 0) return YES;
+    }
+    return NO;
+}
+
+// Not 今日 or 一番, which another word follows, and not numbers, 十五日
+static BOOL takesEnding(NSString *word, NSString *reading) {
+    static NSSet<NSString *> *others;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        others = [NSSet setWithArray:[@"今日 明日 昨日 一昨 一昨日 明後日 毎日 毎朝 毎晩 毎夜 毎週 毎月 毎年 毎回 毎度 今朝 今夜 今晩 今宵 今年 今度 今回 今更 今頃 今迄 今日日 昨夜 昨晩 去年 来年 先週 来週 先月 来月 翌日 翌朝 夕方 朝方 昼間 夜中 真夜中 時々 度々 時折 何時 何処 何故 何度 何回 何人 何年 其処 此処 此方 一人 二人 三人 独り 一度 二度 一番 一瞬 一緒 一生 一層 一杯 全部 全員 全然 全て 沢山 大勢 大分 随分 余程 結局 所詮 丁度 多分 突然 当然 勿論 無論 本当 大体 大抵 大概 案外 始終 延々 段々 益々 元々 最近 最初 最後 以上 以下 以外 以前 以後 普段 貴方 貴女 彼女 彼等 皆様" componentsSeparatedByString:@" "]];
+    });
+    if (word.length < 2 || !isAllKanji(word) || !isAllHiragana(reading) || [others containsObject:word]) return NO;
+    unichar last = characterBefore(word, word.length);
+    return !isNumber(last) && !hasCharacter(@"百千万億兆何数幾達等", last);
 }
 
 // づ, っ and particles may be written differently in the reading. Keeps the length.
@@ -565,6 +626,42 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return longest;
 }
 
+// Puts the parts of one word together, unless a reading is already given for some of it
++ (NSArray<NSArray<NSString *> *> *)joinedWords:(NSArray<NSArray<NSString *> *> *)words given:(NSArray<NSArray *> *)given {
+    NSMutableArray<NSArray<NSString *> *> *result = [NSMutableArray array];
+    NSUInteger index = 0, position = 0; // Of the next word, and where it is in the line
+    while (index < words.count) {
+        NSString *word = words[index][0], *reading = words[index][1];
+        NSUInteger next = index + 1, start = position;
+        NSMutableString *text = [NSMutableString string];
+        BOOL isWhole = NO;
+        for (NSUInteger i = index; i < words.count && text.length < 5 && isAllKanji(words[i][0]); i++) {
+            [text appendString:words[i][0]];
+            NSString *known = wholeWords()[text];
+            if (!known || isGiven(given, start, text.length)) continue;
+            word = [text copy];
+            reading = known;
+            next = i + 1;
+            isWhole = YES;
+        }
+        position = start + word.length;
+        index = next;
+
+        NSString *previous = result.lastObject[0], *ending = word.length == 1 && !isWhole ? wordEndings()[word] : nil;
+        if (ending && wholeWords()[[previous ?: @"" stringByAppendingString:word]]) ending = nil; // Not all of it could be joined
+        if (ending && !isGiven(given, start, 1) && takesEnding(previous, result.lastObject[1])) {
+            reading = ending;
+            if (!isGiven(given, start - previous.length, previous.length)) {
+                word = [previous stringByAppendingString:word];
+                reading = [result.lastObject[1] stringByAppendingString:ending];
+                [result removeLastObject];
+            }
+        }
+        [result addObject:@[word, reading]];
+    }
+    return result;
+}
+
 + (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)originalLine readings:(NSDictionary<NSString *, NSString *> *)readings single:(NSArray<NSArray *> *)single {
     NSMutableString *line = [originalLine mutableCopy];
     NSMutableArray<NSArray *> *fixed = [[self takeReadingsFromLine:line] mutableCopy];
@@ -623,7 +720,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     }
 
     NSMutableArray<YTMUJapaneseWord *> *words = [NSMutableArray array];
-    NSArray<NSArray<NSString *> *> *systemWords = line.length > 0 ? [self systemWordsOfText:line] : @[];
+    NSArray<NSArray<NSString *> *> *systemWords = line.length > 0 ? [self joinedWords:[self systemWordsOfText:line] given:ranges] : @[];
     NSUInteger wordStart = 0;
     NSUInteger position = 0; // Everything before is in words
     NSUInteger rangeIndex = 0;
