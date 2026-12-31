@@ -8,7 +8,8 @@ This file lists what was changed in this fork and when. Like the original, all o
 ## 2026-12-31
 
 ### Fixed
-- Words like 記念日 that consist of a word and an ending are one word again, with the reading that the ending has there: きねんび and "kinenbi" instead of きねん ひ. This includes about 90 endings, such as 冒険者, 宇宙船 and 宝石箱, and about 340 words that are read differently, such as 臆病者 (おくびょうもの), 世界中 (せかいじゅう) and 一番星 (いちばんぼし).
+- Words like 記念日 that consist of a word and an ending are one word again, with the reading that the ending has there: きねんび and "kinenbi" instead of きねん ひ. This includes about 110 endings, such as 冒険者, 宇宙船 and 最大級, and about 350 words that are read differently, such as 臆病者 (おくびょうもの), 世界中 (せかいじゅう) and 一輪花 (いちりんか).
+- About 200 more words have the reading that is usual in songs and not the formal one, such as 朝露 (あさつゆ), 道標 (みちしるべ) and 泡沫 (うたかた).
 
 ## 2026-12-30
 
