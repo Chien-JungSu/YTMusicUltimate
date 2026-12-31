@@ -1,4 +1,5 @@
 #import "YTMUKTVLayout.h"
+#import "YTMUKTVStaff.h"
 #import "YTMULyricsDesign.h"
 #import "YTMUGlass.h"
 #import "YTMUPlayerIcons.h"
@@ -14,6 +15,7 @@ static const CGFloat kOtherScale = 0.77; // Of lines that aren't sung at the mom
 static const CGFloat kLineSpacing = 18;
 static const CGFloat kBarWidth = 3;
 static const CGFloat kWaveHeight = 42;
+static const NSTimeInterval kTotalTime = 2.6; // At the end
 
 static CGFloat clamp(CGFloat value) {
     return MAX(0, MIN(1, value));
@@ -172,18 +174,24 @@ static CGFloat clamp(CGFloat value) {
 @property (nonatomic) BOOL isWide;
 @property (nonatomic) NSRange lines;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, YTMUKTVPicture *> *pictures;
+@property (nonatomic, strong) YTMUKTVStaff *staff;
+@property (nonatomic) BOOL hasStaff, hasTotal;
 @end
 
 @implementation YTMUKTVLayout
 @synthesize background = _background;
 
-- (instancetype)initWithSong:(YTMUKTVSong *)song style:(YTMUKTVStyle)style isWide:(BOOL)isWide {
+- (instancetype)initWithSong:(YTMUKTVSong *)song style:(YTMUKTVStyle)style isWide:(BOOL)isWide score:(YTMUKTVScore *)score hasStaff:(BOOL)hasStaff hasTotal:(BOOL)hasTotal {
     self = [super init];
     if (!self) return nil;
     self.song = song;
     self.style = style;
     self.isWide = isWide;
     self.lines = song.linesInPart;
+    // Its own one, it may be drawn on another thread
+    if (score && (hasStaff || hasTotal)) self.staff = [[YTMUKTVStaff alloc] initWithScore:[score copy]];
+    self.hasStaff = score && hasStaff;
+    self.hasTotal = score && hasTotal;
     self.pictures = [NSMutableDictionary dictionary];
     return self;
 }
@@ -202,7 +210,7 @@ static CGFloat clamp(CGFloat value) {
     BOOL isClassic = self.style == YTMUKTVStyleClassic;
     CGFloat fontSize = isClassic ? (self.isWide ? 36 : 31) : (self.isWide ? 36 : 35);
     CGFloat width = isClassic ? (self.isWide ? 632 : 312) : CGRectGetWidth(self.linesFrame);
-    CGFloat maxHeight = isClassic ? (self.isWide ? 100 : 98) : (self.isWide ? 150 : 180);
+    CGFloat maxHeight = isClassic ? (self.isWide ? (self.hasStaff ? 86 : 100) : 98) : (self.isWide ? 150 : 180);
     picture = [YTMUKTVPicture pictureOfLine:self.song.lines[line] fontSize:fontSize width:width maxHeight:maxHeight scale:self.scale];
     return self.pictures[@(line)] = picture;
 }
@@ -283,7 +291,19 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
             UIRectFill(CGRectMake(0, 0, size.width, size.height));
         }
 
-        if (isClassic && !self.isWide) {
+        if (isClassic && self.hasStaff) {
+            [[UIColor colorWithWhite:0.0 alpha:0.32] setFill];
+            UIRectFillUsingBlendMode(CGRectMake(0, 0, size.width, CGRectGetMaxY(self.staffFrame) + 8), kCGBlendModeNormal);
+        }
+        if (isClassic && self.hasStaff && !self.isWide) {
+            [self drawCoverIn:CGRectMake(114, 176, 132, 132) radius:10 hasShadow:YES];
+            drawText(title, CGRectMake(24, 322, 312, 26), 20, UIFontWeightBold, 1, NSTextAlignmentCenter);
+            drawText(allNames, CGRectMake(24, 350, 312, 18), 13, UIFontWeightMedium, 0.75, NSTextAlignmentCenter);
+        } else if (isClassic && self.hasStaff) {
+            [self drawCoverIn:CGRectMake(28, 142, 40, 40) radius:6 hasShadow:NO];
+            drawText(title, CGRectMake(78, 142, 614, 21), 16, UIFontWeightBold, 1, NSTextAlignmentLeft);
+            drawText(allNames, CGRectMake(78, 164, 614, 17), 12, UIFontWeightMedium, 0.75, NSTextAlignmentLeft);
+        } else if (isClassic && !self.isWide) {
             [self drawCoverIn:CGRectMake(60, 64, 240, 240) radius:14 hasShadow:YES];
             drawText(title, CGRectMake(24, 322, 312, 26), 20, UIFontWeightBold, 1, NSTextAlignmentCenter);
             drawText(allNames, CGRectMake(24, 350, 312, 18), 13, UIFontWeightMedium, 0.75, NSTextAlignmentCenter);
@@ -317,9 +337,26 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
 #pragma mark - Drawing
 
 - (void)drawAtTime:(NSTimeInterval)time {
-    if (self.style == YTMUKTVStyleClassic) return [self drawClassicAtTime:time];
-    [self drawLargeAtTime:time];
-    [self drawProgress:clamp((time - self.song.start) / (self.song.videoEnd - self.song.start))];
+    if (self.style == YTMUKTVStyleClassic) {
+        [self drawClassicAtTime:time];
+    } else {
+        [self drawLargeAtTime:time];
+        [self drawProgress:clamp((time - self.song.start) / (self.song.videoEnd - self.song.start))];
+    }
+    if (self.hasStaff) {
+        CGRect frame = self.staffFrame;
+        [self.staff drawAccuracyInRect:CGRectMake(CGRectGetMinX(frame), CGRectGetMinY(frame), CGRectGetWidth(frame), 16) atTime:time hasCounts:YES];
+        frame.origin.y += 22;
+        frame.size.height -= 22;
+        [self.staff drawInRect:frame atTime:time scale:1];
+    }
+    if (self.hasTotal) [self.staff drawTotalInRect:CGRectMake(0, 0, self.size.width, self.size.height) alpha:clamp((time - self.song.videoEnd + kTotalTime) / 0.4)];
+}
+
+// With what is above it
+- (CGRect)staffFrame {
+    if (self.style == YTMUKTVStyleClassic) return self.isWide ? CGRectMake(28, 10, 664, 114) : CGRectMake(20, 20, 320, 132);
+    return self.isWide ? CGRectMake(262, 246, 424, 106) : CGRectMake(22, 466, 316, 120);
 }
 
 - (NSInteger)currentLineAtTime:(NSTimeInterval)time {
@@ -339,8 +376,8 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
     if (alpha <= 0 || line < (NSInteger)self.lines.location || line >= (NSInteger)NSMaxRange(self.lines)) return;
     BOOL isSecond = (line - self.lines.location) % 2;
     YTMUKTVPicture *picture = [self pictureOfLine:line];
-    CGPoint point = self.isWide ? CGPointMake(44, 178) : CGPointMake(24, 388);
-    if (isSecond) point = CGPointMake(self.size.width - point.x - picture.size.width, point.y + (self.isWide ? 98 : 104));
+    CGPoint point = self.isWide ? CGPointMake(44, self.hasStaff ? 198 : 178) : CGPointMake(24, 388);
+    if (isSecond) point = CGPointMake(self.size.width - point.x - picture.size.width, point.y + (self.isWide ? (self.hasStaff ? 87 : 98) : 104));
     [picture drawAtPoint:point scale:1 alpha:alpha progress:[self.song progressOfLine:line atTime:time] hasShadow:YES];
 
     NSTimeInterval left = [self.song startOfLine:line] - time;
@@ -380,7 +417,7 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
 }
 
 - (CGRect)linesFrame {
-    return self.isWide ? CGRectMake(262, 14, 424, 280) : CGRectMake(22, 112, 316, 418);
+    return self.isWide ? CGRectMake(262, 14, 424, self.hasStaff ? 226 : 280) : CGRectMake(22, 112, 316, self.hasStaff ? 344 : 418);
 }
 
 - (CGFloat)scaleOfLine:(NSInteger)line at:(CGFloat)position {
@@ -428,7 +465,7 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
 }
 
 - (NSUInteger)peakCount {
-    return self.style == YTMUKTVStyleLarge ? (NSUInteger)((CGRectGetWidth(self.waveFrame) + kBarWidth) / (2 * kBarWidth)) : 0;
+    return self.style == YTMUKTVStyleLarge && !self.hasStaff ? (NSUInteger)((CGRectGetWidth(self.waveFrame) + kBarWidth) / (2 * kBarWidth)) : 0;
 }
 
 - (void)drawProgress:(CGFloat)progress {

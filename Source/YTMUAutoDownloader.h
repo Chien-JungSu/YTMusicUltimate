@@ -10,6 +10,8 @@
 
 // YES if on mobile data while downloading over it is turned off.
 @property (nonatomic, readonly) BOOL isBlockedByCellular;
+// Asks to turn it on in that case. The completion isn't called if it stays off.
+- (void)askForCellular:(void (^)(void))completion;
 
 // Safe to call often: does nothing unless the song changed.
 - (void)playerDidUpdate:(YTPlayerViewController *)playerVC;
@@ -18,6 +20,9 @@
 // The completion is called once, unless the request is cancelled or replaced.
 - (void)requestVideoID:(NSString *)videoID folder:(NSString *)folder completion:(void (^)(BOOL success))completion;
 - (void)cancelRequest;
+
+// Saves a song that was chosen without opening it, after the ones that are waiting. Tells how it ended by itself.
+- (void)saveVideoID:(NSString *)videoID playerData:(YTIPlayerResponse *)playerData folder:(NSString *)folder;
 
 // About the requested song, nil or 0 until it is known
 @property (nonatomic, readonly) NSString *requestedTitle;

@@ -14,6 +14,8 @@ enum {
 void YTMUKTVGetOnsets(const int16_t *samples, size_t frames, float *onsets);
 // The loudness of the first one without the second one, which may be NULL
 void YTMUKTVGetLoudness(const int16_t *samples, const int16_t *without, unsigned channels, size_t frames, float *loudness);
+// How many frames later the same music is in the second one, both with two channels. Negative if it is earlier.
+int YTMUKTVFindMusicDelay(const int16_t *samples, const int16_t *music, size_t frames);
 // Of the loud parts, so that breaks don't matter
 float YTMUKTVTypicalLoudness(const float *loudness, size_t count);
 
@@ -21,5 +23,14 @@ float YTMUKTVTypicalLoudness(const float *loudness, size_t count);
 double YTMUKTVFindTempo(const float *onsets, size_t count);
 // Seconds until the first beat, less than one beat
 double YTMUKTVFindBeat(const float *onsets, size_t count, double tempo);
+
+typedef struct {
+    double time, end; // When it is heard, and until when it is shown
+    int left; // 1 is the last one
+} YTMUKTVCount;
+
+// What is counted before the entry, on beats of the song, all in seconds. With a long intro, the song itself is
+// counted in as well. There is always enough time after the last one. Gives up to twice the count.
+int YTMUKTVGetCounts(double beat, double firstBeat, double entry, int count, YTMUKTVCount *counts);
 // How many seconds the second one is later than the first one, at most the limit. NAN if that isn't clear.
 double YTMUKTVFindDelay(const float *first, const float *second, size_t count, double limit);

@@ -5,11 +5,46 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2026-12-30
+
+### Changed
+- All texts are translated into Arabic, German, Italian, Japanese, Lithuanian, Polish, Russian, Spanish, Thai, Turkish and Vietnamese. Those of the features of this fork, and some older ones, were only available in English and Chinese. No native speakers have checked them yet, corrections are welcome.
+- While karaoke mode prepares a song or changes its key, and while a video is exported, the progress covers the page, so that nothing else on it can be touched. It can be cancelled. It also says that the app has to stay open.
+- iOS can't make videos while the app is in the background. If the user leaves it during an export, the video now starts over when they come back instead of failing.
+- The name of the singer is now entered at the top of the page where the video is made, in a large field, and no longer while preparing the song. The preview below shows it at once. It is still optional and remembered.
+- "Download" in the menus of online songs saves the song like the other downloads of this tweak, without the note about Premium. It asks for a folder and works in the background, so what is playing goes on, and several songs can be chosen one after another. If a song can't be saved that way, it offers to open it in the player instead.
+- The notes of the original singer in karaoke mode are much more accurate: hardly any short high notes that nobody sings, long high notes that stay in their octave, one connected melody where several voices sing, and notes that start when they are heard. [GAME](https://github.com/openvpi/GAME), a neural network by Team OpenVPI, finds them on the device. Its model (46 MB, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)) is downloaded from its authors before the first song with pitch bars. Without it, they are found like before.
+- High notes in falsetto, which the network often takes for an octave lower, are now recognized by their overtones and the melody around them.
+- The notes leave out quiet single ones of the backing vocals. Lines that only they sing stay.
+- Notes are compared with what is really sung: a wide or slow vibrato stays one note at its middle instead of several ones up and down.
+- Many singers start each syllable lower and slide into it. That is no longer a note of its own, so several syllables with the same pitch are also shown with the same pitch. Both singing the note at once and sliding into it like the original singer are right. A thin line in front of a note shows where such a slide starts.
+- The first notes of a line start where the voice really starts, which is often a bit earlier and lower. Low, quiet syllables there are no longer left out as noise if they have a pitch.
+- What only passes a pitch for less than a tenth of a second on the way to another one, and quiet noise without a pitch at the end of a word, is no longer a note.
+- Short notes in karaoke mode are judged less strictly, because nobody hits each one of a fast run exactly: they may be up to a tenth of a second late or early, a bit further from the pitch, or in the middle between two of them. If the original singer leaves a note only for a moment, staying at it is right too. Notes of a third of a second or longer are judged like before.
+- "Dynamics" in the score of karaoke mode compares the difference between quiet and loud notes with that of the original singer. Before, all of it needed 14 dB, which many of them don't have in their own recordings.
+- While singing, the pitch bars are shown a quarter of a second later than the music, so that the voice is already there when the line gets to a note. The lyrics, the recording and the finished video keep their exact times.
+- The pitch bars in karaoke mode show how high notes really are. The lines have fixed pitches, with C4, C5 and so on at the left, and all of it moves up or down when the melody does. Before, each page had its own middle, so that high and low parts looked the same.
+- When marking the times of lyrics, "Instrumental" is added at the time when it is tapped, also between lines that already have a time. No other time changes. It can also be used while the song is paused.
+- The lines on that page can be moved by holding and dragging them, and deleted with a swipe to the left. Several can be selected to delete them or clear their times. All of it can be undone.
+
+### Fixed
+- Button titles that are only a little too long, such as "最初から" while singing in Japanese, are no longer cut off. They get smaller edges first, and smaller letters if that isn't enough.
+- A syllable that is held at the start of a line, far below or above the next note, is a note of its own again if the network didn't find it. It was only shown as a long slide into the next one.
+- A syllable at the start of a line that the original singer whispers, or that goes up from far below, is a line that leads up to the first note. Before, it had no note at all, or one with a pitch that nobody sings. Short and low syllables there that were missing got a note too.
+- Shouts between the lines, and words that are shouted and fall a long way, are no longer notes. The voice never stays at a pitch there, so they became a few strange low or high ones.
+- Singing that starts more than half an octave below a note is no longer taken for the octave above it, which made the whole note wrong.
+- Titles that are too long for their buttons get smaller instead of being cut off, such as "Shuffle" on the page with the offline songs.
+- 君 is read きみ in lyrics, unless a name is before it, and 時 is read とき, unless a number is before it. The system often read them くん and じ.
+- About 130 more words are read like in songs and not in a formal way, such as 宝物 (たからもの), 夜風 (よかぜ) and 台詞 (せりふ).
+
 ## 2026-12-29
 
 ### Added
 - **Timing of the lyrics**: if they are too early or too late, the clock on the lyrics page moves all of them. A tap on a line means that it is heard now, and − and + move them by a tenth of a second. The cross undoes all of it. It is saved with the lyrics, and also used for the current line in the players, picture in picture, shared videos and karaoke mode.
 - **Key of the song in karaoke mode**: up to 6 semitones higher or lower without changing the speed, with a preview. It is remembered for each song, and can also be changed on the page for singing, which starts the recording again. The original vocals and the finished video have the same key. [Rubber Band](https://breakfastquay.com/rubberband/) changes it, so that the original singer still sounds like the same person.
+- **Writing lyrics by yourself**: after searching for other lyrics, the menu also has "Edit by myself", even if nothing was found. The lyrics are pasted or corrected with one sentence per line, and then get their times while the song is played, with a tap when each line starts. Any line can be marked again, the last taps can be undone, and instrumental parts can be marked too. Lines that weren't changed keep their times, as do lyrics in the LRC format. Those of online songs aren't deleted with the cache.
+- **Pitch bars and score in karaoke mode**: while singing, the notes of the original singer are shown as bars, with your voice as a line over them. Each page has the same number of measures, and it is only empty during interludes. Each syllable has its own bar, also if several of them have the same pitch, and other singers and what is left of the instruments are left out as far as possible. What is right is filled in, vibrato, scoops and turns are marked with signs at their notes, and each phrase is rated with PERFECT, GREAT or GOOD. After the last note the voice is no longer recorded, and a message tells that you can finish before the song ends. The video still has the rest of the music. At the end there is a score with its parts, how often you used vibrato, scoops and turns, the line that you sang best, and a comparison with your best score. If only a part was sung, its times are shown instead, and the score isn't kept as the best one. Only the lines in the chosen part count, not the end of the one before it. Within about half a semitone is right, also an octave higher or lower. Only passing by a note hardly counts. The bars and the score can also be shown in the video, and all of it can be turned off. The notes are found in the original vocals on the device, with the note model of [pYIN](https://github.com/c4dm/pyin) that Tony uses for voices, so that long notes stay whole, while runs of short notes are still separate. The pitch is found by all of its overtones, in the way of SWIPE′ by Arturo Camacho, so that voices with strong effects have notes too. When the same is sung twice an octave apart, the notes near it decide which one is shown, usually the higher one. Echoes and short slides to a note aren't notes. They may be wrong in places, like with harmonies.
+- **Singing away from the phone in karaoke mode**: without headphones, the song from the speaker is taken out of the recording by the tweak itself, because iOS also removes a voice that is quiet or sings the same as the original one. The way of iOS can still be chosen for singing close to the phone.
 - **Double tap to seek** in the offline player: two quick taps on the left or right of the cover go back or forward by 10 seconds, and each further tap adds as much, like in the online player.
 
 ### Changed
@@ -18,8 +53,12 @@ This file lists what was changed in this fork and when. Like the original, all o
 - Shared lyrics and lyrics videos show GitHub's logo and the name of this repository at the bottom instead of those of YouTube Music.
 - The links in the settings are separate for this version, with [Threads](https://www.threads.com/@kyabetsu1010) for updates, a [report form in Chinese](https://forms.gle/ijcozFzYge9278S5A) and [GitHub Issues](https://github.com/Chien-JungSu/YTMusicUltimate/issues) for problems, and for the original authors.
 - Lyrics that were already shown for an online song are kept when it is downloaded, with the readings and timing that were changed.
+- A corrected reading can also be used only for that one word, if the same word is read differently in other lines of the song.
+- Karaoke mode leaves out lines that only have signs like ♪.
+- The count-in of karaoke mode ends early enough before the first line is really sung, also if that isn't on a beat. In fast songs, only every second beat is counted.
 
 ### Fixed
+- Readings that left out a syllable, such as 嘆いて (なげいて), also if only the kanji's part was entered by hand, and verbs like 繋いだ in romaji, which is now one word: tsunaida.
 - The current line of the lyrics no longer disappears for a moment when the cover in the online player is made larger or smaller.
 
 ## 2026-12-28

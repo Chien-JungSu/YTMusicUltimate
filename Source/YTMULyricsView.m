@@ -2,6 +2,7 @@
 #import "YTMULyrics.h"
 #import "YTMULyricsLineView.h"
 #import "YTMULyricsCard.h"
+#import "YTMULyricsEditor.h"
 #import "YTMULyricsVideo.h"
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
@@ -374,7 +375,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 - (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line {
     NSArray *words = self.words[@(line)];
     if (!words) {
-        words = [YTMUJapanese wordsOfLine:self.lyrics.lines[line].text readings:self.lyrics.readings];
+        words = [self.lyrics wordsOfLine:line];
         self.words[@(line)] = words;
     }
     return words;
@@ -425,28 +426,41 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     if (!indexPath) return;
 
     NSMutableArray<YTMUJapaneseWord *> *words = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *locations = [NSMutableArray array];
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    NSUInteger location = 0;
     for (YTMUJapaneseWord *word in self.lyrics.isJapanese ? [self wordsOfLine:indexPath.row] : @[]) {
+        location += word.text.length;
         if (!word.hasKanji) continue;
         [words addObject:word];
+        [locations addObject:@(location - word.text.length)];
         [titles addObject:[NSString stringWithFormat:@"%@（%@）", word.text, word.reading ?: @"?"]];
     }
     if (words.count == 0) return [self startSelectionAtLine:indexPath.row];
+    // The same word may be there twice
+    NSCountedSet<NSString *> *all = [NSCountedSet setWithArray:titles], *passed = [NSCountedSet set];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        NSString *title = titles[i];
+        [passed addObject:title];
+        if ([all countForObject:title] > 1) titles[i] = [NSString stringWithFormat:@"%@ %lu/%lu", title, (unsigned long)[passed countForObject:title], (unsigned long)[all countForObject:title]];
+    }
 
     YTMULyrics *lyrics = self.lyrics;
     [titles addObject:LOC(@"SHARE_LYRICS")];
     [YTMUFolderPicker chooseFrom:titles title:LOC(@"EDIT_READING") completion:^(NSUInteger index) {
-        if (index < words.count) [self editReadingOfWord:words[index]];
+        if (index < words.count) [self editReadingOfWord:words[index] at:locations[index].unsignedIntegerValue ofLine:indexPath.row inLyrics:lyrics];
         else if (self.lyrics == lyrics) [self startSelectionAtLine:indexPath.row];
     }];
 }
 
-- (void)editReadingOfWord:(YTMUJapaneseWord *)word {
-    YTMULyrics *lyrics = self.lyrics;
+- (void)editReadingOfWord:(YTMUJapaneseWord *)word at:(NSUInteger)location ofLine:(NSInteger)line inLyrics:(YTMULyrics *)lyrics {
+    BOOL isSingle = NO;
+    for (NSArray *reading in lyrics.lines[line].readings) if ([reading[0] unsignedIntegerValue] == location) isSingle = YES;
     NSString *title = [NSString stringWithFormat:@"%@: %@", LOC(@"EDIT_READING"), word.text];
     [YTMUFolderPicker askNameWithTitle:title text:word.reading completion:^(NSString *text) {
         if ([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) {
-            [self didSetReading:[lyrics setReading:nil forWord:word.text]];
+            // Back to the one of the song first
+            [self didSetReading:isSingle ? [lyrics setReading:nil forWord:word.text at:location ofLine:line] : [lyrics setReading:nil forWord:word.text]];
             return;
         }
 
@@ -455,8 +469,10 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
             [self showToast:LOC(@"READING_INVALID")];
             return;
         }
-        [YTMUFolderPicker chooseFrom:@[LOC(@"READING_THIS_SONG"), LOC(@"READING_ALL_SONGS")] title:[NSString stringWithFormat:@"%@（%@）", word.text, reading] completion:^(NSUInteger index) {
-            [self didSetReading:index == 0 ? [lyrics setReading:reading forWord:word.text] : [lyrics setReadingInAllSongs:reading forWord:word.text]];
+        [YTMUFolderPicker chooseFrom:@[LOC(@"READING_HERE"), LOC(@"READING_THIS_SONG"), LOC(@"READING_ALL_SONGS")] title:[NSString stringWithFormat:@"%@（%@）", word.text, reading] completion:^(NSUInteger index) {
+            if (index == 0) return [self didSetReading:[lyrics setReading:reading forWord:word.text at:location ofLine:line]];
+            BOOL success = !isSingle || [lyrics setReading:nil forWord:word.text at:location ofLine:line];
+            [self didSetReading:success && (index == 1 ? [lyrics setReading:reading forWord:word.text] : [lyrics setReadingInAllSongs:reading forWord:word.text])];
         }];
     }];
 }
@@ -792,9 +808,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.isExpanded = NO;
     NSMutableArray<YTMUKTVLine *> *lines = [NSMutableArray array];
     [self.lyrics.lines enumerateObjectsUsingBlock:^(YTMULyricsLine *lyricsLine, NSUInteger index, BOOL *stop) {
-        // Lines without text are where the one before ends
+        // Lines without text, or only with signs like ♪, are where the one before ends
         if (lines.lastObject && lines.lastObject.endTime == 0) lines.lastObject.endTime = lyricsLine.savedTime;
-        if (![self canSelectLine:index]) return;
+        if (![self canSelectLine:index] || [lyricsLine.text rangeOfCharacterFromSet:[NSCharacterSet alphanumericCharacterSet]].location == NSNotFound) return;
         YTMUKTVLine *line = [[YTMUKTVLine alloc] init];
         line.view = [self newViewOfLine:index];
         line.time = lyricsLine.savedTime;
@@ -927,19 +943,25 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         if ([query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) return;
 
         [YTMULyrics search:query forSource:song completion:^(NSArray<NSDictionary *> *results) {
-            if (results.count == 0) {
-                [self showToast:LOC(results ? @"LYRICS_NOT_FOUND" : @"LYRICS_FAILED")];
-                return;
-            }
-
+            NSString *title = results.count > 0 ? song.title : LOC(results ? @"LYRICS_NOT_FOUND" : @"LYRICS_FAILED");
             results = [results subarrayWithRange:NSMakeRange(0, MIN(results.count, kMaxResults))];
-            NSMutableArray *titles = [NSMutableArray array];
+            NSMutableArray *titles = [NSMutableArray arrayWithObject:[@"✎ " stringByAppendingString:LOC(@"EDIT_LYRICS")]];
             for (NSDictionary *result in results) [titles addObject:[YTMULyrics descriptionOfResult:result]];
-            [YTMUFolderPicker chooseFrom:titles title:song.title completion:^(NSUInteger index) {
-                if (![YTMULyrics saveResult:results[index] forSource:song]) [self showToast:LOC(@"SOME_FAILED")];
+            [YTMUFolderPicker chooseFrom:titles title:title completion:^(NSUInteger index) {
+                if (index == 0) [self editLyricsOfSource:song];
+                else if (![YTMULyrics saveResult:results[index - 1] forSource:song]) [self showToast:LOC(@"SOME_FAILED")];
             }];
         }];
     }];
+}
+
+- (void)editLyricsOfSource:(YTMULyricsSource *)source {
+    // The song may have changed while they were searched
+    YTMULyricsSource *current = [self source];
+    BOOL isSame = [current.title isEqualToString:source.title] && [current.artist isEqualToString:source.artist];
+    if (!isSame) return [self showToast:LOC(@"EDIT_LYRICS_OTHER_SONG")];
+    YTMULyricsEditor *editor = [[YTMULyricsEditor alloc] initWithSource:source lyrics:self.lyrics clip:[self clipOfSource:source]];
+    [[self topController] presentViewController:editor animated:YES completion:nil];
 }
 
 // The app's own ones would cover the buttons and the controls below. The current line is in the middle.

@@ -24,7 +24,7 @@ typedef struct {
 - (instancetype)initWithTitle:(NSString *)title artist:(NSString *)artist lines:(NSArray<YTMUKTVLine *> *)lines clip:(YTMUSongClip *)clip;
 @property (nonatomic, copy, readonly) NSString *title;
 @property (nonatomic, copy, readonly) NSString *artist;
-@property (nonatomic, copy, readonly) NSArray<YTMUKTVLine *> *lines;
+@property (nonatomic, copy, readonly) NSArray<YTMUKTVLine *> *lines; // At least one
 @property (nonatomic, strong) UIImage *cover;
 
 // Decodes all of it into a temporary file, which is there until this object is released
@@ -40,15 +40,18 @@ typedef struct {
 - (void)startAtLine:(NSUInteger)line;
 - (void)endAfterLine:(NSUInteger)line;
 - (void)chooseAll;
-@property (nonatomic) NSTimeInterval recordedEnd; // If the user stopped earlier, 0 otherwise
+@property (nonatomic) NSTimeInterval recordedEnd; // Where the user stopped, the end of the part if everything was sung, 0 before that
 @property (nonatomic, readonly) NSTimeInterval videoEnd;
 
 // The same part without the vocals, and only the vocals. Takes a while. The completion isn't called if it
 // is cancelled, also by changing the part.
-- (void)separateWithProgress:(void (^)(float progress))progress completion:(void (^)(BOOL success))completion;
+- (void)separateWithProgress:(void (^)(float progress, BOOL isFindingNotes))progress completion:(void (^)(BOOL success))completion;
 - (void)cancelSeparation;
 @property (nonatomic, strong, readonly) NSData *music; // From the start to the end, nil if that changed
 @property (nonatomic, strong, readonly) NSData *vocals; // floats like loudness, from the start
+@property (nonatomic, strong, readonly) NSData *notes; // YTMUKTVNotes of the vocals, without the key below. Better ones with YTMUKTVModelFile.
+@property (nonatomic) float bestScore; // Of the whole song, NAN if there is none
+@property (nonatomic, readonly) BOOL isWhole; // Whether all lines are in the part
 
 // Semitones higher or lower, for voices that the song doesn't fit. Only the preview has it right away, the rest
 // after changeKey, which needs the music without the vocals. Its completion isn't called if it is cancelled.
@@ -72,10 +75,9 @@ typedef struct {
 - (void)findTempo;
 @property (nonatomic) NSInteger countIn; // Beats before the song starts, 0 for none
 @property (nonatomic, readonly) NSTimeInterval firstBeat; // Since the start of the part, may be before it
-@property (nonatomic, readonly) NSTimeInterval countInStart;
-- (NSData *)clicksForSinging; // YTMUKTVClicks before the song, and again before the first line
+- (NSData *)counts; // YTMUKTVCounts before the first line, and before the song if that is much earlier
++ (NSData *)clicksOfCounts:(NSData *)counts; // YTMUKTVClicks
 - (NSData *)clicksForAll;
-- (NSInteger)beatsLeftAtTime:(NSTimeInterval)time; // Until the user has to sing, 0 if there are more
 
 // Of the user, shown in the video. Empty for none.
 @property (class, nonatomic, copy) NSString *singer;

@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "YTMUKTVScore.h"
 #import "YTMUKTVSong.h"
 
 // A line that changes its color from left to right while it is sung. It is drawn once on the main thread, and
@@ -23,7 +24,8 @@ typedef NS_ENUM(NSInteger, YTMUKTVStyle) {
 
 // Draws the video at any time of the song. Everything but drawAtTime: is for the main thread.
 @interface YTMUKTVLayout : NSObject
-- (instancetype)initWithSong:(YTMUKTVSong *)song style:(YTMUKTVStyle)style isWide:(BOOL)isWide;
+// With the bars of the notes or the score at the end, if there is one
+- (instancetype)initWithSong:(YTMUKTVSong *)song style:(YTMUKTVStyle)style isWide:(BOOL)isWide score:(YTMUKTVScore *)score hasStaff:(BOOL)hasStaff hasTotal:(BOOL)hasTotal;
 @property (nonatomic, readonly) CGSize size; // In points
 @property (nonatomic, readonly) CGFloat scale;
 @property (nonatomic, readonly) NSUInteger peakCount; // Of the voice, 0 if it isn't shown

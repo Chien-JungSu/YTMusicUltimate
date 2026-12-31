@@ -1,4 +1,5 @@
 #import "YTMULyricsCard.h"
+#import "YTMUBusyView.h"
 #import "YTMULyricsDesign.h"
 #import "YTMULyricsVideo.h"
 #import "YTMUGlass.h"
@@ -27,7 +28,7 @@ static UIColor *colorOf(NSUInteger rgb) {
 @property (nonatomic, strong) UIButton *shareButton;
 @property (nonatomic) CGSize pageSize;
 @property (nonatomic) BOOL didAppear;
-@property (nonatomic) BOOL isExporting;
+@property (nonatomic, strong) YTMUBusyView *busyView; // While the video is exported
 @end
 
 @implementation YTMULyricsCard
@@ -202,7 +203,6 @@ static UIColor *colorOf(NSUInteger rgb) {
 
     __weak YTMULyricsCard *weakSelf = self;
     self.videoView.didChooseStart = ^{
-        [weakSelf setIsExporting:NO];
         [weakSelf setIsSaved:NO];
     };
     [self.pager addSubview:self.preview];
@@ -251,8 +251,7 @@ static UIColor *colorOf(NSUInteger rgb) {
 }
 
 - (void)pageDidChange {
-    [self.video cancelExport];
-    [self setIsExporting:NO];
+    [self stopExporting];
     [self setIsSaved:NO];
     if (self.isVideo && !self.didAppear) return;
     self.isVideo ? [self.videoView play] : [self.videoView pause];
@@ -261,7 +260,7 @@ static UIColor *colorOf(NSUInteger rgb) {
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
     if (!self.isBeingDismissed) return;
-    [self.video cancelExport];
+    [self stopExporting];
     [self.videoView stop];
 }
 
@@ -283,9 +282,9 @@ static UIColor *colorOf(NSUInteger rgb) {
 - (void)update {
     if (!self.isViewLoaded) return;
     self.preview.image = [self pictureWithRadius:20];
+    [self stopExporting];
     [self.video setDesign:[self design]];
     if (self.didAppear) [self.videoView refresh];
-    [self setIsExporting:NO];
     [self setIsSaved:NO]; // Not this picture
 
     // The same color, but darker
@@ -323,28 +322,27 @@ static UIColor *colorOf(NSUInteger rgb) {
     self.saveButton.userInteractionEnabled = !isSaved;
 }
 
-- (void)setIsExporting:(BOOL)isExporting {
-    _isExporting = isExporting;
-    self.saveButton.userInteractionEnabled = !isExporting;
-    self.shareButton.enabled = !isExporting;
-}
-
-- (void)showProgress:(float)progress {
-    [self setSaveTitle:[NSString stringWithFormat:@"%d%%", (int)(progress * 100)] icon:@"hourglass"];
+- (void)stopExporting {
+    [self.video cancelExport];
+    [self.busyView close];
+    self.busyView = nil;
 }
 
 // Only called if it worked
 - (void)exportVideo:(void (^)(NSURL *url))completion {
-    [self setIsExporting:YES];
-    [self showProgress:0];
     __weak YTMULyricsCard *weakSelf = self;
+    [self.videoView pause];
+    self.busyView = [YTMUBusyView showOn:self hint:LOC(@"VIDEO_KEEP_OPEN") cancel:^{
+        [weakSelf stopExporting];
+    }];
+    [self.busyView showTitle:LOC(@"MAKING_VIDEO") progress:0];
     [self.video exportWithProgress:^(float progress) {
-        [weakSelf showProgress:progress];
+        [weakSelf.busyView showTitle:LOC(@"MAKING_VIDEO") progress:progress];
     } completion:^(NSURL *url, BOOL wasCancelled) {
         YTMULyricsCard *card = weakSelf;
         if (!card || wasCancelled) return;
-        [card setIsExporting:NO];
-        [card setIsSaved:NO];
+        [card.busyView close];
+        card.busyView = nil;
         if (url) return completion(url);
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"VIDEO_FAILED") message:LOC(@"VIDEO_FAILED_DESC") preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
@@ -376,7 +374,7 @@ static UIColor *colorOf(NSUInteger rgb) {
 }
 
 - (void)didSaveWithError:(NSError *)error isVideo:(BOOL)isVideo {
-    if (isVideo == self.isVideo && !self.isExporting) [self setIsSaved:!error];
+    if (isVideo == self.isVideo && !self.busyView) [self setIsSaved:!error];
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:error ? UINotificationFeedbackTypeError : UINotificationFeedbackTypeSuccess];
     if (!error) return;
 
@@ -392,7 +390,6 @@ static UIColor *colorOf(NSUInteger rgb) {
 - (void)share:(UIButton *)button {
     if (!self.isVideo) return [self shareItem:[self pictureWithRadius:0]];
     [self exportVideo:^(NSURL *url) {
-        [self.videoView pause];
         [self shareItem:url];
     }];
 }

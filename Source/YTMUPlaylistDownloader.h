@@ -13,6 +13,7 @@
 // Last playlist page that was opened in the app
 @property (nonatomic, copy) NSString *lastBrowseID;
 - (void)startWithLink:(NSString *)link;
+- (void)startWithVideoID:(NSString *)videoID folder:(NSString *)folder; // Only one song, without asking
 // Starts with a playlist (VL...) or album (MPRE...) page, or offers to stop the running download.
 - (void)toggleWithBrowseID:(NSString *)browseID;
 - (void)stop;

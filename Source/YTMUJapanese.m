@@ -123,12 +123,74 @@ static NSDictionary<NSString *, NSString *> *commonReadings(void) {
     static NSDictionary *table;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        table = pairs(@"私:わたし 私達:わたしたち 私たち:わたしたち 僕等:ぼくら 僕達:ぼくたち 俺達:おれたち 貴方:あなた 貴女:あなた 貴男:あなた 彼女:かのじょ "
+        table = pairs(@"嘆い:なげい 私:わたし 私達:わたしたち 私たち:わたしたち 僕等:ぼくら 僕達:ぼくたち 俺達:おれたち 貴方:あなた 貴女:あなた 貴男:あなた 彼女:かのじょ "
                       @"今日:きょう 明日:あした 昨日:きのう 明後日:あさって 一昨日:おととい 今朝:けさ 昨夜:ゆうべ 今夜:こんや 大人:おとな 一人:ひとり 二人:ふたり 独り:ひとり 1人:ひとり 2人:ふたり １人:ひとり ２人:ふたり 一人ぼっち:ひとりぼっち 独りぼっち:ひとりぼっち 一つ:ひとつ 二つ:ふたつ "
                       @"何処:どこ 此処:ここ 其処:そこ 何故:なぜ 何時か:いつか 何時も:いつも 何時までも:いつまでも 何が:なにが 何も:なにも 何を:なにを 何か:なにか 何で:なんで 何だ:なんだ 何て:なんて 何でも:なんでも 何と:なんと 何の:なんの 何な:なんな 何にも:なんにも 何度:なんど 何度も:なんども "
-                      @"行く:いく 行っ:いっ 行こう:いこう 行け:いけ 行き:いき 行かない:いかない 行きたい:いきたい 逝く:いく 身体:からだ 家:いえ 他:ほか 側:そば 傍:そば 頬:ほほ 日々:ひび 人々:ひとびと 時々:ときどき 真っ直ぐ:まっすぐ 真っ赤:まっか 真っ白:まっしろ 真っ青:まっさお 笑顔:えがお 瞳:ひとみ 掌:てのひら 永遠:えいえん 紅葉:もみじ 向日葵:ひまわり 桜:さくら 上手く:うまく 上手:じょうず 下手:へた 相応しい:ふさわしい 儚い:はかない 儚く:はかなく 微笑み:ほほえみ 微笑む:ほほえむ 眩しい:まぶしい 眩しく:まぶしく 煌めき:きらめき 煌めく:きらめく 夜空:よぞら 星空:ほしぞら 青空:あおぞら 夕焼け:ゆうやけ 木漏れ日:こもれび 陽だまり:ひだまり 黄昏:たそがれ 陽炎:かげろう 蜃気楼:しんきろう 吐息:といき 欠片:かけら 温もり:ぬくもり");
+                      @"行く:いく 行っ:いっ 行こう:いこう 行け:いけ 行き:いき 行かない:いかない 行きたい:いきたい 逝く:いく 身体:からだ 家:いえ 他:ほか 側:そば 傍:そば 頬:ほほ 日々:ひび 人々:ひとびと 時々:ときどき 真っ直ぐ:まっすぐ 真っ赤:まっか 真っ白:まっしろ 真っ青:まっさお 笑顔:えがお 瞳:ひとみ 掌:てのひら 永遠:えいえん 紅葉:もみじ 向日葵:ひまわり 桜:さくら 上手く:うまく 上手:じょうず 下手:へた 相応しい:ふさわしい 儚い:はかない 儚く:はかなく 微笑み:ほほえみ 微笑む:ほほえむ 眩しい:まぶしい 眩しく:まぶしく 煌めき:きらめき 煌めく:きらめく 夜空:よぞら 星空:ほしぞら 青空:あおぞら 夕焼け:ゆうやけ 木漏れ日:こもれび 陽だまり:ひだまり 黄昏:たそがれ 陽炎:かげろう 蜃気楼:しんきろう 吐息:といき 欠片:かけら 温もり:ぬくもり "
+                      @"宝物:たからもの 行方:ゆくえ 彼方:かなた 夕陽:ゆうひ 夕日:ゆうひ 朝日:あさひ 朝陽:あさひ 陽射し:ひざし 日差し:ひざし 面影:おもかげ 一筋:ひとすじ 一粒:ひとつぶ 一言:ひとこと 一日:いちにち 七色:なないろ 花束:はなたば 花びら:はなびら 花弁:はなびら 足跡:あしあと 傷跡:きずあと 傷痕:きずあと 足音:あしおと 足元:あしもと 耳元:みみもと 茜色:あかねいろ 旅路:たびじ 海辺:うみべ 岸辺:きしべ 窓辺:まどべ 浜辺:はまべ 砂浜:すなはま 人波:ひとなみ 人混み:ひとごみ 産声:うぶごえ 潮風:しおかぜ 春風:はるかぜ 夜風:よかぜ 北風:きたかぜ 街中:まちなか 街角:まちかど 坂道:さかみち 夜道:よみち 夜中:よなか 真夜中:まよなか 闇夜:やみよ 月夜:つきよ 月日:つきひ 今宵:こよい 心地:ここち 居心地:いごこち 灰色:はいいろ 水色:みずいろ 金色:きんいろ 虹色:にじいろ 何色:なにいろ 何者:なにもの 何事:なにごと 日向:ひなた 日陰:ひかげ 木陰:こかげ 日和:ひより 星屑:ほしくず 雨音:あまおと 雨雲:あまぐも 雨上がり:あめあがり 雨宿り:あまやどり 梅雨:つゆ 吹雪:ふぶき 息吹:いぶき 二十歳:はたち 大空:おおぞら 大声:おおごえ 大粒:おおつぶ 歌声:うたごえ 本音:ほんね 弱音:よわね 素顔:すがお 素肌:すはだ 素足:すあし 裸足:はだし 寝顔:ねがお 泣き顔:なきがお 横顔:よこがお 黒髪:くろかみ 前髪:まえがみ 指先:ゆびさき 小指:こゆび 薬指:くすりゆび 目蓋:まぶた 睫毛:まつげ "
+                      @"仕草:しぐさ 眼差し:まなざし 台詞:せりふ 悪戯:いたずら 我儘:わがまま 我が儘:わがまま 玩具:おもちゃ 硝子:がらす 煙草:たばこ 珈琲:こーひー 浴衣:ゆかた 流石:さすが 所為:せい 嗚呼:ああ 辛い:つらい 辛く:つらく 辛かった:つらかった 辛さ:つらさ 愛しい:いとしい 愛しさ:いとしさ 愛しく:いとしく 愛おしい:いとおしい 可笑しい:おかしい 可笑しく:おかしく 空っぽ:からっぽ 空回り:からまわり 止まない:やまない 止まぬ:やまぬ 止んだ:やんだ 止んで:やんで 歪む:ゆがむ 歪んだ:ゆがんだ 歪んで:ゆがんで 彷徨う:さまよう 彷徨い:さまよい 彷徨って:さまよって 躊躇う:ためらう 躊躇い:ためらい 躊躇って:ためらって 揺蕩う:たゆたう 微睡み:まどろみ");
     });
     return table;
+}
+
+static BOOL hasCharacter(NSString *characters, unichar c) {
+    return c != 0 && [characters rangeOfString:[NSString stringWithCharacters:&c length:1] options:NSLiteralSearch].location != NSNotFound;
+}
+
+static unichar characterBefore(NSString *line, NSUInteger index) {
+    return index > 0 && index <= line.length ? [line characterAtIndex:index - 1] : 0;
+}
+
+static unichar characterAt(NSString *line, NSUInteger index) {
+    return index < line.length ? [line characterAtIndex:index] : 0;
+}
+
+static BOOL isNumber(unichar c) {
+    return (c >= '0' && c <= '9') || (c >= 0xff10 && c <= 0xff19) || hasCharacter(@"一二三四五六七八九十零〇", c);
+}
+
+// Whether someone's name is before the index, 田中君. Not those that are also usual words, like 星 or 林.
+static BOOL isAfterName(NSString *line, NSUInteger index) {
+    static NSArray<NSString *> *names;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        names = [@"佐藤 鈴木 高橋 田中 伊藤 渡辺 渡邉 渡邊 渡部 山本 中村 小林 加藤 吉田 山田 佐々木 山口 松本 井上 木村 斎藤 斉藤 齋藤 齊藤 清水 山崎 阿部 安部 池田 橋本 山下 石川 中島 前田 藤田 後藤 小川 岡田 村上 長谷川 近藤 石井 坂本 遠藤 青木 藤井 西村 福田 太田 三浦 藤原 岡本 松田 中川 中野 原田 小野 田村 竹内 金子 和田 中山 石田 上田 森田 柴田 酒井 工藤 横山 宮崎 宮本 内田 高木 安藤 谷口 大野 丸山 今井 高田 藤本 武田 村田 上野 杉山 増田 平野 大塚 千葉 久保 松井 小島 岩崎 桜井 木下 野口 松尾 菊地 菊池 野村 新井 佐野 杉本 古川 浜田 小松 水野 五十嵐 吉川 山内 西田 西川 北村 安田 伊東 川口 本田 中田 飯田 "
+                 @"直人 隼人 健人 勇人 健一 浩一 純一 雄一 翔平 "
+                 @"タカシ ヒロシ ケンジ サトシ タロウ ジロウ イチロウ ハルト ユウタ ショウタ ケンタ コウタ ダイスケ ツトム アキラ ケンイチ" componentsSeparatedByString:@" "];
+    });
+    NSString *before = [line substringToIndex:index];
+    for (NSString *name in names) if ([before hasSuffix:name]) return YES;
+    unichar last = characterBefore(line, index), previous = characterBefore(line, index - (index > 0));
+    if (last == 0) return NO;
+    if (hasCharacter(@"〇○◯", last)) return YES;
+    // A single letter, T君
+    BOOL isLetter = isalpha(last < 128 ? last : 0) != 0;
+    if (isLetter) return !(previous < 128 && isalpha(previous)) && previous != '\'' && previous != 0x2019;
+    return hasCharacter(@"郎太介助輔斗哉也彦雄樹吾", last) && (isKanji(previous) || isHiragana(previous));
+}
+
+// In songs, 君 nearly always is きみ, but the system often reads it like after a name. Returns how much of the line
+// it is, or 0 if it is part of another word, 諸君 or 君臨.
+static NSUInteger lengthOfYou(NSString *line, NSUInteger index, NSString **reading) {
+    if (characterAt(line, index) != 0x541b) return 0;
+    if (hasCharacter(@"諸主暴名姫若母父大細幼", characterBefore(line, index))) return 0;
+    unichar next = characterAt(line, index + 1);
+    if (hasCharacter(@"主臨子命王侯恩国付", next)) return 0;
+    BOOL isName = isAfterName(line, index);
+    if (hasCharacter(@"達等", next)) {
+        *reading = next == 0x7b49 ? (isName ? @"くんら" : @"きみら") : (isName ? @"くんたち" : @"きみたち");
+        return 2;
+    }
+    *reading = isName ? @"くん" : @"きみ";
+    return 1;
+}
+
+// 時 is another word than the kanji after it, 時私は, and not 時間
+static BOOL isTimeBeforeWord(NSString *line, NSUInteger index) {
+    if (characterAt(line, index) != 0x6642) return NO;
+    unichar previous = characterBefore(line, index), next = characterAt(line, index + 1);
+    if (isKanji(previous) || isNumber(previous) || !isKanji(next)) return NO;
+    return !hasCharacter(@"間代計空々折期機雨速点分刻給差報効限事候世流系局制宜勢評価節短針鐘論好運化務服津任外内圏産下無鳥辞掲", next);
 }
 
 // づ, っ and particles may be written differently in the reading. Keeps the length.
@@ -178,6 +240,29 @@ static NSArray<YTMURuby *> *alignedPieces(NSString *text, NSString *reading) {
         [pieces addObject:piece];
     }
     return pieces;
+}
+
+// The system often reads 時 like after a number. The position is where the word starts in the line.
+static NSString *withTime(NSString *reading, NSString *word, NSString *line, NSUInteger position) {
+    if ([word rangeOfString:@"時"].location == NSNotFound) return reading;
+    unichar previous = characterBefore(line, position);
+    if ([word isEqualToString:@"時"]) {
+        if (isNumber(previous)) return @"じ";
+        // 何時, or a word like 帰宅時
+        if (hasCharacter(@"何数", previous) || (isKanji(previous) && isKanji(characterBefore(line, position - 1)))) return reading;
+        NSString *before = [line substringToIndex:position];
+        for (NSString *end in @[@"暮れ", @"別れ", @"やめ", @"辞め", @"引き", @"食べ"]) if ([before hasSuffix:end]) return @"どき";
+        return [reading isEqualToString:@"どき"] ? reading : @"とき";
+    }
+    NSArray<YTMURuby *> *pieces = reading.length > 0 ? alignedPieces(word, reading) : nil;
+    if (!pieces) return reading;
+    NSMutableString *result = [NSMutableString string];
+    for (YTMURuby *piece in pieces) {
+        BOOL isFirst = result.length == 0, isTime = [piece.text isEqualToString:@"時"] && [piece.ruby isEqualToString:@"じ"];
+        if (isTime && !(isFirst && (isKanji(previous) || isNumber(previous)))) [result appendString:@"とき"];
+        else [result appendString:piece.ruby ?: hiraganaFromKatakana(piece.text)];
+    }
+    return result;
 }
 
 static NSArray<YTMURuby *> *piecesOfWord(NSString *text, NSString *reading) {
@@ -351,16 +436,26 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
 #pragma mark - Words
 
-// The system divides 知って after っ, and may not know how the first part is read. It is
-// read like the dictionary form, 知る or 言う.
+// The system divides 知って after っ, and may not know how the first part is read, or leaves out some of it like
+// なげ for 嘆い. It is read like the dictionary form, 知る or 言う, and 嘆く.
 + (NSString *)readingOfStem:(NSString *)word {
-    NSString *stem = [word substringToIndex:word.length - 1];
-    if (!containsKanji(stem)) return nil;
-    for (NSString *ending in @[@"る", @"う", @"つ", @"く"]) {
-        NSArray<NSArray<NSString *> *> *words = [self systemWordsOfText:[stem stringByAppendingString:ending]];
-        NSString *reading = words.firstObject[1];
-        if (words.count == 1 && reading.length > 1 && [reading hasSuffix:ending]) {
-            return [[reading substringToIndex:reading.length - 1] stringByAppendingString:@"っ"];
+    static NSDictionary<NSString *, NSString *> *endings; // None of the dictionary forms is in it, this ends
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        endings = pairs(@"っ:るうつく い:くぐう ん:むぶぬ か:く き:く け:く こ:く が:ぐ ぎ:ぐ げ:ぐ ご:ぐ さ:す し:す せ:す そ:す た:つ ち:つ て:つ と:つ "
+                        @"な:ぬ に:ぬ ね:ぬ の:ぬ ば:ぶ び:ぶ べ:ぶ ぼ:ぶ ま:む み:む め:む も:む ら:る り:る れ:る ろ:る わ:う え:う お:う");
+    });
+    for (NSUInteger end = word.length - 1; end > 0 && !isKanji([word characterAtIndex:end]); end--) {
+        NSString *stem = [word substringToIndex:end], *rest = [word substringFromIndex:end];
+        NSString *candidates = endings[[rest substringToIndex:1]];
+        if (!containsKanji(stem) || !isAllHiragana(rest)) return nil;
+        for (NSUInteger i = 0; i < candidates.length; i++) {
+            NSString *ending = [candidates substringWithRange:NSMakeRange(i, 1)], *form = [stem stringByAppendingString:ending];
+            NSArray<NSArray<NSString *> *> *words = [self systemWordsOfText:form];
+            NSString *reading = words.firstObject[1];
+            if (words.count == 1 && reading.length > 1 && alignedPieces(form, reading)) {
+                return [[reading substringToIndex:reading.length - 1] stringByAppendingString:rest];
+            }
         }
     }
     return nil;
@@ -381,7 +476,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
         NSString *latin = CFBridgingRelease(CFStringTokenizerCopyCurrentTokenAttribute(tokenizer, kCFStringTokenizerAttributeLatinTranscription));
         NSString *reading = [latin isKindOfClass:[NSString class]] ? [self hiraganaFrom:latin] : nil;
         NSString *word = [text substringWithRange:NSMakeRange(range.location, range.length)];
-        if ([word hasSuffix:@"っ"] && word.length > 1 && !(reading && alignedPieces(word, reading))) reading = [self readingOfStem:word] ?: reading;
+        if (word.length > 1 && containsKanji(word) && isHiragana([word characterAtIndex:word.length - 1]) && !(reading && alignedPieces(word, reading))) reading = [self readingOfStem:word] ?: reading;
         [words addObject:@[word, withLongVowels(reading, word) ?: @""]];
         end = range.location + range.length;
     }
@@ -392,6 +487,14 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return words;
 }
 
+// The user may have chosen one for the kanji only, なげ for 嘆い
++ (NSString *)wholeReading:(NSString *)reading ofWord:(NSString *)word {
+    if (word.length < 2 || !isHiragana([word characterAtIndex:word.length - 1]) || alignedPieces(word, reading)) return reading;
+    NSString *known = commonReadings()[word] ?: [self readingOfStem:word];
+    if (known.length <= reading.length || ![known hasPrefix:reading]) return reading;
+    return [word hasSuffix:[known substringFromIndex:reading.length]] ? known : reading;
+}
+
 + (YTMUJapaneseWord *)wordWithText:(NSString *)text reading:(NSString *)reading {
     YTMUJapaneseWord *word = [[YTMUJapaneseWord alloc] init];
     word.text = text;
@@ -400,7 +503,7 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     if (isAllHiragana(hiragana)) {
         word.reading = hiragana;
     } else if (containsKanji(text) && isAllHiragana(reading)) {
-        word.reading = correctedReading(reading, text);
+        word.reading = correctedReading([self wholeReading:reading ofWord:text], text);
     }
     word.pieces = piecesOfWord(text, word.reading);
 
@@ -462,9 +565,22 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return longest;
 }
 
-+ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)originalLine readings:(NSDictionary<NSString *, NSString *> *)readings {
++ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSString *)originalLine readings:(NSDictionary<NSString *, NSString *> *)readings single:(NSArray<NSArray *> *)single {
     NSMutableString *line = [originalLine mutableCopy];
     NSMutableArray<NSArray *> *fixed = [[self takeReadingsFromLine:line] mutableCopy];
+    for (NSArray *reading in single) {
+        NSString *word = reading[1];
+        NSRange range = NSMakeRange([reading[0] unsignedIntegerValue], word.length);
+        if (range.location >= line.length || range.length > line.length - range.location || ![[line substringWithRange:range] isEqualToString:word]) continue;
+        for (NSUInteger i = fixed.count; i-- > 0;) {
+            NSRange other = NSMakeRange([fixed[i][0] unsignedIntegerValue], [fixed[i][1] unsignedIntegerValue]);
+            if (NSIntersectionRange(range, other).length > 0) [fixed removeObjectAtIndex:i];
+        }
+        [fixed addObject:@[@(range.location), @(range.length), reading[2]]];
+    }
+    [fixed sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
+        return [a[0] compare:b[0]];
+    }];
 
     NSUInteger index = 0;
     NSUInteger given = 0; // Next one of those that were in the line
@@ -485,9 +601,18 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
             key = [self keyOfReadings:commonReadings() atIndex:index ofLine:line];
             reading = commonReadings()[key ?: @""];
             NSUInteger end = index + key.length;
-            BOOL joinsPrevious = key && index > 0 && isKanji([line characterAtIndex:index - 1]);
+            BOOL joinsPrevious = key && index > 0 && isKanji([line characterAtIndex:index - 1]) && !isTimeBeforeWord(line, index - 1);
             BOOL joinsNext = key && end < line.length && isKanji([line characterAtIndex:end]) && isKanji([line characterAtIndex:end - 1]);
             if (joinsPrevious || joinsNext) key = nil;
+            NSString *you;
+            NSUInteger length = key ? 0 : lengthOfYou(line, index, &you);
+            if (length > 0) {
+                key = [line substringWithRange:NSMakeRange(index, length)];
+                reading = you;
+            } else if (!key && isTimeBeforeWord(line, index)) {
+                key = @"時";
+                reading = @"とき";
+            }
         }
         if (key && index + key.length <= givenStart) {
             [ranges addObject:@[@(index), @(key.length), reading]];
@@ -517,11 +642,13 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
 
             NSUInteger end = MIN(wordEnd, rangeStart);
             if (position == wordStart && end == wordEnd) {
-                [words addObject:[self wordWithText:systemWord[0] reading:systemWord[1]]];
+                [words addObject:[self wordWithText:systemWord[0] reading:withTime(systemWord[1], systemWord[0], line, position)]];
             } else {
                 // The rest of a word that is partly read differently
+                NSUInteger partStart = position;
                 for (NSArray<NSString *> *part in [self systemWordsOfText:[line substringWithRange:NSMakeRange(position, end - position)]]) {
-                    [words addObject:[self wordWithText:part[0] reading:part[1]]];
+                    [words addObject:[self wordWithText:part[0] reading:withTime(part[1], part[0], line, partStart)]];
+                    partStart += part[0].length;
                 }
             }
             position = end;
@@ -589,7 +716,8 @@ static BOOL doublesAfterQuotes(NSArray<YTMUJapaneseWord *> *words, NSUInteger in
 }
 
 + (NSString *)romajiOfWords:(NSArray<YTMUJapaneseWord *> *)words {
-    static NSSet *particles, *endings, *afterDa;
+    static NSSet *particles, *endings, *afterDa, *afterGu;
+    static NSRegularExpression *formOfGu;
     static NSDictionary *spoken, *marks;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -600,6 +728,9 @@ static BOOL doublesAfterQuotes(NSArray<YTMUJapaneseWord *> *words, NSUInteger in
         endings = [NSSet setWithArray:[@"た て たら たり ます まし ませ ました ません ん ない なかっ なく なきゃ たい たかっ たく ば う れる られ られる れ せる せ させ てる てい てた ちゃ ちゃう ちゃっ ず ぬ" componentsSeparatedByString:@" "]];
         // だから and だけど, but not the だ of 死んだから
         afterDa = [NSSet setWithArray:[@"から けど けれど けども けれども" componentsSeparatedByString:@" "]];
+        // 繋いだ and 急いで, but not 願いだ
+        formOfGu = [NSRegularExpression regularExpressionWithPattern:@"(?:[繋継次接注泳急脱騒防稼担仰扇塞漕嗅凌紡研剥削薙凪跨貢濯喘嫁寛捥]|[揺和安薄]ら)い$" options:0 error:nil];
+        afterGu = [NSSet setWithArray:[@"だ で だら だり でる でた でて でい" componentsSeparatedByString:@" "]];
         marks = pairs(@"、:, 。:. ！:! ？:? 「:“ 」:” 『:“ 』:” ｢:“ ｣:” 《:“ 》:” 〈:“ 〉:” 【:[ 】:] （:( ）:) 〜:~ ～:~ …:... ・:·");
     });
 
@@ -612,10 +743,11 @@ static BOOL doublesAfterQuotes(NSArray<YTMUJapaneseWord *> *words, NSUInteger in
         if (word.reading) {
             BOOL isEnding = previous.reading && ![particles containsObject:previous.text] && [endings containsObject:word.text];
             BOOL followsN = previous.hasKanji && [previous.text hasSuffix:@"ん"] && [@[@"で", @"だ", @"だら"] containsObject:word.text];
+            BOOL followsGu = previous.hasKanji && [afterGu containsObject:word.text] && [formOfGu firstMatchInString:previous.text options:0 range:NSMakeRange(0, previous.text.length)];
             BOOL isDakara = ([reading isEqualToString:@"だ"] && [afterDa containsObject:word.text]) || ([reading isEqualToString:@"だけ"] && [word.text isEqualToString:@"ど"]);
             BOOL isCounter = [@[@"ひと", @"ふた"] containsObject:reading] && [word.text isEqualToString:@"つ"]; // ひとつ
             BOOL isSmallTsu = [word.text isEqualToString:@"っ"]; // Divided from its word
-            if (reading.length > 0 && !isEnding && !followsN && !isDakara && !isCounter && !isSmallTsu && ![reading hasSuffix:@"っ"]) {
+            if (reading.length > 0 && !isEnding && !followsN && !followsGu && !isDakara && !isCounter && !isSmallTsu && ![reading hasSuffix:@"っ"]) {
                 [parts addObject:romajiOfReading(reading)];
                 [reading setString:@""];
             }

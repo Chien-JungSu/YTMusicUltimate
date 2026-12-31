@@ -1,6 +1,7 @@
 #import "YTMUKTVAnalysis.h"
 #import <math.h>
 #import <stdlib.h>
+#import <string.h>
 
 static const double kMinTempo = 60, kMaxTempo = 200;
 
@@ -39,6 +40,40 @@ void YTMUKTVGetLoudness(const int16_t *samples, const int16_t *without, unsigned
         }
         loudness[i] = sqrtf(energy / (YTMUKTVEnvelopeStep * channels));
     }
+}
+
+int YTMUKTVFindMusicDelay(const int16_t *samples, const int16_t *music, size_t frames) {
+    enum { kMost = 1024, kLength = 8192, kParts = 24, kDelays = 2 * kMost + 1 };
+    if (frames < kLength + 2 * kMost + 1) return 0;
+    double *sums = calloc(kDelays, sizeof(double));
+    float *first = malloc(kLength * sizeof(float)), *second = malloc((kLength + 2 * kMost) * sizeof(float));
+    int best = kMost;
+    if (sums && first && second) {
+        size_t last = frames - kLength - 2 * kMost - 1;
+        for (size_t part = 0; part < kParts; part++) {
+            size_t start = last * part / (kParts - 1);
+            // Only how it changes, otherwise the bass is similar for many delays
+            for (size_t i = 0; i < kLength; i++) {
+                const int16_t *frame = samples + 2 * (start + kMost + i);
+                first[i] = (frame[2] + frame[3] - frame[0] - frame[1]) / 65536.0f;
+            }
+            for (size_t i = 0; i < kLength + 2 * kMost; i++) {
+                const int16_t *frame = music + 2 * (start + i);
+                second[i] = (frame[2] + frame[3] - frame[0] - frame[1]) / 65536.0f;
+            }
+            for (int delay = 0; delay < kDelays; delay++) {
+                float sum = 0;
+                for (int i = 0; i < kLength; i++) sum += first[i] * second[delay + i];
+                sums[delay] += sum;
+            }
+        }
+        for (int delay = 0; delay < kDelays; delay++) if (sums[delay] > sums[best]) best = delay;
+        if (sums[best] < 1.05 * sums[kMost]) best = kMost; // Not clear
+    }
+    free(sums);
+    free(first);
+    free(second);
+    return best - kMost;
 }
 
 static int compare(const void *first, const void *second) {
@@ -147,6 +182,29 @@ double YTMUKTVFindBeat(const float *onsets, size_t count, double tempo) {
     if (tempo <= 0) return 0;
     double strength;
     return bestPhase(onsets, count, 60 * YTMUKTVEnvelopeRate / tempo, &strength) / YTMUKTVEnvelopeRate;
+}
+
+#pragma mark - Counting in
+
+static void countBefore(double entry, double beat, double firstBeat, double step, int count, YTMUKTVCount *counts) {
+    const double shortest = 0.48;
+    double last = firstBeat + beat * floor((entry - fmax(0.75 * step, shortest) - firstBeat) / beat + 0.02);
+    for (int i = 0; i < count; i++) {
+        double time = last - (count - 1 - i) * step;
+        counts[i] = (YTMUKTVCount){time, i + 1 < count ? time + step : entry, count - i};
+    }
+}
+
+int YTMUKTVGetCounts(double beat, double firstBeat, double entry, int count, YTMUKTVCount *counts) {
+    if (count <= 0 || !(beat > 0)) return 0;
+    // Nobody can breathe in between the beats of a fast song
+    double step = beat;
+    while (step < 0.499) step *= 2;
+    countBefore(entry, beat, firstBeat, step, count, counts);
+    if (counts[0].time < firstBeat + 2 * step) return count;
+    memmove(counts + count, counts, count * sizeof(YTMUKTVCount));
+    countBefore(firstBeat, beat, firstBeat, step, count, counts);
+    return 2 * count;
 }
 
 #pragma mark - Delay

@@ -1,4 +1,5 @@
 #import "YTMUKTVEngine.h"
+#import "YTMUKTVEcho.h"
 #import "YTMUKTVKey.h"
 #import "YTMUMediaControl.h"
 #import <AVFoundation/AVFoundation.h>
@@ -10,6 +11,7 @@ static const NSTimeInterval kClick = 0.06;
 static const NSTimeInterval kMaxDrift = 0.04; // Something was lost if the microphone is further away than that
 static const int64_t kCut = 220; // Frames, so that a cut doesn't click
 static const AVAudioFrameCount kOfflineFrames = 4096;
+static NSString *const kCloseKey = @"YTMUKTVCloseToPhone";
 
 static double hostSeconds(uint64_t time) {
     return [AVAudioTime secondsForHostTime:time];
@@ -27,6 +29,7 @@ typedef struct {
     const int16_t *voice; // Also from the start of the part, with one channel
     int64_t start, end; // Nothing is heard before and after, only the clicks
     BOOL hasFades;
+    int16_t *played; // What is heard, from the start of the part with one channel, to take it out of the recording. Or NULL.
     const YTMUKTVClick *clicks;
     size_t clickCount;
 
@@ -105,7 +108,15 @@ static void playMusic(Playback *state, UInt32 frames, float *left, float *right)
         right[i] = values[1];
     }
     if (state->clickCount > 0) addClicks(state, position, frames, left, right);
-    atomic_store_explicit(&state->position, position + frames, memory_order_relaxed);
+    if (state->played) {
+        // The same from both speakers, so that there is only one way to the microphone
+        for (UInt32 i = 0; i < frames; i++) {
+            float value = left[i] = right[i] = fmaxf(-1, fminf(1, (left[i] + right[i]) / 2));
+            int64_t frame = position + i;
+            if (frame >= state->start && frame < state->end) state->played[frame - state->start] = (int16_t)lrintf(value * 32767);
+        }
+    }
+    atomic_store_explicit(&state->position, position + frames, memory_order_release);
 }
 
 static void playVoice(Playback *state, UInt32 frames, float *output) {
@@ -146,7 +157,14 @@ typedef struct {
     _Atomic(double) latency; // Seconds until the song is heard and the voice arrives
     _Atomic(float) level;
     _Atomic(int64_t) recordedEnd;
+    int64_t voiceEnd; // Fades out before it
+    BOOL hasSong; // The song is still in it
 } Recording;
+
+static float voiceLevelAt(const Recording *state, int64_t frame) {
+    const float fade = 0.25f * YTMUKTVSampleRate;
+    return fmaxf(0, fminf(1, (state->voiceEnd - frame) / fade));
+}
 
 @interface YTMUKTVRecording : NSObject {
 @public
@@ -158,10 +176,77 @@ typedef struct {
 @implementation YTMUKTVRecording
 @end
 
+#pragma mark - Removing the song from the recording, on its own queue
+
+// Turns what was recorded while the speaker played into the voice, a bit later
+@interface YTMUKTVCleaner : NSObject
+- (instancetype)initWithRecording:(YTMUKTVRecording *)recording playback:(YTMUKTVPlayback *)playback voice:(NSMutableData *)voice start:(int64_t)start;
+@property (nonatomic, readonly) int64_t end; // Of the voice, from the start of the song
+- (void)cleanWithEcho:(YTMUKTVEcho *)echo isLast:(BOOL)isLast;
+@end
+
+@implementation YTMUKTVCleaner {
+    YTMUKTVRecording *_recording;
+    YTMUKTVPlayback *_playback;
+    NSMutableData *_voice;
+    int64_t _start, _next; // Where the voice starts, and the next frame, both from the start of the part
+    _Atomic(int64_t) _cleanEnd;
+}
+
+- (instancetype)initWithRecording:(YTMUKTVRecording *)recording playback:(YTMUKTVPlayback *)playback voice:(NSMutableData *)voice start:(int64_t)start {
+    self = [super init];
+    if (!self) return nil;
+    _recording = recording;
+    _playback = playback;
+    _voice = voice;
+    _start = MAX(0, start - recording->_state.start);
+    // The song before it already shows how it sounds in the room
+    _next = MAX(0, recording->_state.recordingStart - recording->_state.start) - YTMUKTVEchoWindow;
+    atomic_init(&_cleanEnd, 0);
+    return self;
+}
+
+- (int64_t)end {
+    return atomic_load_explicit(&_cleanEnd, memory_order_acquire) + _recording->_state.start;
+}
+
+static void readFrames(const int16_t *samples, int64_t first, int64_t end, float *output) {
+    for (int i = 0; i < YTMUKTVEchoWindow; i++) output[i] = first + i >= 0 && first + i < end ? samples[first + i] / 32768.0f : 0;
+}
+
+- (void)cleanWithEcho:(YTMUKTVEcho *)echo isLast:(BOOL)isLast {
+    Playback *playing = &_playback->_state;
+    Recording *state = &_recording->_state;
+    int64_t frames = _voice.length / sizeof(int16_t);
+    int64_t recorded = MIN(frames, atomic_load_explicit(&state->recordedEnd, memory_order_acquire) - state->start);
+    int64_t played = MIN(frames, atomic_load_explicit(&playing->position, memory_order_acquire) - playing->start);
+    int16_t *voice = _voice.mutableBytes;
+    float microphone[YTMUKTVEchoWindow], song[YTMUKTVEchoWindow], output[YTMUKTVEchoStep], peak = 0;
+    while (_next < recorded) {
+        BOOL hasAll = _next + YTMUKTVEchoWindow <= recorded && _next + YTMUKTVEchoWindow + YTMUKTVEchoAhead <= played;
+        if (!hasAll && !isLast) break;
+        readFrames(state->voice, _next, recorded, microphone);
+        readFrames(playing->played, _next + YTMUKTVEchoAhead, played, song);
+        YTMUKTVEchoRemove(echo, microphone, song, output);
+        for (int i = 0; i < YTMUKTVEchoStep; i++) {
+            int64_t frame = _next + i;
+            if (frame < _start || frame >= recorded) continue;
+            float value = fmaxf(-1, fminf(1, output[i])) * fminf(1, (frame - _start) / (float)kCut) * voiceLevelAt(state, frame + state->start);
+            peak = fmaxf(peak, fabsf(value));
+            voice[frame] = (int16_t)lrintf(value * 32767);
+        }
+        _next += YTMUKTVEchoStep;
+        if (_next > _start) atomic_store_explicit(&_cleanEnd, MIN(_next, recorded), memory_order_release);
+    }
+    if (peak > atomic_load(&state->level)) atomic_store(&state->level, peak);
+}
+
+@end
+
 static void record(Recording *state, const float *input, UInt32 frames, double position) {
     float peak = 0;
     for (UInt32 i = 0; i < frames; i++) peak = fmaxf(peak, fabsf(input[i]));
-    if (peak > atomic_load(&state->level)) atomic_store(&state->level, peak);
+    if (!state->hasSong && peak > atomic_load(&state->level)) atomic_store(&state->level, peak);
     if (!atomic_load(&state->isOn) || frames < 4) return;
 
     // The latency may still change before it matters
@@ -180,8 +265,9 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
         float x = source - i, a = INPUT(i - 1), b = INPUT(i), c = INPUT(i + 1), d = INPUT(i + 2);
         float value = b + 0.5f * x * (c - a + x * (2 * a - 5 * b + 4 * c - d + x * (3 * (b - c) + d - a)));
         value *= fminf(1, (state->next - state->recordingStart) / (float)kCut);
+        if (!state->hasSong) value *= voiceLevelAt(state, state->next); // Otherwise only the song would be missing in it
         state->voice[state->next - state->start] = (int16_t)lrintf(fmaxf(-1, fminf(1, value)) * 32767);
-        atomic_store_explicit(&state->recordedEnd, state->next + 1, memory_order_relaxed);
+        atomic_store_explicit(&state->recordedEnd, state->next + 1, memory_order_release);
     }
     #undef INPUT
     memcpy(state->history, input + frames - 4, sizeof(state->history));
@@ -195,6 +281,10 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
 @property (nonatomic, strong) AVAudioEngine *engine; // A new one each time, the headphones may be others
 @property (nonatomic, strong) YTMUKTVPlayback *playback;
 @property (nonatomic, strong) YTMUKTVRecording *recording;
+@property (nonatomic, strong) YTMUKTVCleaner *cleaner; // If the song has to be removed here and not by iOS
+@property (nonatomic, strong) dispatch_source_t cleanTimer;
+@property (nonatomic, strong) dispatch_queue_t cleanQueue;
+@property (nonatomic) YTMUKTVEcho *echo; // Only used on that queue, stays the same for the next recording
 @property (nonatomic, strong) AVAudioMixerNode *monitor;
 @property (nonatomic, strong) AVAudioUnitReverb *reverbNode;
 @property (nonatomic, strong) AVAudioUnitTimePitch *pitchNode;
@@ -217,6 +307,7 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
     _vocalsLevel = 0.3;
     _voiceLevel = _musicLevel = _voiceGain = 1;
     _reverb = 0.25;
+    _voiceEnd = INFINITY;
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(sessionDidChange:) name:AVAudioSessionRouteChangeNotification object:nil];
@@ -227,6 +318,19 @@ static void record(Recording *state, const float *input, UInt32 frames, double p
 
 - (void)dealloc {
     [_engine stop];
+    YTMUKTVEcho *echo = _echo;
+    if (_cleanTimer) dispatch_source_cancel(_cleanTimer);
+    if (echo) dispatch_async(_cleanQueue, ^{
+        YTMUKTVEchoFree(echo);
+    });
+}
+
++ (BOOL)isCloseToPhone {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kCloseKey];
+}
+
++ (void)setIsCloseToPhone:(BOOL)isCloseToPhone {
+    [[NSUserDefaults standardUserDefaults] setBool:isCloseToPhone forKey:kCloseKey];
 }
 
 + (YTMUKTVRoute)route {
@@ -409,8 +513,10 @@ static int64_t frameAt(NSTimeInterval time) {
     if (self.recording) {
         atomic_store(&self.recording->_state.isOn, false);
         [engine.inputNode removeTapOnBus:0];
-        self.recordedFrames = MAX(self.recordedFrames, atomic_load(&self.recording->_state.recordedEnd) - self.recording->_state.start);
+        [self stopCleaning];
+        self.recordedFrames = MAX(self.recordedFrames, self.newEnd - self.recording->_state.start);
         self.recording = nil;
+        self.cleaner = nil;
     }
     [engine stop];
     self.monitor = nil;
@@ -456,9 +562,14 @@ static int64_t frameAt(NSTimeInterval time) {
     return self.voiceData;
 }
 
+// Of what is recorded at the moment
+- (int64_t)newEnd {
+    return self.cleaner ? self.cleaner.end : atomic_load_explicit(&self.recording->_state.recordedEnd, memory_order_acquire);
+}
+
 - (NSTimeInterval)recordedEnd {
     int64_t frames = self.recordedFrames;
-    if (self.recording) frames = MAX(frames, atomic_load(&self.recording->_state.recordedEnd) - self.recording->_state.start);
+    if (self.recording) frames = MAX(frames, self.newEnd - self.recording->_state.start);
     return self.song.start + (NSTimeInterval)frames / YTMUKTVSampleRate;
 }
 
@@ -483,6 +594,38 @@ static int64_t frameAt(NSTimeInterval time) {
     self.recordedFrames = MIN(self.recordedFrames, first);
 }
 
+- (BOOL)prepareCleaning {
+    if (!self.cleanQueue) self.cleanQueue = dispatch_queue_create("YTMUKTVCleaner", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    if (!self.echo) self.echo = YTMUKTVEchoCreate();
+    return self.echo != NULL;
+}
+
+- (void)startCleaning {
+    YTMUKTVEcho *echo = self.echo;
+    YTMUKTVCleaner *cleaner = self.cleaner;
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self.cleanQueue);
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC, 5 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(timer, ^{
+        [cleaner cleanWithEcho:echo isLast:NO];
+    });
+    dispatch_async(self.cleanQueue, ^{
+        YTMUKTVEchoRestart(echo);
+    });
+    self.cleanTimer = timer;
+    dispatch_resume(timer);
+}
+
+- (void)stopCleaning {
+    if (!self.cleanTimer) return;
+    dispatch_source_cancel(self.cleanTimer);
+    self.cleanTimer = nil;
+    YTMUKTVEcho *echo = self.echo;
+    YTMUKTVCleaner *cleaner = self.cleaner;
+    dispatch_sync(self.cleanQueue, ^{
+        [cleaner cleanWithEcho:echo isLast:YES];
+    });
+}
+
 - (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks {
     [self stop];
     if (![self hasMusic]) return NO;
@@ -500,12 +643,13 @@ static int64_t frameAt(NSTimeInterval time) {
     [session setPreferredInput:microphone error:nil];
     [session setPreferredIOBufferDuration:route == YTMUKTVRouteWired ? 0.005 : 0.01 error:nil];
 
-    // Without the echo if that isn't possible
-    if (route == YTMUKTVRouteSpeaker && [self recordFrom:time recordingStart:recordingStart clicks:clicks removesEcho:YES canMonitor:NO]) return YES;
-    return [self recordFrom:time recordingStart:recordingStart clicks:clicks removesEcho:NO canMonitor:route == YTMUKTVRouteWired];
+    BOOL isSpeaker = route == YTMUKTVRouteSpeaker;
+    // iOS takes a quiet voice for the song, but sounds better for one that is close
+    if (isSpeaker && YTMUKTVEngine.isCloseToPhone && [self recordFrom:time recordingStart:recordingStart clicks:clicks removesEcho:YES cleans:NO canMonitor:NO]) return YES;
+    return [self recordFrom:time recordingStart:recordingStart clicks:clicks removesEcho:NO cleans:isSpeaker && [self prepareCleaning] canMonitor:route == YTMUKTVRouteWired];
 }
 
-- (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks removesEcho:(BOOL)removesEcho canMonitor:(BOOL)canMonitor {
+- (BOOL)recordFrom:(NSTimeInterval)time recordingStart:(NSTimeInterval)recordingStart clicks:(NSData *)clicks removesEcho:(BOOL)removesEcho cleans:(BOOL)cleans canMonitor:(BOOL)canMonitor {
     YTMUKTVPlayback *playback = [self playbackFrom:time];
     [self setPartOf:playback];
     [self setClicks:clicks of:playback];
@@ -516,8 +660,19 @@ static int64_t frameAt(NSTimeInterval time) {
     recording.voice = self.voiceData;
     recording->_state = (Recording){
         .voice = self.voiceData.mutableBytes, .start = playback->_state.start, .end = playback->_state.end,
-        .recordingStart = MAX(playback->_state.start, frameAt(recordingStart))
+        .recordingStart = MAX(playback->_state.start, frameAt(cleans ? time : recordingStart)), .hasSong = cleans,
+        .voiceEnd = isfinite(self.voiceEnd) ? frameAt(self.voiceEnd) : INT64_MAX / 2
     };
+    YTMUKTVCleaner *cleaner;
+    if (cleans) {
+        NSMutableData *microphone = [NSMutableData dataWithLength:self.voiceData.length], *played = [NSMutableData dataWithLength:self.voiceData.length];
+        if (!microphone || !played) return NO;
+        recording.voice = microphone;
+        recording->_state.voice = microphone.mutableBytes;
+        playback.data = [playback.data arrayByAddingObject:played];
+        playback->_state.played = played.mutableBytes;
+        cleaner = [[YTMUKTVCleaner alloc] initWithRecording:recording playback:playback voice:self.voiceData start:MAX(playback->_state.start, frameAt(recordingStart))];
+    }
 
     AVAudioEngine *engine = [[AVAudioEngine alloc] init];
     AVAudioSourceNode *node = [YTMUKTVEngine musicNodeOf:playback];
@@ -564,9 +719,14 @@ static int64_t frameAt(NSTimeInterval time) {
     }
     self.playback = playback;
     self.recording = recording;
+    self.cleaner = cleaner;
     atomic_store(&recording->_state.isOn, true);
-    if ([self startEngine:engine]) return YES;
+    if ([self startEngine:engine]) {
+        if (cleaner) [self startCleaning];
+        return YES;
+    }
     self.recording = nil;
+    self.cleaner = nil;
     self.monitor = nil;
     return NO;
 }

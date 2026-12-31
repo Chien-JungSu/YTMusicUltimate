@@ -1,5 +1,7 @@
 #import "YTMUKTVSong.h"
 #import "YTMUKTVKey.h"
+#import "YTMUKTVModelFile.h"
+#import "YTMUKTVScore.h"
 #import "YTMUVocalsStream.h"
 #import <AVFoundation/AVFoundation.h>
 
@@ -29,6 +31,8 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 @property (nonatomic, strong) NSData *onsets;
 @property (nonatomic, strong) NSData *music;
 @property (nonatomic, strong) NSData *vocals;
+@property (nonatomic, strong) NSData *notes;
+@property (nonatomic) BOOL hasModelNotes;
 @property (nonatomic, strong) NSData *voicedTimes; // How many values of the vocals before each one are voices
 @property (nonatomic) NSUInteger separation; // The last one that was started
 @property (atomic) NSUInteger cancelledSeparations; // All up to this one
@@ -78,6 +82,17 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     settings[key] = value;
     all[[self settingsKey]] = settings;
     [[NSUserDefaults standardUserDefaults] setObject:all forKey:kSettingsKey];
+}
+
+// Older versions also kept one of a part
+- (float)bestScore {
+    NSDictionary *scores = [self settings][@"scores"];
+    if (![scores isKindOfClass:[NSDictionary class]]) return NAN;
+    return [self isWholeFrom:[scores[@"start"] doubleValue] to:[scores[@"end"] doubleValue]] ? [scores[@"best"] floatValue] : NAN;
+}
+
+- (void)setBestScore:(float)bestScore {
+    [self remember:@{@"best": @(bestScore), @"start": @(self.start), @"end": @(self.end)} forKey:@"scores"];
 }
 
 + (NSString *)singer {
@@ -177,7 +192,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     _end = end;
     [self cancelSeparation];
     [self removeKeyChange];
-    self.music = self.vocals = self.voicedTimes = nil;
+    self.music = self.vocals = self.voicedTimes = self.notes = nil;
     self.recordedEnd = 0;
 }
 
@@ -193,7 +208,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 - (void)endAfterLine:(NSUInteger)line {
     // Before the next one is sung, but not cut off
     NSTimeInterval end = self.lines[line].endTime > 0 ? self.lines[line].endTime + self.lyricsDelay : self.duration;
-    [self setStart:self.start < end - kMinPart ? self.start : 0 end:end];
+    [self setStart:self.start < end ? self.start : 0 end:end];
 }
 
 - (void)chooseAll {
@@ -206,8 +221,9 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     self.cancelledSeparations = self.separation;
 }
 
-- (void)separateWithProgress:(void (^)(float))progress completion:(void (^)(BOOL))completion {
-    if (self.music) return completion(YES);
+- (void)separateWithProgress:(void (^)(float, BOOL))progress completion:(void (^)(BOOL))completion {
+    NSData *weights = YTMUKTVScore.isOn ? YTMUKTVModelFile.weights : nil;
+    if (self.music && (!weights || self.hasModelNotes)) return completion(YES);
     [self cancelSeparation];
     NSUInteger separation = ++self.separation;
     NSURL *file = [self.directory URLByAppendingPathComponent:[NSString stringWithFormat:@"music%lu.pcm", (unsigned long)separation]];
@@ -215,17 +231,32 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     int64_t start = llround(self.start * YTMUKTVSampleRate), end = MIN(llround(self.end * YTMUKTVSampleRate), (int64_t)(samples.length / kFrameSize));
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSData *music = [self musicFrom:start to:end of:samples file:file isCancelled:^BOOL {
+        BOOL (^isCancelled)(void) = ^BOOL {
             return self.cancelledSeparations >= separation;
-        } progress:progress];
+        };
+        NSData *music = [self musicFrom:start to:end of:samples file:file isCancelled:isCancelled progress:^(float value) {
+            progress(value, NO);
+        }];
         size_t frames = music.length / kFrameSize, count = frames / YTMUKTVEnvelopeStep;
         NSMutableData *vocals = [NSMutableData dataWithLength:count * sizeof(float)];
         if (count > 0) YTMUKTVGetLoudness((const int16_t *)samples.bytes + 2 * start, music.bytes, 2, frames, vocals.mutableBytes);
+        NSData *notes;
+        if (count > 0 && weights) {
+            notes = YTMUKTVModelNotesOf(weights, (const int16_t *)samples.bytes + 2 * start, music.bytes, frames, isCancelled, ^(float value) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!isCancelled()) progress(value, YES);
+                });
+            });
+        }
+        BOOL hasModelNotes = notes != nil;
+        if (count > 0 && !notes && !isCancelled()) notes = YTMUKTVNotesOf((const int16_t *)samples.bytes + 2 * start, music.bytes, frames, isCancelled);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.cancelledSeparations >= separation) return;
             if (count == 0) return completion(NO);
             self.music = music;
             self.vocals = vocals;
+            self.notes = notes;
+            self.hasModelNotes = hasModelNotes;
             [self findVoices];
             completion(YES);
         });
@@ -288,7 +319,26 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     YTMUVocalsMixerFree(mixer);
     YTMUVocalsUnitFree(unit);
     NSData *music = isOK && !isCancelled() ? [NSData dataWithContentsOfURL:file options:NSDataReadingMappedAlways error:nil] : nil;
-    return (int64_t)(music.length / kFrameSize) == end - start ? music : nil;
+    if ((int64_t)(music.length / kFrameSize) != end - start) return nil;
+    return [self music:music at:YTMUKTVFindMusicDelay(input + 2 * start, music.bytes, end - start) file:file];
+}
+
+// The unit may be later than it says. Even a few frames would leave much of the music in the vocals.
+- (NSData *)music:(NSData *)music at:(int)delay file:(NSURL *)file {
+    if (delay == 0) return music;
+    NSLog(@"[YTMusicUltimate] KTV: the music is %d frames late", delay);
+    size_t distance = abs(delay) * kFrameSize, length = music.length - distance;
+    NSData *silence = [NSMutableData dataWithLength:distance];
+    NSURL *moved = [file URLByAppendingPathExtension:@"moved"];
+    FILE *stream = fopen(moved.fileSystemRepresentation, "wb");
+    if (!stream) return music;
+    BOOL isOK = delay > 0 || fwrite(silence.bytes, 1, distance, stream) == distance;
+    isOK = isOK && fwrite((const char *)music.bytes + (delay > 0 ? distance : 0), 1, length, stream) == length;
+    isOK = isOK && (delay < 0 || fwrite(silence.bytes, 1, distance, stream) == distance);
+    if (fclose(stream) != 0) isOK = NO;
+    NSData *result = isOK ? [NSData dataWithContentsOfURL:moved options:NSDataReadingMappedAlways error:nil] : nil;
+    [[NSFileManager defaultManager] removeItemAtURL:result ? file : moved error:nil]; // Not both
+    return result.length == music.length ? result : music;
 }
 
 #pragma mark - Key
@@ -441,6 +491,16 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     return NSMakeRange(first, last - first);
 }
 
+// It may be without the music before and after them
+- (BOOL)isWholeFrom:(NSTimeInterval)start to:(NSTimeInterval)end {
+    NSUInteger last = self.lines.count - 1;
+    return MAX(0, [self startOfLine:0]) >= start - 0.05 && MIN(self.duration - 0.1, [self startOfLine:last] + 1.5) <= end;
+}
+
+- (BOOL)isWhole {
+    return [self isWholeFrom:self.start to:self.end];
+}
+
 #pragma mark - Metronome
 
 - (void)setCountIn:(NSInteger)countIn {
@@ -481,25 +541,32 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     return beat > 0.85 * [self beat] ? beat - [self beat] : beat;
 }
 
-- (NSTimeInterval)countInStart {
-    if (self.countIn <= 0) return self.start;
-    return self.start + self.firstBeat - self.countIn * [self beat] - 0.4;
-}
-
+// When the first line is really sung, the times of lyrics are often a bit late
 - (NSTimeInterval)firstEntry {
     NSRange lines = self.linesInPart;
-    return lines.length > 0 ? [self startOfLine:lines.location] : self.start;
+    if (lines.length == 0) return self.start;
+    NSTimeInterval entry = [self startOfLine:lines.location];
+    const YTMUKTVNote *notes = self.notes.bytes;
+    for (NSUInteger i = 0; i < self.notes.length / sizeof(YTMUKTVNote); i++) {
+        NSTimeInterval start = self.start + (NSTimeInterval)notes[i].start / YTMUKTVEnvelopeRate;
+        if (start >= entry) break;
+        if (start >= entry - 0.5) return start;
+    }
+    return entry;
 }
 
-- (NSData *)clicksForSinging {
+- (NSData *)counts {
+    NSMutableData *counts = [NSMutableData dataWithLength:2 * MAX(0, self.countIn) * sizeof(YTMUKTVCount)];
+    int count = YTMUKTVGetCounts([self beat], self.start + self.firstBeat, [self firstEntry], (int)self.countIn, counts.mutableBytes);
+    counts.length = count * sizeof(YTMUKTVCount);
+    return counts;
+}
+
++ (NSData *)clicksOfCounts:(NSData *)counts {
     NSMutableData *clicks = [NSMutableData data];
-    if (self.countIn <= 0) return clicks;
-    NSTimeInterval first = self.start + self.firstBeat, entry = [self firstEntry];
-    for (NSInteger beat = -self.countIn; first + beat * [self beat] < MAX(entry, first) - 0.15; beat++) {
-        // Not during a long intro, only before it and before its end
-        NSTimeInterval time = first + beat * [self beat];
-        if (beat >= 0 && entry - time > (self.countIn + 0.2) * [self beat]) continue;
-        YTMUKTVClick click = {llround(time * YTMUKTVSampleRate), (beat + self.countIn) % 4 == 0};
+    const YTMUKTVCount *values = counts.bytes;
+    for (NSUInteger i = 0; i < counts.length / sizeof(YTMUKTVCount); i++) {
+        YTMUKTVClick click = {llround(values[i].time * YTMUKTVSampleRate), values[i].left % 4 == 0};
         [clicks appendBytes:&click length:sizeof(click)];
     }
     return clicks;
@@ -513,19 +580,6 @@ static const int kFrameSize = 2 * sizeof(int16_t);
         [clicks appendBytes:&click length:sizeof(click)];
     }
     return clicks;
-}
-
-- (NSInteger)beatsLeftAtTime:(NSTimeInterval)time {
-    if (self.countIn <= 0) return 0;
-    // The song itself is what comes next if the first line is far away
-    NSTimeInterval entry = [self firstEntry], first = self.start + self.firstBeat;
-    if (time < first - 0.02 && entry - first > (self.countIn + 0.2) * [self beat]) entry = first;
-    if (time >= entry) return 0;
-    // In whole beats of the song, like the clicks
-    double beats = (entry - first) / [self beat], now = floor((time - first) / [self beat] + 0.02);
-    NSInteger left = (NSInteger)ceil(beats - now - 0.2);
-    NSInteger limit = time < first - 0.02 ? self.countIn + 5 : self.countIn;
-    return left > limit || now < -self.countIn ? 0 : MAX(1, left);
 }
 
 @end
