@@ -5,6 +5,11 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2027-01-01
+
+### Fixed
+- The mini player of online songs no longer keeps the title and artist of the last song next to the cover of the one that plays. While a song plays, they are compared with it and corrected, also if the app hasn't loaded the queue of the new song yet.
+
 ## 2026-12-31
 
 ### Fixed
