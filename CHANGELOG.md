@@ -9,6 +9,8 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ### Fixed
 - The mini player of online songs no longer keeps the title and artist of the last song next to the cover of the one that plays. While a song plays, they are compared with it and corrected, also if the app hasn't loaded the queue of the new song yet.
+- 鳳仙花 is read ほうせんか. About 800 more words with three or more kanji are kept together and read as one, like 三日月, 砂時計, 大恋愛 and 沈丁花.
+- The romaji no longer divide forms of verbs, like 潜んでる (hisonderu), 死んじゃう, 叫んでも, なりたがってる and 消えてく, and no longer join で to names like 父さん.
 
 ## 2026-12-31
 
