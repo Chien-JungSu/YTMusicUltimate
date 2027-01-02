@@ -36,7 +36,7 @@ static void finalizeTap(MTAudioProcessingTapRef tap) {
 
 static void prepareTap(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const AudioStreamBasicDescription *format) {
     YTMUVocalsStream *stream = streamOfTap(tap);
-    if (stream) YTMUVocalsStreamPrepare(stream, format);
+    if (stream) YTMUVocalsStreamPrepare(stream, format, true);
 }
 
 static void unprepareTap(MTAudioProcessingTapRef tap) {
@@ -161,7 +161,7 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     _slider.value = YTMUVocals.level;
     _slider.accessibilityLabel = LOC(@"VOCALS");
     [_slider addTarget:self action:@selector(didSlide) forControlEvents:UIControlEventValueChanged];
-    [_slider addTarget:self action:@selector(refresh) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [_slider addTarget:self action:@selector(didStopSliding) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[[self iconNamed:@"mic.slash.fill"], _slider, [self iconNamed:@"mic.fill"]]];
     row.spacing = 10;
 
@@ -245,6 +245,11 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     if (recognizer.state != UIGestureRecognizerStateBegan) return;
     [UIPasteboard generalPasteboard].string = YTMUSoundLog();
     _copyDate = [NSDate date];
+    [self refresh];
+}
+
+- (void)didStopSliding {
+    YTMUSoundNote("level", YTMUVocals.level);
     [self refresh];
 }
 

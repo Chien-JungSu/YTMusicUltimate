@@ -28,6 +28,7 @@ NSString *YTMUSoundLog(void) {
     formatter.dateFormat = @"HH:mm:ss.SSS";
     unsigned int count = noteCount;
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"YTMusicUltimate %@, iOS %@, %@", @(OS_STRINGIFY(TWEAK_VERSION)), [NSProcessInfo processInfo].operatingSystemVersionString, [formatter stringFromDate:[NSDate date]]]];
+    [lines addObject:[NSString stringWithFormat:@"heat %d, low power %d", (int)[NSProcessInfo processInfo].thermalState, [NSProcessInfo processInfo].lowPowerModeEnabled]];
     for (unsigned int i = count > kCapacity ? count - kCapacity : 0; i < count; i++) {
         Note *note = &notes[i % kCapacity];
         const char *event = atomic_load(&note->event);

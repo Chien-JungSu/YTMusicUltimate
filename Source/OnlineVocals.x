@@ -7,18 +7,38 @@
 #import "Headers/Localization.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
+#import <pthread.h>
+#import <pthread/qos.h>
 #import <stdatomic.h>
 
 // The app usually gives the compressed audio to iOS. It has another way to play songs, which decodes them
 // itself and can process the result, but doesn't use it. This is turned on here with an own processor.
 static const NSUInteger kSliceFrames = 4096;
-static const double kLead = 0.25; // Seconds that are processed before they are heard, at least
+static const double kLead = 0.35; // Seconds that are processed before they are heard, at least
 static const double kMaxPause = 0.5;
+static const double kMoreLead = 0.2, kMaxMoreLead = 1; // If that wasn't enough
+static const double kMoreStreamedLead = 2, kMaxMoreStreamedLead = 8;
 static const double kSteadyTime = 0.3; // Seconds a song has to go on for before iOS gets less in advance
 static const uint64_t kLoopInterval = 50 * NSEC_PER_MSEC;
 static const CGFloat kButtonSize = 44;
 
 static _Atomic bool isInBackground;
+static _Atomic double moreLead;
+
+static double neededLead(void) {
+    return kLead + YTMUAudioRoute.lead + moreLead;
+}
+
+// Over the network, where much more is needed anyway
+static BOOL isStreamed(void) {
+    return YTMUAudioRoute.lead > kMaxMoreLead;
+}
+
+// Each time the song nearly stopped or the model took too long. Until another speaker is used.
+static void raiseLead(void) {
+    moreLead = isStreamed() ? MIN(moreLead + kMoreStreamedLead, kMaxMoreStreamedLead) : MIN(moreLead + kMoreLead, kMaxMoreLead);
+    YTMUSoundNote("lead", neededLead());
+}
 
 #pragma mark - Audio
 
@@ -46,6 +66,7 @@ typedef struct {
     float *_samples[2];
     long long _heldFrames; // Which went in, but not out
     long long _framesToDrop; // That come out before the song
+    CFTimeInterval _lastTime; // When it processed anything
     _Atomic bool _isLoading;
 }
 
@@ -77,7 +98,9 @@ typedef struct {
         .mChannelsPerFrame = format.channelCount,
         .mBitsPerChannel = 32
     };
-    if (!YTMUVocalsStreamPrepare(_stream, &description)) return NO;
+    // The next song also starts while the last one plays
+    BOOL isPlaying = CACurrentMediaTime() - _lastTime < 1;
+    if (!YTMUVocalsStreamPrepare(_stream, &description, !isPlaying)) return NO;
     _framesToDrop = YTMUVocalsStreamGetDelay(_stream);
     _heldFrames = 0;
     return YES;
@@ -134,7 +157,14 @@ typedef struct {
 
 - (long long)processInput:(const float *)input frameCount:(long long)frameCount output:(float *)output forSampleBuffer:(id)sampleBuffer {
     [self loadModelIfNeeded];
+    YTMUVocalsStreamSetReserve(_stream, neededLead());
+    // The queue isn't as important to iOS as the sound is
+    pthread_override_t override = YTMUVocals.isOn ? pthread_override_qos_class_start_np(pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0) : NULL;
+    BOOL wasResting = YTMUVocalsStreamIsResting(_stream);
     long long written = [self processInput:input frameCount:frameCount output:output];
+    if (!wasResting && YTMUVocalsStreamIsResting(_stream) && !isStreamed()) raiseLead();
+    if (override) pthread_override_qos_class_end_np(override);
+    _lastTime = CACurrentMediaTime();
     _heldFrames += frameCount - written;
     return written;
 }
@@ -214,12 +244,13 @@ static void updateLoopTimers(void) {
 @interface YTMUPlaybackProgress : NSObject
 - (BOOL)isSteadyAtTime:(double)time now:(double)now; // Of the song, called regularly while it plays
 - (double)longestPause; // Between these calls
-- (void)noteLead:(double)lead needed:(double)needed; // If it is too short
+- (BOOL)isLead:(double)lead tooShortFor:(double)needed; // After it was enough. At most once each second.
 - (void)reset;
 @end
 
 @implementation YTMUPlaybackProgress {
     double _lastCall, _lastTime, _lastMove, _startTime, _longestPause, _lastNote;
+    BOOL _hadEnough;
 }
 
 - (BOOL)isSteadyAtTime:(double)time now:(double)now {
@@ -239,14 +270,17 @@ static void updateLoopTimers(void) {
     return _longestPause;
 }
 
-- (void)noteLead:(double)lead needed:(double)needed {
-    if (lead > needed / 3 || _lastCall - _lastNote < 1) return;
+- (BOOL)isLead:(double)lead tooShortFor:(double)needed {
+    if (lead > 0.8 * needed) _hadEnough = YES;
+    if (!_hadEnough || lead > needed / 3 || _lastCall - _lastNote < 1) return NO;
     _lastNote = _lastCall;
     YTMUSoundNote("late", lead);
+    return YES;
 }
 
 - (void)reset {
     _lastCall = 0;
+    _hadEnough = NO;
 }
 @end
 
@@ -310,8 +344,8 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 
     double time = CMTimeGetSeconds(CMTimebaseGetTime(self.underlyingRenderer.timebase));
     if (![progress isSteadyAtTime:time now:CACurrentMediaTime()]) return isReady;
-    double needed = kLead + YTMUAudioRoute.lead;
-    [progress noteLead:lead needed:needed];
+    double needed = neededLead();
+    if ([progress isLead:lead tooShortFor:needed]) raiseLead();
     return isReady && lead < needed + 2 * progress.longestPause;
 }
 
@@ -325,6 +359,7 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 // By iOS, for example if the connection to the speaker was interrupted. The app continues by seeking.
 - (void)rendererWasFlushedAutomatically:(NSNotification *)notification {
     YTMUSoundNote("automatic flush", 0);
+    raiseLead();
     %orig;
 }
 %end
@@ -336,6 +371,12 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
         [players addObject:self];
     }
     updateLoopTimer(self);
+}
+
+// If there is no more audio, and until there is enough again
+- (void)enterBufferingState {
+    YTMUSoundNote("stop", 0);
+    %orig;
 }
 %end
 
@@ -481,6 +522,9 @@ static void hideVocalsView(void) {
     %init(OnlineVocalsPlayer);
 
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserverForName:YTMUAudioRouteDidChange object:nil queue:nil usingBlock:^(NSNotification *notification) {
+        moreLead = 0;
+    }];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
         isInBackground = true;
         YTMUSoundNote("background", 1);

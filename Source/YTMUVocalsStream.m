@@ -88,8 +88,13 @@ void YTMUVocalsMeasureDelay(void) {
 #pragma mark - Stream
 
 static const double kLoadTime = 1; // Of audio
-static const double kMaxLoad = 0.95;
-static const double kRestTime = 10;
+static const double kMaxLoad = 0.85;
+static const double kMinDelay = 0.12; // Seconds that processing may be behind the song
+static const double kSlowTime = 0.1;
+static const double kNoiseTime = 20; // Between two times, otherwise it isn't a coincidence
+static const double kRestTime = 4; // Longer each time if it doesn't get better
+static const double kLongestRestTime = 120;
+static const double kRecoveryTime = 30;
 
 struct YTMUVocalsStream {
     os_unfair_lock lock; // Not for processing, which only happens while it is prepared
@@ -102,13 +107,21 @@ struct YTMUVocalsStream {
     _Atomic(YTMUVocalsUnit *) unit; // Once it is needed. Stays while it is prepared.
     _Atomic bool didFail;
     double spentTime, audioTime; // Of the last audio, to know whether the model is fast enough
-    double restTime; // Of the audio that follows, while it isn't
+    double behindTime, maxBehindTime;
+    double restTime; // Of the audio that follows without the model. Below 0, how long ago that was.
+    double lastRestTime;
     UInt32 noiseCount;
+    double noiseTime; // Since the last one
+    float match; // The last one in the log
 };
 
 YTMUVocalsStream *YTMUVocalsStreamCreate(void) {
     YTMUVocalsStream *stream = calloc(1, sizeof(YTMUVocalsStream));
-    if (stream) stream->lock = OS_UNFAIR_LOCK_INIT;
+    if (!stream) return NULL;
+    stream->lock = OS_UNFAIR_LOCK_INIT;
+    stream->maxBehindTime = kMinDelay;
+    stream->restTime = -INFINITY;
+    stream->noiseTime = INFINITY;
     return stream;
 }
 
@@ -130,7 +143,7 @@ void YTMUVocalsStreamUnprepare(YTMUVocalsStream *stream) {
     YTMUVocalsMixerFree(mixer);
 }
 
-bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDescription *format) {
+bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDescription *format, bool canWait) {
     if (stream->isPrepared && stream->sampleRate == format->mSampleRate && stream->channels == format->mChannelsPerFrame) {
         YTMUVocalsStreamReset(stream);
     } else {
@@ -149,9 +162,8 @@ bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDes
         os_unfair_lock_unlock(&stream->lock);
     }
     stream->didFail = false;
-    stream->restTime = 0;
     YTMUSoundNote("start", format->mSampleRate);
-    if (YTMUVocalsStreamNeedsModel(stream)) {
+    if (canWait && YTMUVocalsStreamNeedsModel(stream)) {
         YTMUVocalsStreamLoadModel(stream);
         YTMUVocalsStreamReset(stream); // The delay may have changed
     }
@@ -178,6 +190,7 @@ void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream) {
     }
     UInt32 delay = YTMUVocalsUnitGetLatency(unit);
     saveDelay(sampleRate, delay);
+    YTMUVocalsUnitWarmUp(unit);
 
     os_unfair_lock_lock(&stream->lock);
     if (stream->isPrepared && stream->generation == generation && !stream->unit) {
@@ -190,7 +203,7 @@ void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream) {
 }
 
 void YTMUVocalsStreamReset(YTMUVocalsStream *stream) {
-    stream->spentTime = stream->audioTime = 0;
+    stream->spentTime = stream->audioTime = stream->behindTime = 0;
     if (stream->mixer) YTMUVocalsMixerReset(stream->mixer, stream->delay);
 }
 
@@ -198,9 +211,55 @@ UInt32 YTMUVocalsStreamGetDelay(const YTMUVocalsStream *stream) {
     return stream->delay;
 }
 
+void YTMUVocalsStreamSetReserve(YTMUVocalsStream *stream, double reserve) {
+    stream->maxBehindTime = MAX(kMinDelay, reserve / 3);
+}
+
+static void rest(YTMUVocalsStream *stream) {
+    BOOL isRepeated = stream->restTime > -kRecoveryTime;
+    stream->lastRestTime = isRepeated ? MIN(2 * stream->lastRestTime, kLongestRestTime) : kRestTime;
+    stream->restTime = stream->lastRestTime;
+    YTMUSoundNote("rest", stream->restTime);
+}
+
+// The song would stop if the model needs longer than it
+static BOOL isTooSlow(YTMUVocalsStream *stream, double spent, double duration) {
+    if (spent > kSlowTime) YTMUSoundNote("slow", spent);
+    stream->behindTime = MAX(0, stream->behindTime + spent - duration);
+    stream->spentTime += spent;
+    stream->audioTime += duration;
+    BOOL isBehind = stream->behindTime > stream->maxBehindTime;
+    if (isBehind) stream->behindTime = 0;
+    if (stream->audioTime < kLoadTime) return isBehind;
+
+    double load = stream->spentTime / stream->audioTime;
+    stream->spentTime = stream->audioTime = 0;
+    if (load > 0.6) YTMUSoundNote("load", load);
+    return isBehind || load > kMaxLoad;
+}
+
+static BOOL isNoisy(YTMUVocalsStream *stream, double duration) {
+    UInt32 noiseCount = YTMUVocalsMixerGetNoiseCount(stream->mixer);
+    float match = YTMUVocalsMixerGetMatch(stream->mixer);
+    BOOL isNoise = noiseCount != stream->noiseCount;
+    if (isNoise || fabsf(match - stream->match) > 0.5) {
+        YTMUSoundNote(isNoise ? "noise" : "match", match);
+        stream->match = match;
+    }
+    stream->noiseCount = noiseCount;
+    stream->noiseTime += duration;
+    if (!isNoise) return NO;
+    BOOL isRepeated = stream->noiseTime < kNoiseTime;
+    stream->noiseTime = 0;
+    return isRepeated;
+}
+
+bool YTMUVocalsStreamIsResting(const YTMUVocalsStream *stream) {
+    return stream->restTime > 0;
+}
+
 void YTMUVocalsStreamProcess(YTMUVocalsStream *stream, AudioBufferList *buffers, UInt32 frames) {
     if (!stream->mixer || frames == 0) return;
-    // The song would stop if the model needs longer than the song, so it goes on with its vocals for a while
     float level = stream->restTime > 0 ? 1 : currentLevel;
     double duration = frames / stream->sampleRate, start = CACurrentMediaTime();
     // The square sounds more even
@@ -208,15 +267,6 @@ void YTMUVocalsStreamProcess(YTMUVocalsStream *stream, AudioBufferList *buffers,
     if (status != noErr) YTMUVocalsSetFailure("render", status);
 
     stream->restTime -= duration;
-    stream->spentTime += CACurrentMediaTime() - start;
-    stream->audioTime += duration;
-    if (stream->audioTime >= kLoadTime) {
-        double load = stream->spentTime / stream->audioTime;
-        stream->spentTime = stream->audioTime = 0;
-        if (load > 0.6) YTMUSoundNote("load", load);
-        if (load > kMaxLoad && level < 1) stream->restTime = kRestTime;
-    }
-    UInt32 noiseCount = YTMUVocalsMixerGetNoiseCount(stream->mixer);
-    if (noiseCount > stream->noiseCount) YTMUSoundNote("noise", noiseCount);
-    stream->noiseCount = noiseCount;
+    BOOL isSlow = isTooSlow(stream, CACurrentMediaTime() - start, duration), isNoise = isNoisy(stream, duration);
+    if ((isSlow || isNoise) && level < 1) rest(stream);
 }
