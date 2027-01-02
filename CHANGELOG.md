@@ -10,6 +10,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 ### Fixed
 - Casting in a sideloaded app. It lacks an entitlement for multicasts, which the app used to check the permission and to search, so it always asked for access to the local network. The permission is now checked without one, Chromecast and Google TV are searched by the system (Bonjour), and other TVs by asking each address of the Wi-Fi network.
 - No sound over AirPlay, and some Bluetooth speakers, with lowering the vocals of online songs turned on. They get the audio early enough now, so changes are heard after a few seconds over AirPlay. While a TV plays the song itself (Cast), the slider tells that the vocals can't be lowered there.
+- Noise and interruptions with lowered vocals. The original goes on if the result of the model is noise, or if the phone is too slow for a while. Other TVs aren't searched over the Wi-Fi network while it is used for AirPlay, and less often otherwise. Holding the text below the slider copies a log of what happened to the sound.
 
 ## 2027-01-01
 

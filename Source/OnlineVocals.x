@@ -1,6 +1,7 @@
 #import "YTMUVocals.h"
 #import "YTMUVocalsStream.h"
 #import "YTMUAudioRoute.h"
+#import "YTMUSoundLog.h"
 #import "YTMUPlayerIcons.h"
 #import "YTMUOnlineLyrics.h"
 #import "Headers/Localization.h"
@@ -213,11 +214,12 @@ static void updateLoopTimers(void) {
 @interface YTMUPlaybackProgress : NSObject
 - (BOOL)isSteadyAtTime:(double)time now:(double)now; // Of the song, called regularly while it plays
 - (double)longestPause; // Between these calls
+- (void)noteLead:(double)lead needed:(double)needed; // If it is too short
 - (void)reset;
 @end
 
 @implementation YTMUPlaybackProgress {
-    double _lastCall, _lastTime, _lastMove, _startTime, _longestPause;
+    double _lastCall, _lastTime, _lastMove, _startTime, _longestPause, _lastNote;
 }
 
 - (BOOL)isSteadyAtTime:(double)time now:(double)now {
@@ -235,6 +237,12 @@ static void updateLoopTimers(void) {
 
 - (double)longestPause {
     return _longestPause;
+}
+
+- (void)noteLead:(double)lead needed:(double)needed {
+    if (lead > needed / 3 || _lastCall - _lastNote < 1) return;
+    _lastNote = _lastCall;
+    YTMUSoundNote("late", lead);
 }
 
 - (void)reset {
@@ -302,12 +310,21 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 
     double time = CMTimeGetSeconds(CMTimebaseGetTime(self.underlyingRenderer.timebase));
     if (![progress isSteadyAtTime:time now:CACurrentMediaTime()]) return isReady;
-    return isReady && lead < kLead + YTMUAudioRoute.lead + 2 * progress.longestPause;
+    double needed = kLead + YTMUAudioRoute.lead;
+    [progress noteLead:lead needed:needed];
+    return isReady && lead < needed + 2 * progress.longestPause;
 }
 
 // After seeking
 - (void)flush {
+    YTMUSoundNote("flush", 0);
     [progressOfRenderer(self) reset];
+    %orig;
+}
+
+// By iOS, for example if the connection to the speaker was interrupted. The app continues by seeking.
+- (void)rendererWasFlushedAutomatically:(NSNotification *)notification {
+    YTMUSoundNote("automatic flush", 0);
     %orig;
 }
 %end
@@ -466,10 +483,12 @@ static void hideVocalsView(void) {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
         isInBackground = true;
+        YTMUSoundNote("background", 1);
         updateLoopTimers();
     }];
     [center addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
         isInBackground = false;
+        YTMUSoundNote("background", 0);
         updateLoopTimers();
     }];
 }

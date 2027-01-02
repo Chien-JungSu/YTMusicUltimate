@@ -1,6 +1,7 @@
 #import "YTMUVocals.h"
 #import "YTMUVocalsStream.h"
 #import "YTMUAudioRoute.h"
+#import "YTMUSoundLog.h"
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
 #import <MediaToolbox/MediaToolbox.h>
@@ -137,6 +138,7 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 @implementation YTMUVocalsView {
     UISlider *_slider;
     UILabel *_label;
+    NSDate *_copyDate; // Of the log
     UITapGestureRecognizer *_outsideTap; // Of the superview
 }
 
@@ -168,6 +170,8 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     _label.textColor = [UIColor colorWithWhite:1.0 alpha:0.8];
     _label.textAlignment = NSTextAlignmentCenter;
     _label.numberOfLines = 2;
+    _label.userInteractionEnabled = YES;
+    [_label addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(didHoldLabel:)]];
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[row, _label]];
     stack.axis = UILayoutConstraintAxisVertical;
@@ -233,7 +237,15 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     _slider.enabled = !self.isCasting;
     NSString *text = YTMUVocals.failure ?: YTMUAudioRoute.isAirPlay ? LOC(@"VOCALS_AIRPLAY") : LOC(@"VOCALS");
     if (self.isCasting) text = LOC(@"VOCALS_CASTING");
+    if (_copyDate && -_copyDate.timeIntervalSinceNow < 2) text = @"✓ Log";
     if (![_label.text isEqualToString:text]) _label.text = text;
+}
+
+- (void)didHoldLabel:(UILongPressGestureRecognizer *)recognizer {
+    if (recognizer.state != UIGestureRecognizerStateBegan) return;
+    [UIPasteboard generalPasteboard].string = YTMUSoundLog();
+    _copyDate = [NSDate date];
+    [self refresh];
 }
 
 - (void)didSlide {

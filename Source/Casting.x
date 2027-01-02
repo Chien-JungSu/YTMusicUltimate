@@ -1,3 +1,5 @@
+#import "YTMUAudioRoute.h"
+#import "YTMUSoundLog.h"
 #import <Foundation/Foundation.h>
 #import <Network/Network.h>
 #import <arpa/inet.h>
@@ -16,7 +18,7 @@
 
 static const in_port_t kSSDPPort = 1900;
 static const NSUInteger kMaxHosts = 254;
-static const NSTimeInterval kFullSearchInterval = 60; // Between two times that every address is asked
+static const NSTimeInterval kFullSearchInterval = 300; // Between two times that every address is asked
 static const NSTimeInterval kShortFullSearchInterval = 15; // While the user looks for a device
 static const NSUInteger kSearchRounds = 3; // As many as the multicasts of the app
 static const useconds_t kPauseBetweenRounds = 200000;
@@ -194,9 +196,13 @@ static NSArray<NSString *> *hostsToSearch(in_addr_t address, in_addr_t mask, NST
             [answeringHosts removeAllObjects];
         }
         NSTimeInterval fullInterval = interval <= 5 ? kShortFullSearchInterval : kFullSearchInterval;
-        if (lastFullSearch > 0 && now - lastFullSearch < fullInterval) return answeringHosts.allObjects;
+        // So many packets could interrupt the sound that goes over the same network
+        BOOL isTooEarly = YTMUAudioRoute.isAirPlay || (lastFullSearch > 0 && now - lastFullSearch < fullInterval);
+        if (isTooEarly) return answeringHosts.allObjects;
         lastFullSearch = now;
-        return otherHosts(address, mask);
+        NSArray<NSString *> *hosts = otherHosts(address, mask);
+        YTMUSoundNote("search", hosts.count);
+        return hosts;
     }
 }
 

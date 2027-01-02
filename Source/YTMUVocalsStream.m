@@ -1,5 +1,7 @@
 #import "YTMUVocalsStream.h"
+#import "YTMUSoundLog.h"
 #import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <os/lock.h>
 #import <stdatomic.h>
 
@@ -22,6 +24,7 @@ YTMUVocalsError YTMUVocalsGetFailure(void) {
 void YTMUVocalsSetFailure(const char *step, OSStatus status) {
     failedStatus = status;
     failedStep = step;
+    if (step) YTMUSoundNote(step, status);
 }
 
 // Apple Music's model is part of iOS, in a directory of this framework or the framework itself
@@ -84,6 +87,10 @@ void YTMUVocalsMeasureDelay(void) {
 
 #pragma mark - Stream
 
+static const double kLoadTime = 1; // Of audio
+static const double kMaxLoad = 0.95;
+static const double kRestTime = 10;
+
 struct YTMUVocalsStream {
     os_unfair_lock lock; // Not for processing, which only happens while it is prepared
     BOOL isPrepared;
@@ -94,6 +101,9 @@ struct YTMUVocalsStream {
     YTMUVocalsMixer *mixer;
     _Atomic(YTMUVocalsUnit *) unit; // Once it is needed. Stays while it is prepared.
     _Atomic bool didFail;
+    double spentTime, audioTime; // Of the last audio, to know whether the model is fast enough
+    double restTime; // Of the audio that follows, while it isn't
+    UInt32 noiseCount;
 };
 
 YTMUVocalsStream *YTMUVocalsStreamCreate(void) {
@@ -139,6 +149,8 @@ bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDes
         os_unfair_lock_unlock(&stream->lock);
     }
     stream->didFail = false;
+    stream->restTime = 0;
+    YTMUSoundNote("start", format->mSampleRate);
     if (YTMUVocalsStreamNeedsModel(stream)) {
         YTMUVocalsStreamLoadModel(stream);
         YTMUVocalsStreamReset(stream); // The delay may have changed
@@ -178,6 +190,7 @@ void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream) {
 }
 
 void YTMUVocalsStreamReset(YTMUVocalsStream *stream) {
+    stream->spentTime = stream->audioTime = 0;
     if (stream->mixer) YTMUVocalsMixerReset(stream->mixer, stream->delay);
 }
 
@@ -187,8 +200,23 @@ UInt32 YTMUVocalsStreamGetDelay(const YTMUVocalsStream *stream) {
 
 void YTMUVocalsStreamProcess(YTMUVocalsStream *stream, AudioBufferList *buffers, UInt32 frames) {
     if (!stream->mixer || frames == 0) return;
-    float level = currentLevel;
+    // The song would stop if the model needs longer than the song, so it goes on with its vocals for a while
+    float level = stream->restTime > 0 ? 1 : currentLevel;
+    double duration = frames / stream->sampleRate, start = CACurrentMediaTime();
     // The square sounds more even
     OSStatus status = YTMUVocalsMixerProcess(stream->mixer, stream->unit, buffers, frames, level * level);
     if (status != noErr) YTMUVocalsSetFailure("render", status);
+
+    stream->restTime -= duration;
+    stream->spentTime += CACurrentMediaTime() - start;
+    stream->audioTime += duration;
+    if (stream->audioTime >= kLoadTime) {
+        double load = stream->spentTime / stream->audioTime;
+        stream->spentTime = stream->audioTime = 0;
+        if (load > 0.6) YTMUSoundNote("load", load);
+        if (load > kMaxLoad && level < 1) stream->restTime = kRestTime;
+    }
+    UInt32 noiseCount = YTMUVocalsMixerGetNoiseCount(stream->mixer);
+    if (noiseCount > stream->noiseCount) YTMUSoundNote("noise", noiseCount);
+    stream->noiseCount = noiseCount;
 }

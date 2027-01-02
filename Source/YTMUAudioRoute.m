@@ -1,4 +1,5 @@
 #import "YTMUAudioRoute.h"
+#import "YTMUSoundLog.h"
 #import <AVFoundation/AVFoundation.h>
 #import <stdatomic.h>
 
@@ -31,6 +32,7 @@ static void update(void) {
         newLead = MAX(newLead, leadOfPort(port.portType, latency));
         if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) usesAirPlay = YES;
     }
+    if (fabs(newLead - lead) > 0.05) YTMUSoundNote(usesAirPlay ? "airplay" : "route", newLead);
     lead = newLead;
     isAirPlay = usesAirPlay;
 }

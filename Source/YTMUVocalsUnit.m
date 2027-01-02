@@ -19,6 +19,10 @@ enum {
     kDelayCapacity = 1 << 16 // Frames, a power of two
 };
 
+// Without the vocals, a song is rarely louder than with them
+static const float kNoisePeak = 2.2;
+static const float kNoiseEnergy = 2.5;
+
 typedef struct {
     AudioBufferList list;
     AudioBuffer second;
@@ -152,10 +156,35 @@ static OSStatus renderUnit(YTMUVocalsUnit *unit, float *input[kChannels], float 
     return noErr;
 }
 
+#pragma mark - Loudness
+
+typedef struct {
+    float peak, energy; // The highest ones of the last second or so
+    float current; // The energy of the last milliseconds
+} Loudness;
+
+static void measure(Loudness *loudness, float *const buffers[kChannels], UInt32 channels, UInt32 frames, Float64 sampleRate, float holdTime) {
+    float smoothing = 1 - expf(-1 / (0.03f * sampleRate)), decay = holdTime > 0 ? expf(-1 / (holdTime * sampleRate)) : 0;
+    float peak = loudness->peak, energy = loudness->energy, current = loudness->current;
+    for (UInt32 frame = 0; frame < frames; frame++) {
+        float highest = 0, sum = 0;
+        for (UInt32 i = 0; i < channels; i++) {
+            float sample = buffers[i][frame];
+            highest = fmaxf(highest, fabsf(sample));
+            sum += sample * sample;
+        }
+        current += smoothing * (sum / channels - current);
+        peak = fmaxf(highest, peak * decay);
+        energy = fmaxf(current, energy * decay);
+    }
+    *loudness = (Loudness){peak, energy, current};
+}
+
 #pragma mark - Mixer
 
 struct YTMUVocalsMixer {
     UInt32 channels;
+    Float64 sampleRate;
     UInt32 fadeFrames;
     UInt32 warmUpFrames;
 
@@ -170,6 +199,8 @@ struct YTMUVocalsMixer {
     UInt32 framesToWait; // Until its result is good
     UInt32 framesToMute; // The unit may still have audio from before it was reset
     float level; // The last one of the unit, which it keeps while the original takes over
+    Loudness loudness, resultLoudness;
+    UInt32 noiseCount;
     float share; // Of the result in what is heard, the rest is the original
 };
 
@@ -183,6 +214,7 @@ YTMUVocalsMixer *YTMUVocalsMixerCreate(const AudioStreamBasicDescription *format
     YTMUVocalsMixer *mixer = YTMUVocalsMixerSupports(format) ? calloc(1, sizeof(YTMUVocalsMixer)) : NULL;
     if (!mixer) return NULL;
     mixer->channels = format->mChannelsPerFrame;
+    mixer->sampleRate = format->mSampleRate;
     mixer->fadeFrames = (UInt32)fmax(1, format->mSampleRate * 0.05);
     mixer->warmUpFrames = (UInt32)(format->mSampleRate * 0.15);
     for (UInt32 i = 0; i < kChannels; i++) {
@@ -215,6 +247,18 @@ void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer, UInt32 delay) {
     }
     mixer->isFresh = true;
     mixer->isRunning = false; // Resets the unit
+    mixer->loudness = (Loudness){0};
+}
+
+UInt32 YTMUVocalsMixerGetNoiseCount(const YTMUVocalsMixer *mixer) {
+    return mixer->noiseCount;
+}
+
+static bool isNoise(YTMUVocalsMixer *mixer, UInt32 frames) {
+    Loudness *result = &mixer->resultLoudness;
+    result->peak = result->energy = 0;
+    measure(result, mixer->output, kChannels, frames, mixer->sampleRate, 1);
+    return result->peak > kNoisePeak * mixer->loudness.peak + 0.02f || result->energy > kNoiseEnergy * mixer->loudness.energy + 0.0005f;
 }
 
 static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float *buffers[kChannels], UInt32 frames, float level) {
@@ -229,6 +273,8 @@ static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float
         mixer->share = 0;
     }
 
+    measure(&mixer->loudness, buffers, mixer->channels, frames, mixer->sampleRate, 1);
+
     // The unit also runs until the original has taken over
     OSStatus status = noErr;
     if (isOn || mixer->share > 0) {
@@ -236,6 +282,7 @@ static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float
             AudioUnitReset(unit->unit, kAudioUnitScope_Global, 0);
             mixer->framesToWait = mixer->isFresh ? 0 : unit->latency + mixer->warmUpFrames;
             mixer->isRunning = true;
+            mixer->resultLoudness = (Loudness){0};
         }
         for (UInt32 i = 0; i < kChannels; i++) {
             memcpy(mixer->input[i], buffers[i < mixer->channels ? i : 0], frames * sizeof(float));
@@ -245,6 +292,10 @@ static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float
         if (status != noErr) {
             mixer->failedUnit = unit;
             mixer->isRunning = false;
+            mixer->share = 0;
+        } else if (isNoise(mixer, frames)) {
+            mixer->noiseCount++;
+            mixer->isRunning = false; // Starts again
             mixer->share = 0;
         }
     } else {

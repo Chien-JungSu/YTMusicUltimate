@@ -26,4 +26,6 @@ void YTMUVocalsMixerFree(YTMUVocalsMixer *mixer);
 void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer, UInt32 delay);
 // A level of 1 is the original, which needs no unit and doesn't calculate anything. 0 has no vocals. The
 // buffers are changed in place. The original goes on if it fails, the unit isn't used again then.
+// If the result is much louder than the original, it is noise. The original goes on then and the unit is reset.
 OSStatus YTMUVocalsMixerProcess(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level);
+UInt32 YTMUVocalsMixerGetNoiseCount(const YTMUVocalsMixer *mixer); // How often that happened
