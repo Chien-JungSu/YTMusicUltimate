@@ -5,6 +5,11 @@ It is based on version 2.4.1 ([`e5530b1`](https://github.com/dayanch96/YTMusicUl
 
 This file lists what was changed in this fork and when. Like the original, all of it is licensed under the [GNU General Public License v3.0](LICENSE). The changes were made for YouTube Music 9.51.1.
 
+## 2027-01-02
+
+### Fixed
+- Casting in a sideloaded app. It lacks an entitlement for multicasts, which the app used to check the permission and to search, so it always asked for access to the local network. The permission is now checked without one, Chromecast and Google TV are searched by the system (Bonjour), and other TVs by asking each address of the Wi-Fi network.
+
 ## 2027-01-01
 
 ### Fixed

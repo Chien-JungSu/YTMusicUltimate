@@ -129,6 +129,9 @@ jobs:
       - name: Add Live Activity
         run: main/LiveActivity/build.sh ytm.ipa "${{ inputs.bundle_id }}"
 
+      - name: Allow searching for Cast devices
+        run: main/Casting/allow.sh ytm.ipa
+
       - name: Add Discord SDK
         if: inputs.discord_sdk_url != ''
         env:
