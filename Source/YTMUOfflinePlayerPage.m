@@ -9,6 +9,7 @@
 #import "YTMUMiniProgressBar.h"
 #import "YTMUPlayerIcons.h"
 #import "YTMUOfflineBar.h"
+#import "YTMUTV.h"
 #import "YTMUVocals.h"
 #import "Headers/Localization.h"
 
@@ -88,6 +89,12 @@ static const CGFloat kQueueCoverSize = 48;
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     self.hasAppeared = YES;
+    YTMUTV.showsQueue = YES;
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    YTMUTV.showsQueue = NO;
 }
 
 - (void)close {

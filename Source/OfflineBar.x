@@ -5,6 +5,7 @@
 #import "YTMUOfflinePlayer.h"
 #import "YTMUOfflinePlayerPage.h"
 #import "YTMUTabBar.h"
+#import "YTMUTV.h"
 
 static const NSInteger kMinimizedLayout = 1;
 
@@ -52,6 +53,7 @@ static UIViewController *controllerOfView(UIView *view) {
     [contentView insertSubview:bar belowSubview:watchView]; // The large player covers it
     [[YTMUOfflinePlayer sharedInstance] restore];
     [YTMUNowLyrics start];
+    [YTMUTV start];
     [self update];
 }
 

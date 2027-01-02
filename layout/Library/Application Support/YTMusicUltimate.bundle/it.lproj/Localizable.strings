@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "Non è possibile abbassare le voci di questo brano";
 "VOCALS_AIRPLAY" = "Con AirPlay, le modifiche si sentono dopo qualche secondo";
 "VOCALS_CASTING" = "La TV riproduce l'originale. Usa AirPlay o il Bluetooth per abbassare le voci.";
+"DEVICE_DELAY" = "Testo su questo telefono per %@, in tutti i brani";
+"DEVICE_DELAY_MEASURE" = "Misura il ritardo";
+"DEVICE_DELAY_MEASURE_DESC" = "Il brano va in pausa e l'altoparlante riproduce cinque brevi toni che il microfono ascolta. Alza un po' il volume, avvicina il telefono e fai silenzio.";
+"DEVICE_DELAY_START" = "Inizia";
+"DEVICE_DELAY_MEASURING" = "In ascolto…";
+"DEVICE_DELAY_RESULT" = "Misurato. Testo: %@";
+"DEVICE_DELAY_NOT_HEARD" = "I toni non si sono sentiti chiaramente. Alza il volume, avvicina di più il telefono all'altoparlante e riprova.";
+"DEVICE_DELAY_FAILED" = "Impossibile misurare con questo dispositivo. Controlla la connessione e riprova, oppure usa − e +.";
+"TV_PAGE" = "Player sulla TV";
+"TV_PAGE_DESC" = "Mentre duplichi lo schermo da Centro di Controllo, la TV mostra la copertina, i controlli e il testo in grande invece dello schermo del telefono";
 "ONLINE_VOCALS" = "Abbassa le voci online";
 "ONLINE_VOCALS_DESC" = "Sperimentale. Aggiunge un microfono al player e riproduce i brani online in un altro modo. Riavvia l'app per applicare";
 "REPEAT" = "Ripeti";

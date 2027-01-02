@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "Šios dainos vokalo pritildyti negalima";
 "VOCALS_AIRPLAY" = "Per „AirPlay“ pakeitimai girdimi po kelių sekundžių";
 "VOCALS_CASTING" = "Televizorius groja originalą. Vokalui pritildyti naudokite „AirPlay“ arba „Bluetooth“.";
+"DEVICE_DELAY" = "Žodžiai šiame telefone, kai naudojama „%@“, visose dainose";
+"DEVICE_DELAY_MEASURE" = "Išmatuoti vėlavimą";
+"DEVICE_DELAY_MEASURE_DESC" = "Daina pristabdoma, o garsiakalbis paleidžia penkis trumpus garsus, kurių klausosi mikrofonas. Šiek tiek pagarsinkite, laikykite telefoną arti ir būkite tyliai.";
+"DEVICE_DELAY_START" = "Pradėti";
+"DEVICE_DELAY_MEASURING" = "Klausomasi…";
+"DEVICE_DELAY_RESULT" = "Išmatuota. Žodžiai: %@";
+"DEVICE_DELAY_NOT_HEARD" = "Garsai nebuvo aiškiai girdimi. Pagarsinkite, laikykite telefoną arčiau garsiakalbio ir bandykite dar kartą.";
+"DEVICE_DELAY_FAILED" = "Su šiuo įrenginiu išmatuoti nepavyko. Patikrinkite ryšį ir bandykite dar kartą arba naudokite − ir +.";
+"TV_PAGE" = "Grotuvas televizoriuje";
+"TV_PAGE_DESC" = "Kai ekranas dubliuojamas iš valdymo centro, televizorius vietoj telefono ekrano rodo viršelį, mygtukus ir didelius žodžius";
 "ONLINE_VOCALS" = "Pritildyti vokalą internete";
 "ONLINE_VOCALS_DESC" = "Eksperimentinė funkcija. Prideda mikrofoną prie grotuvo ir kitaip leidžia dainas internetu. Paleiskite programėlę iš naujo, kad pritaikytumėte";
 "REPEAT" = "Kartoti";

@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "Nie można ściszyć wokalu w tym utworze";
 "VOCALS_AIRPLAY" = "Przez AirPlay zmiany słychać po kilku sekundach";
 "VOCALS_CASTING" = "Telewizor odtwarza oryginał. Aby ściszyć wokal, użyj AirPlay lub Bluetooth.";
+"DEVICE_DELAY" = "Tekst na tym telefonie dla %@, we wszystkich utworach";
+"DEVICE_DELAY_MEASURE" = "Zmierz opóźnienie";
+"DEVICE_DELAY_MEASURE_DESC" = "Utwór zostanie wstrzymany, a głośnik odtworzy pięć krótkich dźwięków, których nasłuchuje mikrofon. Zwiększ trochę głośność, trzymaj telefon blisko i zachowaj ciszę.";
+"DEVICE_DELAY_START" = "Rozpocznij";
+"DEVICE_DELAY_MEASURING" = "Nasłuchiwanie…";
+"DEVICE_DELAY_RESULT" = "Zmierzono. Tekst: %@";
+"DEVICE_DELAY_NOT_HEARD" = "Dźwięki nie były wyraźnie słyszalne. Zwiększ głośność, przybliż telefon do głośnika i spróbuj ponownie.";
+"DEVICE_DELAY_FAILED" = "Nie udało się zmierzyć za pomocą tego urządzenia. Sprawdź połączenie i spróbuj ponownie lub użyj − i +.";
+"TV_PAGE" = "Odtwarzacz na telewizorze";
+"TV_PAGE_DESC" = "Podczas klonowania ekranu z Centrum sterowania telewizor pokazuje okładkę, przyciski i duży tekst zamiast ekranu telefonu";
 "ONLINE_VOCALS" = "Ściszanie wokalu online";
 "ONLINE_VOCALS_DESC" = "Eksperymentalne. Dodaje mikrofon do odtwarzacza i odtwarza utwory online w inny sposób. Uruchom ponownie aplikację, aby zastosować";
 "REPEAT" = "Powtarzaj";

@@ -1,6 +1,7 @@
 #import "YTMULyricsEditor.h"
 #import "YTMULyricsDraft.h"
 #import "YTMUAutoDownloader.h"
+#import "YTMUDelay.h"
 #import "YTMUKTVControls.h"
 #import "YTMUKTVPages.h"
 #import "YTMUMediaControl.h"
@@ -26,6 +27,7 @@ static const CGFloat kMarkHeight = 84;
 @property (nonatomic) BOOL isLoading, hasFailed;
 @property (nonatomic, readonly) BOOL isPlaying;
 @property (nonatomic, readonly) NSTimeInterval time;
+@property (nonatomic, readonly) NSTimeInterval heardTime; // Of the speaker
 @property (nonatomic) BOOL didTakeSession, wasOfflinePlaying, wasAppPlaying;
 @property (nonatomic, strong) NSTimer *timer;
 - (void)loadSong; // Again if it failed
@@ -361,7 +363,7 @@ static const CGFloat kMarkHeight = 84;
         return;
     }
     NSUInteger marked = draft.next;
-    if (![draft markAtTime:self.editor.time]) return [self refuse:LOC(@"MARK_TOO_EARLY")];
+    if (![draft markAtTime:self.editor.heardTime]) return [self refuse:LOC(@"MARK_TOO_EARLY")];
     [self didMark];
     if (draft.next < marked) [self playFromLine:draft.next];
 }
@@ -373,7 +375,7 @@ static const CGFloat kMarkHeight = 84;
 
 - (void)addPause {
     if (self.tableView.hasActiveDrag) return;
-    NSInteger index = [self.editor.draft addPauseAtTime:self.editor.time];
+    NSInteger index = [self.editor.draft addPauseAtTime:self.editor.heardTime];
     if (index < 0) return [self refuse:LOC(@"MARK_PAUSE_EXISTS")];
     [self didMark];
     [self scrollToLine:index]; // Can be far from the next one
@@ -435,7 +437,7 @@ static const CGFloat kMarkHeight = 84;
 #pragma mark State
 
 - (void)linesDidChange {
-    self.currentLine = [self.editor.draft lineAtTime:self.editor.time];
+    self.currentLine = [self.editor.draft lineAtTime:self.editor.heardTime];
     [self.tableView reloadData];
     [self scrollToNext];
     [self update];
@@ -453,7 +455,7 @@ static const CGFloat kMarkHeight = 84;
 }
 
 - (void)refreshCells {
-    self.currentLine = [self.editor.draft lineAtTime:self.editor.time];
+    self.currentLine = [self.editor.draft lineAtTime:self.editor.heardTime];
     for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
         YTMULyricsDraftCell *cell = (YTMULyricsDraftCell *)[self.tableView cellForRowAtIndexPath:indexPath];
         if (cell && indexPath.row < (NSInteger)self.editor.draft.lines.count) [self setUpCell:cell line:indexPath.row];
@@ -519,7 +521,7 @@ static const CGFloat kMarkHeight = 84;
     NSString *text = [YTMUKTVControls textOfTime:time hasTenths:YES];
     if (![text isEqualToString:self.timeLabel.text]) self.timeLabel.text = text;
 
-    NSInteger line = [self.editor.draft lineAtTime:self.editor.time];
+    NSInteger line = [self.editor.draft lineAtTime:self.editor.heardTime];
     if (line == self.currentLine) return;
     if (self.tableView.hasActiveDrag) return;
     [self refreshCells];
@@ -742,6 +744,11 @@ static const CGFloat kMarkHeight = 84;
     if (!isnan(self.seekTime)) return self.seekTime;
     NSTimeInterval time = CMTimeGetSeconds(self.player.currentTime);
     return isfinite(time) && self.player ? MAX(0, time + self.offset) : 0;
+}
+
+// A TV may be late
+- (NSTimeInterval)heardTime {
+    return self.isPlaying ? MAX(0, self.time - YTMUDelay.delay) : self.time;
 }
 
 - (void)seekToTime:(NSTimeInterval)time {

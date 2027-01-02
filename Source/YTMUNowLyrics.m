@@ -1,4 +1,5 @@
 #import "YTMUNowLyrics.h"
+#import "YTMUDelay.h"
 #import "YTMULyrics.h"
 #import "YTMULyricsLineView.h"
 #import "YTMULyricsPicture.h"
@@ -21,6 +22,7 @@ static BOOL isSearchingForApp;
 static YTMULyrics *allLyrics; // Also without times
 static YTMULyrics *lyrics;
 static NSInteger currentIndex = -1;
+static BOOL isNeededForTV;
 static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are needed
 
 @implementation YTMUNowLyrics
@@ -57,7 +59,13 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 }
 
 + (BOOL)isNeeded {
-    return [self isOn:YTMULyricsInPlayer] || [self isOn:YTMULyricsInPictureInPicture];
+    return isNeededForTV || [self isOn:YTMULyricsInPlayer] || [self isOn:YTMULyricsInPictureInPicture];
+}
+
++ (void)setIsNeededForTV:(BOOL)isNeeded {
+    if (isNeeded == isNeededForTV) return;
+    isNeededForTV = isNeeded;
+    [self playerDidChange];
 }
 
 + (void)didChange {
@@ -172,9 +180,22 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     [self didChange];
 }
 
-+ (NSInteger)indexNow {
++ (NSInteger)indexWithDelay:(NSTimeInterval)delay {
     // Early looks better than late, same as in YTMULyricsView
-    return lyrics ? [lyrics lineIndexAtTime:(appVideoID ? appTime : [YTMUOfflinePlayer sharedInstance].currentTime) + 0.25] : -1;
+    return lyrics ? [lyrics lineIndexAtTime:(appVideoID ? appTime : [YTMUOfflinePlayer sharedInstance].currentTime) - delay + 0.25] : -1;
+}
+
++ (NSInteger)indexNow {
+    return [self indexWithDelay:YTMUDelay.delay];
+}
+
+// Its picture is as late as its sound
++ (NSInteger)lineOnTV {
+    return [self indexWithDelay:0];
+}
+
++ (YTMULyrics *)syncedLyrics {
+    return lyrics;
 }
 
 + (void)updateLine {
@@ -208,10 +229,16 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     return lyrics.isJapanese && YTMUJapanese.showsRomaji;
 }
 
++ (BOOL)isPauseAtLine:(NSInteger)line {
+    return [self textAtIndex:line].length == 0;
+}
+
++ (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line {
+    return [self isPauseAtLine:line] ? [YTMUJapanese wordsOfLine:kPause readings:nil single:nil] : [lyrics wordsOfLine:line];
+}
+
 + (NSArray<YTMUJapaneseWord *> *)words {
-    if (currentWords) return currentWords;
-    BOOL isPause = [self textAtIndex:currentIndex].length == 0;
-    currentWords = isPause ? [YTMUJapanese wordsOfLine:kPause readings:nil single:nil] : [lyrics wordsOfLine:currentIndex];
+    if (!currentWords) currentWords = [self wordsOfLine:currentIndex];
     return currentWords;
 }
 
@@ -228,6 +255,18 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     }
     view.showsFurigana = self.showsFurigana;
     [view setNeedsDisplay];
+}
+
++ (void)setUpLineView:(YTMULyricsLineView *)view line:(NSInteger)line {
+    NSString *text = [self isPauseAtLine:line] ? kPause : [self textAtIndex:line];
+    if (self.showsFurigana || self.showsRomaji) {
+        NSArray<YTMUJapaneseWord *> *words = [self wordsOfLine:line];
+        view.words = words;
+        view.romaji = self.showsRomaji ? [YTMUJapanese romajiOfWords:words line:text] : nil;
+    } else {
+        [view setText:text];
+    }
+    view.showsFurigana = self.showsFurigana;
 }
 
 @end

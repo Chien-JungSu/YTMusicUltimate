@@ -7,10 +7,18 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ## 2027-01-02
 
+### Added
+- A player for the TV. While the screen is mirrored with AirPlay, the TV shows the cover, the controls and large lyrics with furigana and romaji, and follows what is done on the phone: seeking, shuffle, repeat, the vocals and the queue of the offline player. It needs iOS 27 and can be turned off in the player settings. Without a song and in karaoke mode, the TV shows the same as the phone.
+- The delay of TVs and wireless speakers, which iOS often doesn't know completely. While the time of the lyrics is adjusted, it can be measured with the microphone or changed by hand. It is saved for each device and used for the lyrics on the phone in all songs.
+
+### Changed
+- The chat of a premiere has no button below the title anymore, so that all others fit without scrolling.
+
 ### Fixed
 - Casting in a sideloaded app. It lacks an entitlement for multicasts, which the app used to check the permission and to search, so it always asked for access to the local network. The permission is now checked without one, Chromecast and Google TV are searched by the system (Bonjour), and other TVs by asking each address of the Wi-Fi network.
 - No sound over AirPlay, and some Bluetooth speakers, with lowering the vocals of online songs turned on. They get the audio early enough now, so changes are heard after a few seconds over AirPlay. While a TV plays the song itself (Cast), the slider tells that the vocals can't be lowered there.
 - Noise and interruptions with lowered vocals. The original goes on if the result of the model is noise, or if the phone is too slow for a while. Other TVs aren't searched over the Wi-Fi network while it is used for AirPlay, and less often otherwise. Holding the text below the slider copies a log of what happened to the sound.
+- Songs that were uploaded as the episode of a podcast have a button for the lyrics too. YouTube Music leaves it out for them.
 
 ## 2027-01-01
 

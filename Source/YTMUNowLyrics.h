@@ -28,4 +28,11 @@ extern NSNotificationName const YTMUNowLyricsDidChange; // Another line, song or
 @property (class, nonatomic, readonly) BOOL showsRomaji;
 @property (class, nonatomic, readonly) NSString *romaji; // Of the current line, nil if there is none
 + (void)setUpLineView:(YTMULyricsLineView *)view; // With the current line
+
+// For YTMUTV, which shows all lines. The phone may show them later, see YTMUDelay.
++ (void)setIsNeededForTV:(BOOL)isNeeded; // Then they are also loaded if the options are off
+@property (class, nonatomic, readonly) YTMULyrics *syncedLyrics; // nil if there are none
+@property (class, nonatomic, readonly) NSInteger lineOnTV; // -1 before the first one
++ (BOOL)isPauseAtLine:(NSInteger)line;
++ (void)setUpLineView:(YTMULyricsLineView *)view line:(NSInteger)line;
 @end

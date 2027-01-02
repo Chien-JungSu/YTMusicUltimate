@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "No se pueden bajar las voces de esta canción";
 "VOCALS_AIRPLAY" = "Con AirPlay, los cambios se oyen a los pocos segundos";
 "VOCALS_CASTING" = "La TV reproduce el original. Usa AirPlay o Bluetooth para bajar las voces.";
+"DEVICE_DELAY" = "Letra en este teléfono para %@, en todas las canciones";
+"DEVICE_DELAY_MEASURE" = "Medir el retraso";
+"DEVICE_DELAY_MEASURE_DESC" = "La canción se pausa y el altavoz reproduce cinco tonos cortos que escucha el micrófono. Sube un poco el volumen, acerca el teléfono y guarda silencio.";
+"DEVICE_DELAY_START" = "Empezar";
+"DEVICE_DELAY_MEASURING" = "Escuchando…";
+"DEVICE_DELAY_RESULT" = "Medido. Letra: %@";
+"DEVICE_DELAY_NOT_HEARD" = "Los tonos no se oyeron con claridad. Sube el volumen, acerca más el teléfono al altavoz e inténtalo de nuevo.";
+"DEVICE_DELAY_FAILED" = "No se pudo medir con este dispositivo. Comprueba la conexión e inténtalo de nuevo, o usa − y +.";
+"TV_PAGE" = "Reproductor en el televisor";
+"TV_PAGE_DESC" = "Mientras duplicas la pantalla desde el centro de control, el televisor muestra la carátula, los controles y la letra en grande en lugar de la pantalla del teléfono";
 "ONLINE_VOCALS" = "Bajar las voces en línea";
 "ONLINE_VOCALS_DESC" = "Experimental. Añade un micrófono al reproductor y reproduce las canciones en línea de otra manera. Reinicia la app para aplicarlo";
 "REPEAT" = "Repetir";

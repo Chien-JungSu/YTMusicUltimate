@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "无法降低这首歌的人声";
 "VOCALS_AIRPLAY" = "使用 AirPlay 时，调整会在几秒后生效";
 "VOCALS_CASTING" = "电视播放的是原曲。要降低人声，请改用 AirPlay 或蓝牙。";
+"DEVICE_DELAY" = "手机上的歌词（%@，应用到所有歌曲）";
+"DEVICE_DELAY_MEASURE" = "测量延迟";
+"DEVICE_DELAY_MEASURE_DESC" = "歌曲会暂停，音箱会播放五声短音，由麦克风来听。请把音量调大一点、手机靠近音箱，并保持安静。";
+"DEVICE_DELAY_START" = "开始";
+"DEVICE_DELAY_MEASURING" = "正在聆听…";
+"DEVICE_DELAY_RESULT" = "测量完成。歌词：%@";
+"DEVICE_DELAY_NOT_HEARD" = "听不清测试音。请调高音量、把手机拿近音箱再试一次。";
+"DEVICE_DELAY_FAILED" = "无法用这个设备测量。请检查连接后重试，或用 − 和 + 调整。";
+"TV_PAGE" = "电视播放画面";
+"TV_PAGE_DESC" = "用控制中心的“屏幕镜像”投屏时，电视会显示封面、播放控制和大字歌词，而不是手机画面";
 "ONLINE_VOCALS" = "在线降低人声";
 "ONLINE_VOCALS_DESC" = "实验功能。在播放器加入麦克风按钮，并改用另一种方式播放在线歌曲。重新启动 App 后生效";
 "REPEAT" = "重复播放";

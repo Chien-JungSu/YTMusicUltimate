@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "Không thể giảm giọng hát của bài hát này";
 "VOCALS_AIRPLAY" = "Qua AirPlay, thay đổi sẽ nghe được sau vài giây";
 "VOCALS_CASTING" = "TV phát bản gốc. Hãy dùng AirPlay hoặc Bluetooth để giảm giọng hát.";
+"DEVICE_DELAY" = "Lời bài hát trên điện thoại này cho %@, mọi bài hát";
+"DEVICE_DELAY_MEASURE" = "Đo độ trễ";
+"DEVICE_DELAY_MEASURE_DESC" = "Bài hát tạm dừng và loa phát năm âm ngắn để micrô nghe. Hãy tăng âm lượng một chút, đưa điện thoại lại gần loa và giữ yên lặng.";
+"DEVICE_DELAY_START" = "Bắt đầu";
+"DEVICE_DELAY_MEASURING" = "Đang nghe…";
+"DEVICE_DELAY_RESULT" = "Đã đo. Lời bài hát: %@";
+"DEVICE_DELAY_NOT_HEARD" = "Không nghe rõ các âm. Hãy tăng âm lượng, đưa điện thoại lại gần loa hơn rồi thử lại.";
+"DEVICE_DELAY_FAILED" = "Không thể đo bằng thiết bị này. Hãy kiểm tra kết nối rồi thử lại, hoặc dùng − và +.";
+"TV_PAGE" = "Trình phát trên TV";
+"TV_PAGE_DESC" = "Khi bạn phản chiếu màn hình từ Trung tâm điều khiển, TV hiển thị ảnh bìa, các nút và lời bài hát cỡ lớn thay cho màn hình điện thoại";
 "ONLINE_VOCALS" = "Giảm giọng hát trực tuyến";
 "ONLINE_VOCALS_DESC" = "Thử nghiệm. Thêm micrô vào trình phát và phát bài hát trực tuyến theo cách khác. Khởi động lại ứng dụng để áp dụng";
 "REPEAT" = "Lặp lại";

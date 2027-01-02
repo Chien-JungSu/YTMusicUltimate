@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "Bu şarkının vokali kısılamıyor";
 "VOCALS_AIRPLAY" = "AirPlay ile değişiklikler birkaç saniye sonra duyulur";
 "VOCALS_CASTING" = "TV orijinali çalıyor. Vokali kısmak için AirPlay veya Bluetooth kullanın.";
+"DEVICE_DELAY" = "Bu telefondaki sözler: %@, tüm şarkılarda";
+"DEVICE_DELAY_MEASURE" = "Gecikmeyi ölç";
+"DEVICE_DELAY_MEASURE_DESC" = "Şarkı duraklar ve hoparlör, mikrofonun dinlediği beş kısa ses çalar. Sesi biraz açın, telefonu yakın tutun ve sessiz olun.";
+"DEVICE_DELAY_START" = "Başla";
+"DEVICE_DELAY_MEASURING" = "Dinleniyor…";
+"DEVICE_DELAY_RESULT" = "Ölçüldü. Sözler: %@";
+"DEVICE_DELAY_NOT_HEARD" = "Sesler net duyulmadı. Sesi açın, telefonu hoparlöre yaklaştırın ve tekrar deneyin.";
+"DEVICE_DELAY_FAILED" = "Bu aygıtla ölçüm yapılamadı. Bağlantıyı kontrol edip tekrar deneyin veya − ve + kullanın.";
+"TV_PAGE" = "TV'deki oynatıcı";
+"TV_PAGE_DESC" = "Denetim Merkezi'nden ekranı yansıtırken TV, telefonun ekranı yerine kapağı, düğmeleri ve büyük şarkı sözlerini gösterir";
 "ONLINE_VOCALS" = "Çevrimiçi vokali kıs";
 "ONLINE_VOCALS_DESC" = "Deneysel. Oynatıcıya bir mikrofon ekler ve çevrimiçi şarkıları başka bir yolla çalar. Uygulamak için uygulamayı yeniden başlatın";
 "REPEAT" = "Tekrarla";

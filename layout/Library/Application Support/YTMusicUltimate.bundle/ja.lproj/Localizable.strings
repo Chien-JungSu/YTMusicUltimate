@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "この曲のボーカルは下げられません";
 "VOCALS_AIRPLAY" = "AirPlayでは変更が数秒後に反映されます";
 "VOCALS_CASTING" = "テレビでは原曲が再生されます。ボーカルを下げるにはAirPlayかBluetoothを使ってください。";
+"DEVICE_DELAY" = "このiPhoneの歌詞（%@・すべての曲）";
+"DEVICE_DELAY_MEASURE" = "遅延を測定";
+"DEVICE_DELAY_MEASURE_DESC" = "曲を一時停止し、スピーカーから短い音を5回鳴らしてマイクで聞き取ります。音量を少し上げ、iPhoneをスピーカーに近づけて、静かにしてください。";
+"DEVICE_DELAY_START" = "開始";
+"DEVICE_DELAY_MEASURING" = "聞き取り中…";
+"DEVICE_DELAY_RESULT" = "測定しました。歌詞：%@";
+"DEVICE_DELAY_NOT_HEARD" = "音をはっきり聞き取れませんでした。音量を上げ、iPhoneをスピーカーに近づけてもう一度お試しください。";
+"DEVICE_DELAY_FAILED" = "このデバイスでは測定できませんでした。接続を確認してもう一度試すか、−と＋で調整してください。";
+"TV_PAGE" = "テレビのプレーヤー";
+"TV_PAGE_DESC" = "コントロールセンターの「画面ミラーリング」で映している間、テレビにはiPhoneの画面の代わりにジャケット、操作ボタン、大きな歌詞が表示されます";
 "ONLINE_VOCALS" = "オンラインでボーカルを下げる";
 "ONLINE_VOCALS_DESC" = "試験的な機能です。プレーヤーにマイクボタンを追加し、オンラインの曲を別の方法で再生します。適用するにはアプリを再起動してください";
 "REPEAT" = "リピート";

@@ -55,6 +55,16 @@
 "VOCALS_FAILED" = "The vocals of this song can't be lowered";
 "VOCALS_AIRPLAY" = "Over AirPlay, changes are heard after a few seconds";
 "VOCALS_CASTING" = "The TV plays the original. Use AirPlay or Bluetooth to lower the vocals.";
+"DEVICE_DELAY" = "Lyrics on this phone for %@, in all songs";
+"DEVICE_DELAY_MEASURE" = "Measure the delay";
+"DEVICE_DELAY_MEASURE_DESC" = "The song pauses and the speaker plays five short tones, which the microphone listens for. Turn it up a bit, hold the phone near it and be quiet.";
+"DEVICE_DELAY_START" = "Start";
+"DEVICE_DELAY_MEASURING" = "Listening…";
+"DEVICE_DELAY_RESULT" = "Measured. Lyrics: %@";
+"DEVICE_DELAY_NOT_HEARD" = "The tones weren't heard clearly. Turn up the volume, hold the phone closer to the speaker and try again.";
+"DEVICE_DELAY_FAILED" = "The speaker couldn't be used for measuring. Check the connection and try again, or use − and +.";
+"TV_PAGE" = "Player on the TV";
+"TV_PAGE_DESC" = "While you mirror the screen with Screen Mirroring in Control Center, the TV shows the cover, the controls and large lyrics instead of the phone's screen";
 "ONLINE_VOCALS" = "Lower the vocals online";
 "ONLINE_VOCALS_DESC" = "Experimental. Adds a microphone to the player and plays online songs in another way. Restart the app to apply";
 "REPEAT" = "Repeat";

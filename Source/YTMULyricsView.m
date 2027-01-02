@@ -6,6 +6,8 @@
 #import "YTMULyricsVideo.h"
 #import "YTMUKTV.h"
 #import "YTMUKTVControls.h"
+#import "YTMUBusyView.h"
+#import "YTMUDelay.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUAutoDownloader.h"
 #import "YTMUNowLyrics.h"
@@ -101,6 +103,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 @property (nonatomic) BOOL isAdjusting; // The times
 @property (nonatomic) NSTimeInterval formerOffset; // Before that
 @property (nonatomic, strong) UIStackView *adjustBar;
+@property (nonatomic, strong) UIStackView *delayBar; // Above it, only for other devices
+@property (nonatomic, strong) UILabel *delayLabel;
+@property (nonatomic, strong) UIButton *delayButton;
 @property (nonatomic, strong) UIButton *offsetButton;
 @property (nonatomic, strong) NSLayoutConstraint *adjustBarBottom;
 @end
@@ -718,6 +723,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 
 - (void)updateAdjustBar {
     self.adjustBar.hidden = !self.isAdjusting;
+    [self updateDelayBar];
     if (!self.isAdjusting) return;
     NSString *title = [YTMUKTVControls textOfDelay:self.lyrics.offset];
     if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:nil ofButton:self.offsetButton];
@@ -754,6 +760,104 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
         [self.adjustBar.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
         self.adjustBarBottom
     ]];
+    [self setUpDelayBar];
+}
+
+#pragma mark Device
+
+// Of a TV or a wireless speaker, for all songs
+- (void)setUpDelayBar {
+    UIButton *earlierButton = [self barButtonWithTitle:nil icon:@"minus" isProminent:NO action:@selector(makeDelayShorter)];
+    UIButton *laterButton = [self barButtonWithTitle:nil icon:@"plus" isProminent:NO action:@selector(makeDelayLonger)];
+    UIButton *measureButton = [self barButtonWithTitle:nil icon:@"waveform.and.mic" isProminent:NO action:@selector(askToMeasure)];
+    self.delayButton = [self barButtonWithTitle:LOC(@"KTV_ON_TIME") icon:nil isProminent:NO action:@selector(resetDelay)];
+    self.delayButton.accessibilityHint = LOC(@"RESET");
+    earlierButton.accessibilityLabel = [YTMUKTVControls textOfDelay:-0.1];
+    laterButton.accessibilityLabel = [YTMUKTVControls textOfDelay:0.1];
+    measureButton.accessibilityLabel = LOC(@"DEVICE_DELAY_MEASURE");
+    [YTMUKTVControls repeatButton:earlierButton];
+    [YTMUKTVControls repeatButton:laterButton];
+    UIStackView *buttons = [YTMUKTVControls stackOf:@[earlierButton, self.delayButton, laterButton, measureButton] axis:UILayoutConstraintAxisHorizontal spacing:8];
+
+    self.delayLabel = [YTMUKTVControls labelWithText:nil size:13 weight:UIFontWeightSemibold alpha:0.9];
+    self.delayLabel.textAlignment = NSTextAlignmentCenter;
+    self.delayLabel.numberOfLines = 2;
+    self.delayLabel.layer.shadowOpacity = 0.8; // It is over the lyrics
+    self.delayLabel.layer.shadowRadius = 4;
+    self.delayLabel.layer.shadowOffset = CGSizeZero;
+    self.delayBar = [YTMUKTVControls stackOf:@[self.delayLabel, buttons] axis:UILayoutConstraintAxisVertical spacing:8];
+    self.delayBar.alignment = UIStackViewAlignmentCenter;
+    self.delayBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:self.delayBar];
+    [NSLayoutConstraint activateConstraints:@[
+        [earlierButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [laterButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [measureButton.widthAnchor constraintEqualToConstant:kGlassOptionSize],
+        [self.delayButton.widthAnchor constraintEqualToConstant:130],
+        [buttons.heightAnchor constraintEqualToConstant:kGlassOptionSize],
+        [self.delayBar.widthAnchor constraintLessThanOrEqualToAnchor:self.widthAnchor constant:-40],
+        [self.delayBar.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        [self.delayBar.bottomAnchor constraintEqualToAnchor:self.adjustBar.topAnchor constant:-18]
+    ]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(delayDidChange) name:YTMUDelayDidChange object:nil];
+}
+
+- (void)updateDelayBar {
+    NSString *device = self.isAdjusting ? YTMUDelay.deviceName : nil;
+    self.delayBar.hidden = !device;
+    if (!device) return;
+    self.delayLabel.text = [NSString stringWithFormat:LOC(@"DEVICE_DELAY"), device];
+    NSString *title = [YTMUKTVControls textOfDelay:YTMUDelay.delay];
+    if (YTMUGlass.isEnabled) [YTMUGlass setTitle:title icon:nil ofButton:self.delayButton];
+    else [self.delayButton setTitle:title forState:UIControlStateNormal];
+}
+
+- (void)delayDidChange {
+    if (self.isAdjusting) [self didMove];
+}
+
+- (void)makeDelayShorter {
+    YTMUDelay.delay = round((YTMUDelay.delay - 0.1) * 10) / 10;
+}
+
+- (void)makeDelayLonger {
+    YTMUDelay.delay = round((YTMUDelay.delay + 0.1) * 10) / 10;
+}
+
+- (void)resetDelay {
+    YTMUDelay.delay = 0;
+}
+
+- (void)askToMeasure {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(@"DEVICE_DELAY_MEASURE") message:LOC(@"DEVICE_DELAY_MEASURE_DESC") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:LOC(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+    UIAlertAction *action = [UIAlertAction actionWithTitle:LOC(@"DEVICE_DELAY_START") style:UIAlertActionStyleDefault handler:^(UIAlertAction *sender) {
+        [self measureDelay];
+    }];
+    [alert addAction:action];
+    alert.preferredAction = action;
+    [[self topController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)measureDelay {
+    YTMUBusyView *busyView = [YTMUBusyView showOn:[self topController] hint:LOC(@"DEVICE_DELAY_MEASURE_DESC") cancel:^{
+        [YTMUDelay cancel];
+    }];
+    [busyView showTitle:LOC(@"DEVICE_DELAY_MEASURING") progress:0];
+    [YTMUDelay measureWithProgress:^(float progress) {
+        [busyView showTitle:LOC(@"DEVICE_DELAY_MEASURING") progress:progress];
+    } completion:^(YTMUDelayResult result, NSTimeInterval delay) {
+        [busyView close];
+        if (result == YTMUDelayMeasured) {
+            YTMUDelay.delay = delay;
+            return [self showToast:[NSString stringWithFormat:LOC(@"DEVICE_DELAY_RESULT"), [YTMUKTVControls textOfDelay:YTMUDelay.delay]]];
+        }
+        BOOL isMicrophone = result == YTMUDelayNoMicrophone;
+        NSString *text = LOC(isMicrophone ? @"KTV_NO_MICROPHONE_DESC" : result == YTMUDelayNotHeard ? @"DEVICE_DELAY_NOT_HEARD" : @"DEVICE_DELAY_FAILED");
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:LOC(isMicrophone ? @"KTV_NO_MICROPHONE" : @"DEVICE_DELAY_MEASURE") message:text preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [[self topController] presentViewController:alert animated:YES completion:nil];
+    }];
 }
 
 - (void)makeLyricsEarlier {
@@ -768,8 +872,9 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.lyrics.offset = 0;
 }
 
+// That is heard, a TV may be late
 - (NSTimeInterval)currentTime {
-    return self.isForApp ? [YTMUAutoDownloader sharedInstance].openTime : [YTMUOfflinePlayer sharedInstance].currentTime;
+    return (self.isForApp ? [YTMUAutoDownloader sharedInstance].openTime : [YTMUOfflinePlayer sharedInstance].currentTime) - YTMUDelay.delay;
 }
 
 - (void)moveLineToNow:(NSInteger)line {

@@ -1,8 +1,10 @@
 #import "PlayerSettingsController.h"
 #import "../YTMUAutoDownloader.h"
 #import "../YTMUNowLyrics.h"
+#import "../YTMUTV.h"
 
 static NSString *const kLyricsKey = @"lyricsInPlayer"; // The option is shared with the offline player
+static NSString *const kTVKey = @"tvPage"; // Saved by YTMUTV
 
 @implementation PlayerSettingsController
 
@@ -35,7 +37,7 @@ static NSString *const kLyricsKey = @"lyricsInPlayer"; // The option is shared w
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return 11;
+        return YTMUTV.isAvailable ? 12 : 11; // The last one needs iOS 27
     } if (section == 2) {
         return 3;
     } if (section == 3) {
@@ -76,7 +78,8 @@ static NSString *const kLyricsKey = @"lyricsInPlayer"; // The option is shared w
             @{@"title": LOC(@"VOLBAR"), @"desc": LOC(@"VOLBAR_DESC"), @"key": @"volBar"},
             @{@"title": LOC(@"NO_AUTORADIO"), @"desc": LOC(@"NO_AUTORADIO_DESC"), @"key": @"disableAutoRadio"},
             @{@"title": LOC(@"SKIP_CONTENT_WARNING"), @"desc": LOC(@"SKIP_CONTENT_WARNING_DESC"), @"key": @"skipWarning"},
-            @{@"title": LOC(@"ONLINE_VOCALS"), @"desc": LOC(@"ONLINE_VOCALS_DESC"), @"key": @"onlineVocals"}
+            @{@"title": LOC(@"ONLINE_VOCALS"), @"desc": LOC(@"ONLINE_VOCALS_DESC"), @"key": @"onlineVocals"},
+            @{@"title": LOC(@"TV_PAGE"), @"desc": LOC(@"TV_PAGE_DESC"), @"key": kTVKey}
         ];
 
         NSDictionary *data = settingsData[indexPath.row];
@@ -92,7 +95,7 @@ static NSString *const kLyricsKey = @"lyricsInPlayer"; // The option is shared w
         [switchControl addTarget:self action:@selector(toggleSwitch:) forControlEvents:UIControlEventValueChanged];
         switchControl.tag = indexPath.row;
         BOOL isLyrics = [data[@"key"] isEqualToString:kLyricsKey];
-        switchControl.on = isLyrics ? [YTMUNowLyrics isOn:YTMULyricsInPlayer] : [YTMUltimateDict[data[@"key"]] boolValue];
+        switchControl.on = isLyrics ? [YTMUNowLyrics isOn:YTMULyricsInPlayer] : [data[@"key"] isEqualToString:kTVKey] ? YTMUTV.isOn : [YTMUltimateDict[data[@"key"]] boolValue];
         cell.accessoryView = switchControl;
 
         return cell;
@@ -225,10 +228,15 @@ static NSString *const kLyricsKey = @"lyricsInPlayer"; // The option is shared w
         @{@"key": @"disableAutoRadio"},
         @{@"key": @"skipWarning"},
         @{@"key": @"onlineVocals"},
+        @{@"key": kTVKey},
     ];
 
     NSDictionary *data = settingsData[sender.tag];
     if ([data[@"key"] isEqualToString:kLyricsKey]) return [YTMUNowLyrics setOption:YTMULyricsInPlayer isOn:sender.isOn];
+    if ([data[@"key"] isEqualToString:kTVKey]) {
+        YTMUTV.isOn = sender.isOn;
+        return;
+    }
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSMutableDictionary *YTMUltimateDict = [NSMutableDictionary dictionaryWithDictionary:[defaults dictionaryForKey:@"YTMUltimate"]];

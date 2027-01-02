@@ -1,5 +1,6 @@
 #import "YTMUPlayerButtons.h"
 #import "YTMUProtobuf.h"
+#import "Headers/Localization.h"
 
 // Buttons are found by their icons
 static NSString *const kAnyIcon = @"_24pt";
@@ -8,6 +9,8 @@ static NSString *const kMixIcon = @"/mix_24pt";
 static NSString *const kLyricsIcon = @"/quote_24pt";
 static NSString *const kSaveIcon = @"/playlist_add";
 static NSString *const kShareIcon = @"/share_24pt";
+static NSString *const kChatIcon = @"/bubble_stack_24pt"; // Of a premiere
+static NSString *const kIconFolder = @"youtube_outline_experimental";
 static NSString *const kLyricsPanel = @"PAmusic_watch_lyrics_panel";
 
 static const NSUInteger kMinButtons = 3;
@@ -26,7 +29,9 @@ static const uint64_t kDownloadTitles = 15; // Of kDownloadButton
 static const uint64_t kDownloadStyle = 16; // The size of a kButton
 
 // Of a button
-enum { kIcon = 2, kTitle = 3, kOnTap = 4, kSize = 13, kState = 14, kOnDisabledTap = 38, kIsCircle = 40 };
+enum { kIcon = 2, kTitle = 3, kOnTap = 4, kSpokenTitle = 5, kStyle = 7, kType = 11, kSize = 13, kState = 14, kOnDisabledTap = 38, kIsCircle = 40 };
+static const uint64_t kMonochrome = 9;
+static const uint64_t kTonal = 5;
 static const uint64_t kLargeSize = 4; // 48 points, so that six of them fill the width. The next smaller one is 36.
 static const uint64_t kIsActive = 1;
 
@@ -74,6 +79,19 @@ static NSData *openLyrics(NSData *title) {
     YTMUAppendData(show, 10, panelIdentifier());
     YTMUAppendData(show, 11, configuration);
     return message(kCommand, message(kShowPanel, show));
+}
+
+// Songs that were uploaded as the episode of a podcast have none
+static NSData *newLyricsButton(void) {
+    NSData *title = textData(LOC(@"LYRICS"));
+    NSMutableData *button = [NSMutableData data];
+    YTMUAppendData(button, kIcon, textData([kIconFolder stringByAppendingString:kLyricsIcon]));
+    YTMUAppendData(button, kOnTap, openLyrics(title));
+    YTMUAppendData(button, kSpokenTitle, title);
+    YTMUAppendVarint(button, kStyle, kMonochrome);
+    YTMUAppendVarint(button, kType, kTonal);
+    YTMUAppendVarint(button, kState, kIsActive);
+    return message(kContent, message(kButton, button));
 }
 
 static NSIndexSet *indexesOf(const YTMUField *fields, NSUInteger count, NSArray<NSNumber *> *numbers) {
@@ -187,7 +205,7 @@ static NSUInteger placeOfButton(NSData *data) {
     if (YTMUMessageContains(icon, kLyricsIcon)) return 1;
     if (YTMUMessageContains(icon, kSaveIcon)) return 2;
     if (YTMUMessageContains(icon, kShareIcon)) return 4;
-    return 5; // Only for few songs, such as the chat of a premiere
+    return 5; // Only for few songs, such as the details of a podcast
 }
 
 // nil if these fields aren't the buttons
@@ -217,9 +235,13 @@ static NSData *changedMessage(NSData *data, NSUInteger depth) {
         NSArray<NSData *> *buttons = buttonsAmongFields(fields, count, number, data);
         if (!buttons) continue;
 
+        BOOL hasLyrics = NO;
+        for (NSData *button in buttons) hasLyrics = hasLyrics || YTMUMessageContains(button, kLyricsIcon);
+        if (!hasLyrics) buttons = [buttons arrayByAddingObject:newLyricsButton()];
+
         NSMutableArray<NSMutableArray<NSData *> *> *places = [NSMutableArray array];
         for (NSData *button in buttons) {
-            if (YTMUMessageContains(button, kCommentsIcon) || YTMUMessageContains(button, kMixIcon)) continue;
+            if (YTMUMessageContains(button, kCommentsIcon) || YTMUMessageContains(button, kMixIcon) || YTMUMessageContains(button, kChatIcon)) continue;
             NSData *enabled = YTMUMessageContains(button, kLyricsIcon) ? enabledLyrics(button, 4) : nil;
             NSUInteger place = placeOfButton(button);
             while (places.count <= place) [places addObject:[NSMutableArray array]];
