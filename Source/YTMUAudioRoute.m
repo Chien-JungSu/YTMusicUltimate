@@ -66,6 +66,7 @@ static NSArray<NSString *> *currentDevice(void) {
     dispatch_once(&onceToken, ^{
         queue = dispatch_queue_create("YTMUAudioRoute", DISPATCH_QUEUE_SERIAL);
         [[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
+            YTMUSoundNote("route reason", [notification.userInfo[AVAudioSessionRouteChangeReasonKey] doubleValue]);
             dispatch_async(queue, ^{
                 update();
             });

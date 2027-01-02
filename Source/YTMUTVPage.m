@@ -22,6 +22,8 @@ static const CGFloat kOtherScale = 0.8;
 static const CGFloat kLineSpacing = 46;
 static const NSUInteger kQueueLength = 8;
 static const NSTimeInterval kLyricsTime = 3; // Those of the next song may still be loading
+// The phone sends each new picture to the TV over the Wi-Fi, together with the sound
+static const UIViewAnimationOptions kFrameRate = UIViewAnimationOptionPreferredFramesPerSecond30;
 
 static UILabel *newLabel(CGFloat size, UIFontWeight weight, CGFloat alpha) {
     UILabel *label = [[UILabel alloc] init];
@@ -186,7 +188,7 @@ static void setTextScale(UIView *view, CGFloat scale) {
             if (newCenter) view.center = CGPointMake(0, newCenter.doubleValue);
         }
     };
-    if (isAnimated) [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState animations:change completion:nil];
+    if (isAnimated) [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState | kFrameRate animations:change completion:nil];
     else [UIView performWithoutAnimation:change];
 
     for (NSNumber *row in _views.allKeys) {
@@ -416,7 +418,8 @@ static void setTextScale(UIView *view, CGFloat scale) {
 
 - (void)updateBar {
     CGFloat part = _duration > 0 ? MIN(1, MAX(0, _time / _duration)) : 0;
-    _bar.frame = CGRectMake(0, 0, CGRectGetWidth(_track.bounds) * part, CGRectGetHeight(_track.bounds));
+    CGRect frame = CGRectMake(0, 0, round(CGRectGetWidth(_track.bounds) * part), CGRectGetHeight(_track.bounds));
+    if (!CGRectEqualToRect(frame, _bar.frame)) _bar.frame = frame; // Otherwise there is a new picture each time
 }
 
 - (void)setShowsQueue:(BOOL)showsQueue {
@@ -462,7 +465,7 @@ static void setTextScale(UIView *view, CGFloat scale) {
     BOOL isCentered = !hasQueue && CACurrentMediaTime() - _lyricsDate > kLyricsTime;
     if (isCentered != _isCentered || (_queueView.alpha > 0) != hasQueue) {
         _isCentered = isCentered;
-        [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.95 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+        [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.95 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState | kFrameRate animations:^{
             self->_queueView.alpha = hasQueue ? 1 : 0;
             self->_lyricsView.alpha = hasQueue || !lyrics ? 0 : 1;
             [self layOutPlayer];
@@ -494,7 +497,7 @@ static void setTextScale(UIView *view, CGFloat scale) {
 - (void)showCover:(UIImage *)image background:(UIImage *)background of:(NSString *)cover {
     if (![cover isEqualToString:_cover]) return;
     for (UIImageView *view in @[_coverView, _backgroundView]) {
-        [UIView transitionWithView:view duration:0.5 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+        [UIView transitionWithView:view duration:0.5 options:UIViewAnimationOptionTransitionCrossDissolve | kFrameRate animations:^{
             view.image = view == self->_coverView ? image : background;
         } completion:nil];
     }
@@ -576,9 +579,9 @@ static void setTextScale(UIView *view, CGFloat scale) {
     }
     CGFloat alpha = CACurrentMediaTime() < _pillEnd ? 1 : 0;
     if (alpha == _pill.alpha) return;
-    [UIView animateWithDuration:0.25 animations:^{
+    [UIView animateWithDuration:0.25 delay:0 options:kFrameRate animations:^{
         self->_pill.alpha = alpha;
-    }];
+    } completion:nil];
 }
 
 @end

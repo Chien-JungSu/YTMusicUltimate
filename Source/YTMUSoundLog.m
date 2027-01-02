@@ -2,6 +2,7 @@
 #import "YTMUAudioRoute.h"
 #import "YTMUFreezes.h"
 #import "YTMUTV.h"
+#import <AVFoundation/AVFoundation.h>
 #import <stdatomic.h>
 #import <sys/resource.h>
 
@@ -56,7 +57,8 @@ NSString *YTMUSoundLog(void) {
     formatter.dateFormat = @"HH:mm:ss.SSS";
     unsigned int count = noteCount;
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"YTMusicUltimate %@, iOS %@, %@", @(OS_STRINGIFY(TWEAK_VERSION)), [NSProcessInfo processInfo].operatingSystemVersionString, [formatter stringFromDate:[NSDate date]]]];
-    [lines addObject:[NSString stringWithFormat:@"heat %d, low power %d, airplay %d, tv %d", (int)[NSProcessInfo processInfo].thermalState, [NSProcessInfo processInfo].lowPowerModeEnabled, YTMUAudioRoute.isAirPlay, YTMUTV.isShown]];
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [lines addObject:[NSString stringWithFormat:@"heat %d, low power %d, airplay %d, tv %d, long form %d, latency %.2f", (int)[NSProcessInfo processInfo].thermalState, [NSProcessInfo processInfo].lowPowerModeEnabled, YTMUAudioRoute.isAirPlay, YTMUTV.isShown, session.routeSharingPolicy == AVAudioSessionRouteSharingPolicyLongFormAudio, session.outputLatency]];
     for (unsigned int i = count > kCapacity ? count - kCapacity : 0; i < count; i++) {
         Note *note = &notes[i % kCapacity];
         const char *event = atomic_load(&note->event);

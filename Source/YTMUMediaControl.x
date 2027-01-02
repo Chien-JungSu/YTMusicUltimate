@@ -46,6 +46,13 @@ static void postponeActive(BOOL active) {
     }
 }
 
+static NSString *airPlayDevice(void) {
+    for (AVAudioSessionPortDescription *port in [AVAudioSession sharedInstance].currentRoute.outputs) {
+        if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) return port.UID;
+    }
+    return nil;
+}
+
 @implementation YTMUMediaControl
 
 #pragma mark - Audio session
@@ -74,7 +81,18 @@ static void postponeActive(BOOL active) {
     }
 
     performOwnCall(^{
-        [session setCategory:newCategory mode:AVAudioSessionModeDefault options:options error:nil];
+        // The app plays as a music app, see AirPlay.x. If only those use the TV, the sound would come out of the phone.
+        static BOOL isOnlyForMusic;
+        BOOL isMusic = options == 0 && [newCategory isEqualToString:AVAudioSessionCategoryPlayback];
+        NSString *device = airPlayDevice();
+        if (!device) isOnlyForMusic = NO;
+        if (!isMusic || !isOnlyForMusic) {
+            [session setCategory:newCategory mode:AVAudioSessionModeDefault options:options error:nil];
+            [session setActive:YES error:nil];
+            if (!isMusic || !device || [device isEqualToString:airPlayDevice()]) return;
+            isOnlyForMusic = YES; // So that it doesn't change each time
+        }
+        [session setCategory:newCategory mode:AVAudioSessionModeDefault routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormAudio options:0 error:nil];
         [session setActive:YES error:nil];
     });
 }

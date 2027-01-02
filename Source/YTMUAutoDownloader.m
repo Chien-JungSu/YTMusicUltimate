@@ -1,14 +1,17 @@
 #import "YTMUAutoDownloader.h"
 #import <Network/Network.h>
 #import "FFMpegDownloader.h"
+#import "YTMUAudioRoute.h"
 #import "YTMUOfflineLibrary.h"
 #import "YTMUOfflineMode.h"
 #import "YTMULyrics.h"
+#import "YTMUSoundLog.h"
 #import "Headers/YTAlertView.h"
 #import "Headers/YTMToastController.h"
 #import "Headers/YTIThumbnailDetails_Thumbnail.h"
 
 static const NSInteger kMaxAttempts = 15;
+static const int64_t kAirPlayDelay = 20 * NSEC_PER_SEC;
 static const int64_t kOpenTimeout = 20 * NSEC_PER_SEC;
 static const int64_t kDownloadTimeout = 15 * 60 * NSEC_PER_SEC;
 
@@ -456,7 +459,12 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
     YTMUAutoDownloadItem *unfinished = [self unfinishedItemForVideoID:videoID];
     if (!unfinished) {
         [self.queue addObject:item];
-        [self startNext];
+        // The song has only just started. Over AirPlay, it needs the Wi-Fi itself.
+        BOOL canWait = !item.request && YTMUAudioRoute.isAirPlay;
+        if (!canWait) return [self startNext];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kAirPlayDelay), dispatch_get_main_queue(), ^{
+            [self startNext];
+        });
     } else if (item.request) {
         unfinished.request = item.request;
         unfinished.folder = item.folder;
@@ -552,6 +560,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
 
             NSArray *arguments = @[@"-y", @"-i", audioURL, @"-c", @"copy", [self temporaryURLForItem:item].path];
             if (item.request) [MobileFFmpegConfig resetStatistics]; // They keep the time of the last song otherwise
+            YTMUSoundNote("download", 0);
             long executionId = [MobileFFmpeg executeWithArgumentsAsync:arguments withCallback:self];
             self.executionId = executionId;
 
@@ -603,6 +612,7 @@ static NSString *const kSavedNamesKey = @"YTMUltimateSavedVideos";
         [self showMessage:success ? done : failed title:item.title];
     }
 
+    YTMUSoundNote("downloaded", success);
     self.currentItem = nil;
     [self finishRequest:item.request success:success];
     [self startNext];

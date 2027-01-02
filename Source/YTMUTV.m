@@ -4,6 +4,7 @@
 #import "YTMUNowLyrics.h"
 #import "YTMUOfflinePlayer.h"
 #import "YTMUKTV.h"
+#import "YTMUSoundLog.h"
 
 static NSString *const kOffKey = @"YTMUltimateTVIsOff";
 static const NSTimeInterval kInterval = 0.1;
@@ -21,6 +22,10 @@ static const NSTimeInterval kInterval = 0.1;
 - (id)registerSceneAccessory:(id)accessory;
 - (void)unregisterSceneAccessory:(id)registration;
 @end
+
+enum {
+    kMaxMissingCount = 10 // There may be no song for a moment before the next one
+};
 
 static __weak UIViewController *owner; // Of the registration
 static id registration;
@@ -133,9 +138,17 @@ static BOOL keepsScreenOn;
     }
 }
 
+// Each time the TV changes between this and the screen of the phone, the connection may be interrupted
++ (BOOL)shouldShow {
+    static NSInteger missingCount = kMaxMissingCount; // Called about once a second while the app is open
+    missingCount = [self hasSong] ? 0 : MIN(missingCount + 1, kMaxMissingCount);
+    return self.isOn && missingCount < kMaxMissingCount && ![self isSinging];
+}
+
 + (void)update {
-    BOOL shouldShow = self.isOn && [self hasSong] && ![self isSinging];
-    if (shouldShow) {
+    BOOL shouldShow = [self shouldShow];
+    UIWindow *ownerWindow = owner.viewIfLoaded.window;
+    if (shouldShow && (!owner || ownerWindow.hidden || ownerWindow.rootViewController != owner)) {
         UIViewController *controller = [self rootController];
         if (controller && controller != owner) [self registerOn:controller];
     }
@@ -165,6 +178,7 @@ static BOOL keepsScreenOn;
 
 + (void)showIn:(UIWindowScene *)scene {
     [self hide];
+    YTMUSoundNote("tv", CGRectGetHeight(scene.screen.nativeBounds));
     [YTMUNowLyrics start];
     [YTMUNowLyrics setIsNeededForTV:YES];
     page = [[YTMUTVPage alloc] init];
@@ -175,13 +189,14 @@ static BOOL keepsScreenOn;
     window.hidden = NO; // Not the key window, that stays on the phone
 
     timer = [NSTimer timerWithTimeInterval:kInterval repeats:YES block:^(NSTimer *sender) {
-        [page refresh];
+        if ([UIApplication sharedApplication].applicationState != UIApplicationStateBackground) [page refresh];
     }];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
     [self updateScreen];
 }
 
 + (void)hide {
+    if (window) YTMUSoundNote("no tv", 0);
     [timer invalidate];
     timer = nil;
     window.hidden = YES;
