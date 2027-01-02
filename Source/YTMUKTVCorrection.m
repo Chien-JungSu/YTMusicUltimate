@@ -316,7 +316,7 @@ static void getSound(const float *samples, size_t count, long value, const float
 // Joins short notes with the one after it if the sound stays the same, so if it is the same syllable. Most of them
 // start lower. First is the value where the stretch starts. Returns how many are left.
 static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNote *notes, int count) {
-    static const float kMostChange = 6, kLeastStep = 0.5, kMostStep = 3.5; // Decibels, semitones
+    static const float kMostChange = 6, kMostChangeAtStart = 6.5, kLeastStep = 0.5, kMostStep = 3.5; // Decibels, semitones
     enum { kBefore = 6, kAfter = 4, kDistance = 3, kLooks = kBefore + kAfter + kDistance }; // Values
     float *memory = malloc((3 * kWindow + kLooks * kBands) * sizeof(float)), edges[kBands + 2];
     if (!memory) return count;
@@ -332,11 +332,12 @@ static int joinSlides(const float *samples, size_t values, int first, YTMUKTVNot
         bool isSlide = fabsf(step) > kLeastStep && fabsf(step) < kMostStep && before <= (step > 0 ? kMostSlide : kMostFall) && note.end - note.start >= before && note.start - last->end < kLegato;
         if (isSlide) {
             int start = MAX(last->start, note.start - kBefore), end = MIN(note.end, note.start + kAfter + kDistance);
+            float most = i == 1 && before <= kMostFall ? kMostChangeAtStart : kMostChange; // The voice still sets in
             for (int j = start; j < end; j++) getSound(samples, values * kStep, first + j, window, edges, memory, sounds[j - start]);
             for (int j = 0; j + kDistance < end - start && isSlide; j++) {
                 float sum = 0;
                 for (int band = 0; band < kBands; band++) sum += (sounds[j + kDistance][band] - sounds[j][band]) * (sounds[j + kDistance][band] - sounds[j][band]);
-                isSlide = sqrtf(sum / kBands) < kMostChange;
+                isSlide = sqrtf(sum / kBands) < most;
             }
         }
         if (isSlide) *last = (YTMUKTVNote){last->start, note.end, note.pitch, note.start + note.slide - last->start, fabsf(note.slideFrom) > fabsf(step) ? note.slideFrom : -step};
@@ -538,6 +539,95 @@ static bool addStart(const Voice *voice, YTMUKTVNote *note, int earliest, const 
     return false;
 }
 
+#pragma mark - Breaths
+
+// How much of the sound of one value is as low as the lowest overtones of a note
+static float lowShareAt(const Voice *voice, float pitch, int value, float *memory) {
+    static const float kLowest = 100, kHighest = 900; // Hz
+    float highest = fmaxf(kHighest, 1.5f * 440 * exp2f((pitch - 69) / 12));
+    float *real = memory, *imaginary = memory + kWindow, low = 0, sum = 1e-9f;
+    long start = (long)value * kStep + kStep / 2 - kWindow / 2;
+    for (int i = 0; i < kWindow; i++) real[i] = start + i >= 0 && start + i < (long)(voice->values * kStep) ? (0.5f - 0.5f * cosf(2 * (float)M_PI * i / (kWindow - 1))) * voice->samples[start + i] : 0;
+    memset(imaginary, 0, kWindow * sizeof(float));
+    YTMUKTVModelTransform(real, imaginary, kWindow);
+    for (int bin = ceilf(kLowest * kWindow / YTMUKTVSampleRate); bin <= kWindow / 2; bin++) {
+        float energy = real[bin] * real[bin] + imaginary[bin] * imaginary[bin];
+        sum += energy;
+        if (bin * YTMUKTVSampleRate < highest * kWindow) low += energy;
+    }
+    return low / sum;
+}
+
+// A loud breath before a line is also a note for the network. It has no pitch, nearly everything in it is high, and
+// there is a moment of silence on both sides. Returns where that ends, or the start of the note if there is no breath.
+static int endOfBreath(const Voice *voice, YTMUKTVNote note, float *memory) {
+    enum { kLongest = 60, kShortest = 8, kHeld = 8, kAround = 12, kMostVoiced = 3 };
+    static const float kClearest = 0.7, kSteady = 0.5, kQuiet = 0.2, kLoud = 0.5, kMostLow = 0.1, kVoiced = 0.3;
+    int last = MIN(MIN(note.end + kAround, note.start + kLongest), (int)voice->values), end = note.start, loudest = end, loud = 0;
+    float level = 0, sum = 0;
+    for (float now = 1; end < last && (now = levelAt(voice, end, end + 1)) >= kQuiet * level; end++) {
+        if (now <= level) continue;
+        level = now;
+        loudest = end;
+    }
+    end = MIN(end, note.end);
+    if (end - note.start < kShortest) return note.start;
+    bool isSilentBefore = false;
+    for (int i = loudest - 1, voiced = 0; i >= 0 && i >= note.start - kAround && !isSilentBefore; i--) {
+        isSilentBefore = levelAt(voice, i, i + 1) < kQuiet * level;
+        voiced += !isSilentBefore && lowShareAt(voice, note.pitch, i, memory) > kVoiced;
+        if (voiced > kMostVoiced) return note.start;
+    }
+    if (!isSilentBefore) return note.start;
+    for (int i = note.start; i < end; i++) {
+        if (levelAt(voice, i, i + 1) < kLoud * level) continue;
+        sum += lowShareAt(voice, note.pitch, i, memory);
+        loud++;
+    }
+    if (sum >= kMostLow * loud) return note.start;
+    // A note that is high and sung loudly doesn't have much there either
+    float former = NAN;
+    for (int i = note.start, held = 0; i < end; i++) {
+        float pitch = pitchNear(note.pitch, 3, kClearest, voice->slow, voice->values * kStep / 2, i);
+        held = isnan(pitch) ? 0 : fabsf(pitch - former) < kSteady ? held + 1 : 1;
+        former = pitch;
+        if (held >= MIN(kHeld, (end - note.start + 2) / 3)) return note.start;
+    }
+    return end;
+}
+
+// Returns how many notes are left
+static size_t removeBreaths(const Voice *voice, YTMUKTVNote *notes, size_t count) {
+    enum { kShortest = 12 };
+    float *memory = malloc(2 * kWindow * sizeof(float));
+    size_t result = 0;
+    for (size_t i = 0; i < count; i++) {
+        YTMUKTVNote note = notes[i];
+        int end = memory ? endOfBreath(voice, note, memory) : note.start;
+        if (end > note.start && note.end - end < kShortest) continue;
+        note.start = end;
+        notes[result++] = note;
+    }
+    free(memory);
+    return result;
+}
+
+#pragma mark - Ends
+
+// A tiny note at the end of a line with about the same pitch is the end of the one before it
+static size_t joinEnds(YTMUKTVNote *notes, size_t count) {
+    static const float kSame = 1.5;
+    enum { kLongest = 11 };
+    size_t result = 0;
+    for (size_t i = 0; i < count; i++) {
+        YTMUKTVNote note = notes[i], *last = result > 0 ? notes + result - 1 : NULL;
+        bool isLast = i + 1 == count || notes[i + 1].start - note.end >= kLegato;
+        if (isLast && last && note.end - note.start <= kLongest && note.start - last->end < kLegato && fabsf(note.pitch - last->pitch) < kSame) last->end = note.end;
+        else notes[result++] = note;
+    }
+    return result;
+}
+
 #pragma mark - Shouts
 
 enum { kAround = 24, kSpeedSide = 4 }; // Values that are looked at next to a note, and on each side for the speed
@@ -679,6 +769,7 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
         }
         float tuning = notes[0].pitch - floorf(notes[0].pitch); // The same for all of them
         Voice voice = {samples, slow, values, tuning};
+        count = removeBreaths(&voice, all, count);
         for (size_t first = 0, last; first < count; first = last + 1) {
             for (last = first; last + 1 < count && notes[last + 1].start - notes[last].end < kLegato; last++);
             int start = notes[first].start, found = (int)(last - first + 1);
@@ -734,7 +825,7 @@ size_t YTMUKTVCorrectNotes(const float *samples, size_t values, const YTMUKTVNot
             memmove(line + 1, line, (result++ - before) * sizeof(YTMUKTVNote));
             *line = syllable;
         }
-        result = removeShouts(&voice, corrected, result);
+        result = joinEnds(corrected, removeShouts(&voice, corrected, result));
     }
     free(slow);
     free(space);

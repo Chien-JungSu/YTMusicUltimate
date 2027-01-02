@@ -17,6 +17,7 @@ typedef struct {
     float pitch;
     float shares[3]; // How likely an octave lower, this one, and an octave higher is
     float odd; // How loud its odd overtones are compared with the others, dB. An octave higher has only the others.
+    float lowest; // How loud the lowest overtone is compared with the loudest other one, dB
     float width; // How loud the difference of both channels is at its overtones compared with their middle, dB
 } YTMUKTVModelNote;
 // Of one part. Samples are the middle of both channels, up to 1, YTMUKTVEnvelopeStep for each value, and sides half

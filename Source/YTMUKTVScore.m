@@ -89,12 +89,10 @@ NSData *YTMUKTVNotesOf(const int16_t *samples, const int16_t *without, int64_t f
     return self;
 }
 
-// Without those of the lines before and after the part. It starts a bit before its first line, and ends where the
-// next one starts.
+// Without those of the lines before and after the ones that are sung. The part has some of them too.
 - (NSData *)notesOfLinesIn:(NSData *)notes {
     YTMUKTVSong *song = self.song;
-    NSUInteger lines = song.lines.count, first = song.linesInPart.location, next = first;
-    while (next < lines && [song startOfLine:next] < song.end - 0.3) next++;
+    NSUInteger lines = song.lines.count, first = song.linesInPart.location, next = NSMaxRange(song.linesInPart);
     if (next == first) return notes;
     NSUInteger count = notes.length / sizeof(YTMUKTVNote), start = 0, end = count;
     NSUInteger (^startOfLine)(NSUInteger) = ^NSUInteger(NSUInteger line) {

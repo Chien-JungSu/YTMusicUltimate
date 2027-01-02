@@ -13,6 +13,7 @@ This file lists what was changed in this fork and when. Like the original, all o
 
 ### Changed
 - The chat of a premiere has no button below the title anymore, so that all others fit without scrolling.
+- Karaoke mode: a part that is chosen with the lyrics starts four seconds before its first line and goes on for about four seconds after the last one. Lines and notes of the song that are in between aren't shown or judged.
 
 ### Fixed
 - Casting in a sideloaded app. It lacks an entitlement for multicasts, which the app used to check the permission and to search, so it always asked for access to the local network. The permission is now checked without one, Chromecast and Google TV are searched by the system (Bonjour), and other TVs by asking each address of the Wi-Fi network.
@@ -22,6 +23,9 @@ This file lists what was changed in this fork and when. Like the original, all o
 - The screen stopped for a moment when Japanese lyrics with furigana or romaji appeared. They are read in the background now. If the screen stops for another reason, the log tells where the app was.
 - Ads with the option against them turned on. The app reads them from lists that weren't emptied, whether or not it is told that a song has any.
 - Songs that were uploaded as the episode of a podcast have a button for the lyrics too. YouTube Music leaves it out for them.
+- Karaoke mode: the video ended too soon after the last line. The music goes on for a few seconds and fades out more slowly, also if the recording was stopped early.
+- Karaoke mode: the dots before the first line were missing in the video of a part.
+- Karaoke mode: notes that don't exist, and some that were missing. Breaths aren't taken for notes anymore, low notes at the start of a phrase aren't an octave too high, short leftovers at the end of a line belong to the note before them, and a note that was followed by silence isn't dropped because of it.
 
 ## 2027-01-01
 

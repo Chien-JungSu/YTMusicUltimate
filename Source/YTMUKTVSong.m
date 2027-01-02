@@ -12,7 +12,9 @@ static const NSUInteger kMaxSettings = 200;
 
 static const NSTimeInterval kMaxDuration = 20 * 60;
 static const NSTimeInterval kMinPart = 3;
-static const NSTimeInterval kLead = 1; // Before the first line, if it is chosen as the start
+static const NSTimeInterval kLead = 4, kTail = 4; // Before the first line and after the last one, if they are chosen. Three dots fit before it.
+static const NSTimeInterval kMoved = 1; // How much longer than that the part can be made before it has other lines too
+static const NSTimeInterval kShortestFade = 1.2, kLongestFade = 2.5; // At the end
 static const NSTimeInterval kWarmUp = 1; // Of the model
 static const NSTimeInterval kTempoPart = 45; // That the tempo is found in
 static const NSTimeInterval kBeatPart = 10; // The tempo may not be exact enough for more
@@ -36,6 +38,8 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 @property (nonatomic, strong) NSData *voicedTimes; // How many values of the vocals before each one are voices
 @property (nonatomic) NSUInteger separation; // The last one that was started
 @property (atomic) NSUInteger cancelledSeparations; // All up to this one
+@property (nonatomic) NSInteger firstLine, lastLine; // The chosen ones, -1 if the times of the part decide
+@property (nonatomic) NSTimeInterval chosenStart, chosenEnd; // What the part became by that
 @property (nonatomic) BOOL isTempoFound;
 @property (nonatomic, strong) NSData *musicInKey, *vocalsInKey;
 @property (nonatomic) NSUInteger keyChange; // The same as for the separation
@@ -51,6 +55,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     _artist = [artist copy] ?: @"";
     _lines = [lines copy];
     _clip = clip;
+    _firstLine = _lastLine = -1;
     _directory = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[@"ytmu_ktv_" stringByAppendingString:[NSUUID UUID].UUIDString]];
     NSNumber *countIn = [[NSUserDefaults standardUserDefaults] objectForKey:kCountInKey];
     _countIn = countIn ? countIn.integerValue : 4;
@@ -188,6 +193,8 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     start = round(MAX(0, MIN(self.duration - kMinPart, start)) * 1000) / 1000;
     end = MAX(start + kMinPart, MIN(self.duration, end));
     if (start == _start && end == _end) return;
+    if (start != _start && (start < self.chosenStart - kMoved || (self.firstLine >= 0 && start > [self startOfLine:self.firstLine] + 0.05))) self.firstLine = -1;
+    if (end != _end && (end > self.chosenEnd + kMoved || (self.lastLine >= 0 && end < [self startOfLine:self.lastLine] + 0.3))) self.lastLine = -1;
     _start = start;
     _end = end;
     [self cancelSeparation];
@@ -196,22 +203,40 @@ static const int kFrameSize = 2 * sizeof(int16_t);
     self.recordedEnd = 0;
 }
 
-- (NSTimeInterval)videoEnd {
-    return self.recordedEnd > 0 && self.recordedEnd < self.end - 1 ? self.recordedEnd + 0.5 : self.end;
+- (BOOL)isStoppedEarly {
+    return self.recordedEnd > 0 && self.recordedEnd < self.end - 1;
 }
 
+- (NSTimeInterval)videoEnd {
+    return [self isStoppedEarly] ? MIN(self.end, self.recordedEnd + kTail) : self.end;
+}
+
+- (NSTimeInterval)videoFadeOut {
+    NSRange lines = self.linesInVideo;
+    NSTimeInterval sung = [self isStoppedEarly] ? self.recordedEnd : lines.length > 0 ? [self endOfLine:NSMaxRange(lines) - 1] : self.videoEnd;
+    return MAX(kShortestFade, MIN(kLongestFade, self.videoEnd - sung));
+}
+
+// The lines before and after them may also be in the part then, but they aren't sung
 - (void)startAtLine:(NSUInteger)line {
-    NSTimeInterval start = [self startOfLine:line] - kLead;
-    [self setStart:start end:self.end > start + kMinPart ? self.end : self.duration];
+    BOOL isBeforeEnd = line < NSMaxRange(self.linesInPart);
+    [self setStart:[self startOfLine:line] - kLead end:isBeforeEnd ? self.end : self.duration];
+    self.firstLine = line;
+    self.chosenStart = self.start;
+    if (self.lastLine < (NSInteger)line) self.lastLine = -1;
 }
 
 - (void)endAfterLine:(NSUInteger)line {
-    // Before the next one is sung, but not cut off
-    NSTimeInterval end = self.lines[line].endTime > 0 ? self.lines[line].endTime + self.lyricsDelay : self.duration;
-    [self setStart:self.start < end ? self.start : 0 end:end];
+    // Not cut off, also if the next one follows at once
+    NSTimeInterval next = self.lines[line].endTime > 0 ? self.lines[line].endTime + self.lyricsDelay : self.duration;
+    [self setStart:line >= self.linesInPart.location ? self.start : 0 end:MAX(next, [self longestEndOfLine:line] + kTail)];
+    self.lastLine = line;
+    self.chosenEnd = self.end;
+    if (self.firstLine > (NSInteger)line) self.firstLine = -1;
 }
 
 - (void)chooseAll {
+    self.firstLine = self.lastLine = -1;
     [self setStart:0 end:self.duration];
 }
 
@@ -484,11 +509,17 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 }
 
 - (NSRange)linesInPart {
-    NSUInteger first = 0;
-    while (first < self.lines.count && [self startOfLine:first] < self.start - 0.05) first++;
-    NSUInteger last = first;
-    while (last < self.lines.count && [self startOfLine:last] < self.videoEnd - 0.3) last++;
-    return NSMakeRange(first, last - first);
+    NSUInteger first = MAX(0, self.firstLine), next = self.lastLine + 1;
+    // The lyrics may have been moved since then
+    if (self.firstLine < 0 || [self startOfLine:first] < self.start - 0.05) for (first = 0; first < self.lines.count && [self startOfLine:first] < self.start - 0.05;) first++;
+    if (self.lastLine < (NSInteger)first || [self startOfLine:self.lastLine] >= self.end - 0.3) for (next = first; next < self.lines.count && [self startOfLine:next] < self.end - 0.3;) next++;
+    return NSMakeRange(first, next - first);
+}
+
+- (NSRange)linesInVideo {
+    NSRange lines = self.linesInPart;
+    while ([self isStoppedEarly] && lines.length > 0 && [self startOfLine:NSMaxRange(lines) - 1] >= self.recordedEnd - 0.3) lines.length--;
+    return lines;
 }
 
 // It may be without the music before and after them
@@ -498,7 +529,7 @@ static const int kFrameSize = 2 * sizeof(int16_t);
 }
 
 - (BOOL)isWhole {
-    return [self isWholeFrom:self.start to:self.end];
+    return self.linesInPart.length == self.lines.count && [self isWholeFrom:self.start to:self.end];
 }
 
 #pragma mark - Metronome

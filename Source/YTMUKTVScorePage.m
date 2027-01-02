@@ -120,7 +120,10 @@ static const NSTimeInterval kCounting = 1.3; // Until all of the score is there
 
 // What was sung, if it isn't the whole song
 - (UIView *)partCard {
-    NSString *start = [YTMUKTVControls textOfTime:self.song.start hasTenths:NO], *end = [YTMUKTVControls textOfTime:self.song.recordedEnd hasTenths:NO];
+    // Without the music before and after it
+    NSRange lines = self.song.linesInPart;
+    NSTimeInterval first = lines.length > 0 ? MAX(self.song.start, [self.song startOfLine:lines.location]) : self.song.start, last = MIN(self.song.recordedEnd, self.score.lastEnd);
+    NSString *start = [YTMUKTVControls textOfTime:first hasTenths:NO], *end = [YTMUKTVControls textOfTime:MAX(first, last) hasTenths:NO];
     UILabel *partLabel = [YTMUKTVControls labelWithText:[NSString stringWithFormat:LOC(@"KTV_ONLY_PART"), start, end] size:18 weight:UIFontWeightBold alpha:1];
     partLabel.textColor = YTMUPlayerIcons.activeColor;
     UILabel *hintLabel = [YTMUKTVControls labelWithText:LOC(@"KTV_ONLY_PART_DESC") size:13 weight:UIFontWeightMedium alpha:0.75];

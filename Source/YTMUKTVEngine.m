@@ -6,7 +6,7 @@
 #import <mach/mach_time.h>
 #import <stdatomic.h>
 
-static const NSTimeInterval kFadeIn = 0.05, kFadeOut = 1.2; // Of the part
+static const NSTimeInterval kFadeIn = 0.05, kVoiceFade = 0.25; // Of the part, and where the recording ends
 static const NSTimeInterval kClick = 0.06;
 static const NSTimeInterval kMaxDrift = 0.04; // Something was lost if the microphone is further away than that
 static const int64_t kCut = 220; // Frames, so that a cut doesn't click
@@ -29,6 +29,7 @@ typedef struct {
     const int16_t *voice; // Also from the start of the part, with one channel
     int64_t start, end; // Nothing is heard before and after, only the clicks
     BOOL hasFades;
+    int64_t fadeOut, voiceFrames; // How long the one at the end is, and how much of the voice there is
     int16_t *played; // What is heard, from the start of the part with one channel, to take it out of the recording. Or NULL.
     const YTMUKTVClick *clicks;
     size_t clickCount;
@@ -56,7 +57,7 @@ typedef struct {
 static inline float fadeAt(const Playback *state, int64_t frame) {
     if (frame < state->start || frame >= state->end) return 0;
     if (!state->hasFades) return 1;
-    float in = (frame - state->start) / (float)(kFadeIn * YTMUKTVSampleRate), out = (state->end - frame) / (float)(kFadeOut * YTMUKTVSampleRate);
+    float in = (frame - state->start) / (float)(kFadeIn * YTMUKTVSampleRate), out = (state->end - frame) / (float)state->fadeOut;
     return fminf(1, fminf(in, out));
 }
 
@@ -126,6 +127,7 @@ static void playVoice(Playback *state, UInt32 frames, float *output) {
         int64_t frame = position + i, source = frame - state->start - delay;
         float level = state->currentVoiceLevel = approach(state->currentVoiceLevel, voiceLevel);
         BOOL isThere = source >= 0 && source < state->end - state->start;
+        level *= fmaxf(0, fminf(1, (state->voiceFrames - source) / (float)(kVoiceFade * YTMUKTVSampleRate)));
         output[i] = isThere ? level * fadeAt(state, frame) * state->voice[source] / 32768 : 0;
     }
     state->voicePosition = position + frames;
@@ -795,6 +797,8 @@ static int64_t frameAt(NSTimeInterval time) {
     state->end = MIN(state->end, frameAt(self.song.videoEnd));
     state->voice = self.voiceData.bytes;
     state->hasFades = YES;
+    state->fadeOut = frameAt(self.song.videoFadeOut);
+    state->voiceFrames = self.recordedFrames;
     state->currentVocalsLevel = 0;
     state->currentMusicLevel = self.musicLevel;
     state->currentVoiceLevel = self.voiceLevel * self.voiceGain;

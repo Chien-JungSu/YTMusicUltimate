@@ -37,11 +37,13 @@ typedef struct {
 @property (nonatomic, readonly) NSTimeInterval start;
 @property (nonatomic, readonly) NSTimeInterval end;
 - (void)setStart:(NSTimeInterval)start end:(NSTimeInterval)end;
+// With a few seconds of the music before and after it, without the lines that are sung there
 - (void)startAtLine:(NSUInteger)line;
 - (void)endAfterLine:(NSUInteger)line;
 - (void)chooseAll;
 @property (nonatomic) NSTimeInterval recordedEnd; // Where the user stopped, the end of the part if everything was sung, 0 before that
-@property (nonatomic, readonly) NSTimeInterval videoEnd;
+@property (nonatomic, readonly) NSTimeInterval videoEnd; // A bit later than that
+@property (nonatomic, readonly) NSTimeInterval videoFadeOut; // How long the music becomes quieter before it
 
 // The same part without the vocals, and only the vocals. Takes a while. The completion isn't called if it
 // is cancelled, also by changing the part.
@@ -67,7 +69,8 @@ typedef struct {
 - (NSTimeInterval)endOfLine:(NSUInteger)line; // Of the voice, if the vocals are known
 - (CGFloat)progressOfLine:(NSUInteger)line atTime:(NSTimeInterval)time;
 - (NSInteger)lineAtTime:(NSTimeInterval)time; // -1 before the first one
-@property (nonatomic, readonly) NSRange linesInPart; // Up to videoEnd
+@property (nonatomic, readonly) NSRange linesInPart; // That are sung
+@property (nonatomic, readonly) NSRange linesInVideo; // The same up to where the user stopped
 
 // The metronome
 @property (nonatomic) double tempo; // Beats per minute, found in the song unless the user changed it

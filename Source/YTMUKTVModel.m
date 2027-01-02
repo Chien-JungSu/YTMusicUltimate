@@ -664,10 +664,12 @@ static float amplitudeAt(const float *spectrum, float bin) {
     return highest;
 }
 
-static float oddOf(YTMUKTVModelNote note, const float *samples, long length) {
-    if (note.pitch > kHighestDoubtful) return 0;
+static void findOvertones(YTMUKTVModelNote *found, const float *samples, long length) {
+    YTMUKTVModelNote note = *found;
+    found->odd = found->lowest = 0;
+    if (note.pitch > kHighestDoubtful) return;
     float *memory = malloc(3 * kSpectrum * sizeof(float));
-    if (!memory) return 0;
+    if (!memory) return;
     float *real = memory, *imaginary = real + kSpectrum, *spectrum = imaginary + kSpectrum;
     float filter[2 * kSide + 1], sum = 0;
     for (int i = -kSide; i <= kSide; i++) {
@@ -678,7 +680,7 @@ static float oddOf(YTMUKTVModelNote note, const float *samples, long length) {
     float first = note.start + 0.2f * (note.end - note.start), last = note.end - 0.15f * (note.end - note.start);
     int looks = (int)ceilf((last - first) / 2);
     looks = looks < 1 ? 1 : looks > kMostLooks ? kMostLooks : looks;
-    float levels[3][kMostLooks];
+    float levels[3][kMostLooks], above[kMostLooks];
     float lowest = 440 * exp2f((note.pitch - 69) / 12) * kSpectrum * kStep / YTMUKTVSampleRate; // Its frequency as a value of the spectrum
     for (int look = 0; look < looks; look++) {
         long middle = (long)((first + look * (last - first) / looks) * YTMUKTVEnvelopeStep);
@@ -706,10 +708,13 @@ static float oddOf(YTMUKTVModelNote note, const float *samples, long length) {
         levels[0][look] = decibels[1] - decibels[2];
         levels[1][look] = decibels[3] - (decibels[2] + decibels[4]) / 2;
         levels[2][look] = decibels[5] - (decibels[4] + decibels[6]) / 2;
+        above[look] = INFINITY;
+        for (int i = 2; i <= kOvertones; i++) above[look] = fminf(above[look], decibels[1] - decibels[i]);
     }
     free(memory);
+    found->lowest = medianOf(above, looks);
     // The first one is also quiet for open vowels
-    return 0.25f * fmaxf(medianOf(levels[0], looks), -12) + 0.5f * fmaxf(medianOf(levels[1], looks), -25) + 0.25f * fmaxf(medianOf(levels[2], looks), -20);
+    found->odd = 0.25f * fmaxf(medianOf(levels[0], looks), -12) + 0.5f * fmaxf(medianOf(levels[1], looks), -25) + 0.25f * fmaxf(medianOf(levels[2], looks), -20);
 }
 
 #pragma mark - Singers in the background
@@ -828,7 +833,7 @@ long YTMUKTVModelRun(const float *weights, const float *samples, const float *si
     free(positions);
     free(starts);
     for (long i = 0; i < result; i++) {
-        notes[i].odd = oddOf(notes[i], samples, (long)rows * YTMUKTVEnvelopeStep);
+        findOvertones(notes + i, samples, (long)rows * YTMUKTVEnvelopeStep);
         notes[i].width = widthOf(notes[i], samples, sides, (long)rows * YTMUKTVEnvelopeStep);
     }
     return result;
@@ -890,6 +895,34 @@ static float costOfHigher(YTMUKTVModelNote note, float highest) {
     return cost < 0.99f * kMostCost ? cost : INFINITY;
 }
 
+// An octave higher there would be nothing at its lowest overtone, so it is this low if that is the loudest one. But if the
+// same pitch goes on next to it without that, two are singing it, and the octave is that of the other notes.
+static bool isSurelyLow(const YTMUKTVModelNote *found, size_t count, size_t index) {
+    static const float kLoud = 5, kSame = 1.5; // dB, semitones
+    static const int32_t kNear = 3; // Values
+    YTMUKTVModelNote note = found[index];
+    if (note.pitch > kHighestDoubtful || note.lowest < kLoud) return false;
+    size_t first = index, last = index;
+    while (first > 0 && found[first].start - found[first - 1].end < kNear && fabsf(found[first - 1].pitch - note.pitch) < kSame) first--;
+    while (last + 1 < count && found[last + 1].start - found[last].end < kNear && fabsf(found[last + 1].pitch - note.pitch) < kSame) last++;
+    for (size_t i = first; i <= last; i++) if (found[i].lowest < 0 && 2 * (found[i].end - found[i].start) >= note.end - note.start) return false;
+    return true;
+}
+
+// Where the silence after a syllable starts, which makes it look too quiet. The end of the note if there is none.
+static int32_t endOfSound(YTMUKTVNote note, const float *loudness, size_t values) {
+    static const float kSilent = 0.2; // Of the loudest value
+    enum { kShortest = 15, kSilence = 25 };
+    float loudest = 0;
+    int32_t end = note.end < (int32_t)values ? note.end : (int32_t)values;
+    for (int32_t i = note.start; i < end; i++) loudest = fmaxf(loudest, loudness[i]);
+    for (int32_t i = note.start + kShortest, quiet = 0; i < end; i++) {
+        quiet = loudness[i] < kSilent * loudest ? quiet + 1 : 0;
+        if (quiet >= kSilence) return i + 1 - quiet;
+    }
+    return note.end;
+}
+
 size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float *loudness, size_t values, YTMUKTVNote *notes) {
     static const float kJump = 0.4, kFreeJump = 2; // The cost of each semitone, and how far is free
     static const float kLeastShare = 0.05, kLowest = 36, kHighest = 90;
@@ -916,7 +949,7 @@ size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float
                     from[i][octave] = previous;
                 }
                 float cost = isPossible ? -logf(share + 1e-6f) : INFINITY;
-                if (octave == 2) cost = fminf(cost, costOfHigher(found[i], highest));
+                if (octave == 2) cost = isSurelyLow(found, count, i) ? INFINITY : fminf(cost, costOfHigher(found[i], highest));
                 costs[i][octave] = best + cost;
             }
         }
@@ -936,6 +969,12 @@ size_t YTMUKTVModelJoin(const YTMUKTVModelNote *found, size_t count, const float
             float level = loudnessOf(notes[i], loudness, values);
             if (notes[i].end - notes[i].start < kShortest || level < kQuiet * typical) continue;
             bool isDoubtful = found[i].shares[1] < kDoubtfulShare && level < kDoubtfulQuiet * typical;
+            if (isDoubtful) {
+                YTMUKTVNote heard = notes[i];
+                heard.end = endOfSound(heard, loudness, values);
+                isDoubtful = loudnessOf(heard, loudness, values) < kDoubtfulQuiet * typical;
+                if (!isDoubtful) notes[i] = heard;
+            }
             float around = (loudnessOf(notes[i > 0 ? i - 1 : i], loudness, values) + loudnessOf(notes[i + 1 < count ? i + 1 : i], loudness, values)) / 2;
             if (isBackground[i] && level < kBackgroundQuiet * around) continue;
             notes[result] = notes[i];

@@ -201,7 +201,8 @@ int YTMUKTVGetCounts(double beat, double firstBeat, double entry, int count, YTM
     double step = beat;
     while (step < 0.499) step *= 2;
     countBefore(entry, beat, firstBeat, step, count, counts);
-    if (counts[0].time < firstBeat + 2 * step) return count;
+    // Once is enough if it is only a few seconds
+    if (counts[0].time < firstBeat + fmax(2 * step, 3.6)) return count;
     memmove(counts + count, counts, count * sizeof(YTMUKTVCount));
     countBefore(firstBeat, beat, firstBeat, step, count, counts);
     return 2 * count;

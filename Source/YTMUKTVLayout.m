@@ -187,7 +187,7 @@ static CGFloat clamp(CGFloat value) {
     self.song = song;
     self.style = style;
     self.isWide = isWide;
-    self.lines = song.linesInPart;
+    self.lines = song.linesInVideo;
     // Its own one, it may be drawn on another thread
     if (score && (hasStaff || hasTotal)) self.staff = [[YTMUKTVStaff alloc] initWithScore:[score copy]];
     self.hasStaff = score && hasStaff;
@@ -364,12 +364,13 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
     return MAX((NSInteger)self.lines.location - 1, MIN((NSInteger)NSMaxRange(self.lines) - 1, line));
 }
 
-// The end of what is sung before this line, if there is a break after it. NAN otherwise.
+// The end of what is sung before this line, if there is a break after it. NAN otherwise. Nobody expects the first one,
+// so that is always one.
 - (NSTimeInterval)breakBeforeLine:(NSInteger)line {
     if (line >= (NSInteger)NSMaxRange(self.lines)) return NAN;
     BOOL isFirst = line == (NSInteger)self.lines.location;
     NSTimeInterval end = isFirst ? self.song.start - 2 : [self.song endOfLine:line - 1];
-    return [self.song startOfLine:line] - end >= kBreak ? end : NAN;
+    return isFirst || [self.song startOfLine:line] - end >= kBreak ? end : NAN;
 }
 
 - (void)drawClassicLine:(NSInteger)line atTime:(NSTimeInterval)time alpha:(CGFloat)alpha {
@@ -394,6 +395,7 @@ static void drawText(NSString *text, CGRect frame, CGFloat size, UIFontWeight we
     NSTimeInterval end = [self breakBeforeLine:current + 1];
     if (!isnan(end) && time > end + 0.5) {
         NSTimeInterval next = [self.song startOfLine:current + 1] - kDots - kFade;
+        if (next < self.song.start + kBreak - kDots) next = self.song.start - kFade; // Not only a moment without lyrics
         CGFloat alpha = clamp((time - next) / kFade), oldAlpha = 1 - clamp((time - end - 1) / kFade);
         [self drawClassicLine:current atTime:time alpha:oldAlpha];
         [self drawClassicLine:current + 1 atTime:time alpha:alpha];
