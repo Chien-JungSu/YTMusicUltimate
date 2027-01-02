@@ -53,6 +53,8 @@
 "SHUFFLE" = "Aleatorio";
 "VOCALS" = "Voces";
 "VOCALS_FAILED" = "No se pueden bajar las voces de esta canción";
+"VOCALS_AIRPLAY" = "Con AirPlay, los cambios se oyen a los pocos segundos";
+"VOCALS_CASTING" = "La TV reproduce el original. Usa AirPlay o Bluetooth para bajar las voces.";
 "ONLINE_VOCALS" = "Bajar las voces en línea";
 "ONLINE_VOCALS_DESC" = "Experimental. Añade un micrófono al reproductor y reproduce las canciones en línea de otra manera. Reinicia la app para aplicarlo";
 "REPEAT" = "Repetir";

@@ -53,6 +53,8 @@
 "SHUFFLE" = "Losowo";
 "VOCALS" = "Wokal";
 "VOCALS_FAILED" = "Nie można ściszyć wokalu w tym utworze";
+"VOCALS_AIRPLAY" = "Przez AirPlay zmiany słychać po kilku sekundach";
+"VOCALS_CASTING" = "Telewizor odtwarza oryginał. Aby ściszyć wokal, użyj AirPlay lub Bluetooth.";
 "ONLINE_VOCALS" = "Ściszanie wokalu online";
 "ONLINE_VOCALS_DESC" = "Eksperymentalne. Dodaje mikrofon do odtwarzacza i odtwarza utwory online w inny sposób. Uruchom ponownie aplikację, aby zastosować";
 "REPEAT" = "Powtarzaj";

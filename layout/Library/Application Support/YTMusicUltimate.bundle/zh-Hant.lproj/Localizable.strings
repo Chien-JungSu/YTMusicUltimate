@@ -53,6 +53,8 @@
 "SHUFFLE" = "隨機播放";
 "VOCALS" = "人聲";
 "VOCALS_FAILED" = "無法降低這首歌的人聲";
+"VOCALS_AIRPLAY" = "使用 AirPlay 時，調整會在幾秒後生效";
+"VOCALS_CASTING" = "電視播放的是原曲。要降低人聲，請改用 AirPlay 或藍牙。";
 "ONLINE_VOCALS" = "線上降人聲";
 "ONLINE_VOCALS_DESC" = "實驗功能。在播放器加入麥克風按鈕，並改用另一種方式播放線上歌曲。重新啟動 App 後生效";
 "REPEAT" = "重複播放";

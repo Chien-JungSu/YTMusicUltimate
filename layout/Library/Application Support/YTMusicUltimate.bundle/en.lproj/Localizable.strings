@@ -53,6 +53,8 @@
 "SHUFFLE" = "Shuffle";
 "VOCALS" = "Vocals";
 "VOCALS_FAILED" = "The vocals of this song can't be lowered";
+"VOCALS_AIRPLAY" = "Over AirPlay, changes are heard after a few seconds";
+"VOCALS_CASTING" = "The TV plays the original. Use AirPlay or Bluetooth to lower the vocals.";
 "ONLINE_VOCALS" = "Lower the vocals online";
 "ONLINE_VOCALS_DESC" = "Experimental. Adds a microphone to the player and plays online songs in another way. Restart the app to apply";
 "REPEAT" = "Repeat";

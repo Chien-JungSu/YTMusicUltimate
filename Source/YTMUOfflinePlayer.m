@@ -74,6 +74,7 @@ static void saveSetting(NSString *key, NSInteger value) {
     self.songs = [NSMutableArray array];
     self.player = [[AVPlayer alloc] init];
     self.player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
+    self.player.allowsExternalPlayback = NO; // With AirPlay, the vocals can only be lowered on the phone
 
     __weak YTMUOfflinePlayer *weakSelf = self;
     [self.player addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(0.25, 600) queue:dispatch_get_main_queue() usingBlock:^(CMTime time) {

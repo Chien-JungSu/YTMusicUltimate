@@ -15,6 +15,7 @@
 
 // A slider for the level
 @interface YTMUVocalsView : UIView
+@property (nonatomic) BOOL isCasting; // The song is played by a TV, which only knows the original
 @property (nonatomic, copy) void (^didChange)(void);
 @property (nonatomic, copy) void (^didTapOutside)(void); // Not on buttons
 - (void)refresh;

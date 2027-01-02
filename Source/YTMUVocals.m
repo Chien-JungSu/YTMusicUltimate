@@ -1,5 +1,6 @@
 #import "YTMUVocals.h"
 #import "YTMUVocalsStream.h"
+#import "YTMUAudioRoute.h"
 #import "YTMUGlass.h"
 #import "Headers/Localization.h"
 #import <MediaToolbox/MediaToolbox.h>
@@ -229,7 +230,9 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 
 - (void)refresh {
     if (!_slider.isTracking && _slider.value != YTMUVocals.level) _slider.value = YTMUVocals.level;
-    NSString *text = YTMUVocals.failure ?: LOC(@"VOCALS");
+    _slider.enabled = !self.isCasting;
+    NSString *text = YTMUVocals.failure ?: YTMUAudioRoute.isAirPlay ? LOC(@"VOCALS_AIRPLAY") : LOC(@"VOCALS");
+    if (self.isCasting) text = LOC(@"VOCALS_CASTING");
     if (![_label.text isEqualToString:text]) _label.text = text;
 }
 

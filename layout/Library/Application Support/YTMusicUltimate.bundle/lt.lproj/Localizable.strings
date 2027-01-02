@@ -53,6 +53,8 @@
 "SHUFFLE" = "Maišyti";
 "VOCALS" = "Vokalas";
 "VOCALS_FAILED" = "Šios dainos vokalo pritildyti negalima";
+"VOCALS_AIRPLAY" = "Per „AirPlay“ pakeitimai girdimi po kelių sekundžių";
+"VOCALS_CASTING" = "Televizorius groja originalą. Vokalui pritildyti naudokite „AirPlay“ arba „Bluetooth“.";
 "ONLINE_VOCALS" = "Pritildyti vokalą internete";
 "ONLINE_VOCALS_DESC" = "Eksperimentinė funkcija. Prideda mikrofoną prie grotuvo ir kitaip leidžia dainas internetu. Paleiskite programėlę iš naujo, kad pritaikytumėte";
 "REPEAT" = "Kartoti";

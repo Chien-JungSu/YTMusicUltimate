@@ -53,6 +53,8 @@
 "SHUFFLE" = "Trộn bài";
 "VOCALS" = "Giọng hát";
 "VOCALS_FAILED" = "Không thể giảm giọng hát của bài hát này";
+"VOCALS_AIRPLAY" = "Qua AirPlay, thay đổi sẽ nghe được sau vài giây";
+"VOCALS_CASTING" = "TV phát bản gốc. Hãy dùng AirPlay hoặc Bluetooth để giảm giọng hát.";
 "ONLINE_VOCALS" = "Giảm giọng hát trực tuyến";
 "ONLINE_VOCALS_DESC" = "Thử nghiệm. Thêm micrô vào trình phát và phát bài hát trực tuyến theo cách khác. Khởi động lại ứng dụng để áp dụng";
 "REPEAT" = "Lặp lại";

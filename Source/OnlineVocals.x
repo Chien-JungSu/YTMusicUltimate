@@ -1,5 +1,6 @@
 #import "YTMUVocals.h"
 #import "YTMUVocalsStream.h"
+#import "YTMUAudioRoute.h"
 #import "YTMUPlayerIcons.h"
 #import "YTMUOnlineLyrics.h"
 #import "Headers/Localization.h"
@@ -160,6 +161,22 @@ typedef struct {
     uint64_t interval, leeway;
 } YTMULoopTimer;
 
+@interface MLHAMPlayerItem : NSObject
+@property (nonatomic, readonly) BOOL videoTrackDisabled;
+@end
+
+@interface MLHAMPlayerItemClip : NSObject
+@property (nonatomic, readonly) MLHAMPlayerItem *playerItem;
+@end
+
+@interface MLAudioSession : NSObject
+@property (nonatomic, readonly) BOOL outputRouteUsesAirPlay;
+@property (nonatomic, readonly) BOOL outputRouteUsesHDMI;
+@end
+
+@interface MLHAMQueuePlayer : NSObject
+@end
+
 static NSHashTable<HAMPlayerInternal *> *players; // Only used with a lock
 
 // The app gives new audio to iOS each time its timer fires. More often, less audio is needed in advance.
@@ -285,7 +302,7 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 
     double time = CMTimeGetSeconds(CMTimebaseGetTime(self.underlyingRenderer.timebase));
     if (![progress isSteadyAtTime:time now:CACurrentMediaTime()]) return isReady;
-    return isReady && lead < kLead + 2 * progress.longestPause;
+    return isReady && lead < kLead + YTMUAudioRoute.lead + 2 * progress.longestPause;
 }
 
 // After seeking
@@ -304,6 +321,16 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
     updateLoopTimer(self);
 }
 %end
+
+%hook MLHAMQueuePlayer
+// The app may let iOS play the whole song for AirPlay, which needs that for videos. It can't be processed then.
+- (void)maybeSwitchToAVPlayer {
+    MLAudioSession *session = [self valueForKey:@"_audioSession"];
+    MLHAMPlayerItemClip *clip = [self valueForKey:@"_currentClip"];
+    if (session.outputRouteUsesAirPlay && !session.outputRouteUsesHDMI && clip.playerItem.videoTrackDisabled) return;
+    %orig;
+}
+%end
 %end
 
 #pragma mark - Player
@@ -313,6 +340,10 @@ static double leadOfRenderer(HAMSBARAudioRenderer *renderer) {
 @end
 
 @interface YTMWatchView : UIView
+@end
+
+@interface YTMWatchViewController : UIViewController
+@property (nonatomic, readonly) BOOL isMDXActive; // Whether a TV plays the song
 @end
 
 static const void *kButtonKey = &kButtonKey;
@@ -335,6 +366,13 @@ static void layoutVocalsView(void) {
     CGRect frame = [header.superview convertRect:header.frame toView:container];
     CGFloat height = [vocalsView systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].height;
     vocalsView.frame = CGRectMake(CGRectGetMinX(frame), CGRectGetMinY(frame) - YTMUOnlineLyrics.height - 8 - height, CGRectGetWidth(frame), height);
+}
+
+static void refreshVocalsView(void) {
+    UIResponder *responder = vocalsView;
+    while (responder && ![responder isKindOfClass:%c(YTMWatchViewController)]) responder = responder.nextResponder;
+    vocalsView.isCasting = ((YTMWatchViewController *)responder).isMDXActive;
+    [vocalsView refresh];
 }
 
 static void hideVocalsView(void) {
@@ -379,7 +417,7 @@ static void hideVocalsView(void) {
 - (void)setMediaTime:(double)time {
     %orig;
     if (vocalsOwner != self || vocalsView.hidden) return;
-    [vocalsView refresh];
+    refreshVocalsView();
     layoutVocalsView(); // The lyrics below may have appeared
 }
 
@@ -402,7 +440,7 @@ static void hideVocalsView(void) {
     vocalsOwner = self;
     vocalsView.hidden = NO;
     [watchView addSubview:vocalsView]; // The view of the title doesn't get touches above it
-    [vocalsView refresh];
+    refreshVocalsView();
     layoutVocalsView();
     refreshButton(self);
 }

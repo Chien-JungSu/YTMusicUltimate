@@ -53,6 +53,8 @@
 "SHUFFLE" = "Mischen";
 "VOCALS" = "Gesang";
 "VOCALS_FAILED" = "Der Gesang dieses Titels kann nicht leiser gestellt werden";
+"VOCALS_AIRPLAY" = "Über AirPlay sind Änderungen erst nach einigen Sekunden zu hören";
+"VOCALS_CASTING" = "Der Fernseher spielt das Original. Zum Senken des Gesangs AirPlay oder Bluetooth verwenden.";
 "ONLINE_VOCALS" = "Gesang online leiser stellen";
 "ONLINE_VOCALS_DESC" = "Experimentell. Fügt dem Player ein Mikrofon hinzu und spielt Online-Titel auf andere Weise ab. App neu starten, um es anzuwenden";
 "REPEAT" = "Wiederholen";

@@ -53,6 +53,8 @@
 "SHUFFLE" = "Karıştır";
 "VOCALS" = "Vokal";
 "VOCALS_FAILED" = "Bu şarkının vokali kısılamıyor";
+"VOCALS_AIRPLAY" = "AirPlay ile değişiklikler birkaç saniye sonra duyulur";
+"VOCALS_CASTING" = "TV orijinali çalıyor. Vokali kısmak için AirPlay veya Bluetooth kullanın.";
 "ONLINE_VOCALS" = "Çevrimiçi vokali kıs";
 "ONLINE_VOCALS_DESC" = "Deneysel. Oynatıcıya bir mikrofon ekler ve çevrimiçi şarkıları başka bir yolla çalar. Uygulamak için uygulamayı yeniden başlatın";
 "REPEAT" = "Tekrarla";
