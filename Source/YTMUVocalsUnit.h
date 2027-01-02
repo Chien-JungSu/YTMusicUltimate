@@ -27,7 +27,7 @@ void YTMUVocalsMixerFree(YTMUVocalsMixer *mixer);
 // After something was skipped, for example by seeking
 void YTMUVocalsMixerReset(YTMUVocalsMixer *mixer, UInt32 delay);
 // A level of 1 is the original, which needs no unit and doesn't calculate anything. 0 has no vocals. The
-// buffers are changed in place. The original goes on if it fails, the unit isn't used again then.
+// buffers are changed in place. The original goes on if it fails.
 // If the result is much louder than the original or no longer a part of it, it is noise. The original goes on
 // then and the unit is reset. Peaks that would be distorted are lowered.
 OSStatus YTMUVocalsMixerProcess(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, AudioBufferList *buffers, UInt32 frames, float level);

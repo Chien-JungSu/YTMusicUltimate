@@ -83,7 +83,7 @@ static const NSTimeInterval kInterval = 0.25;
     }
     self.lyrics = lyrics;
     self.status = status;
-    if (isSame) return [self.lyricsView reloadLyrics];
+    if (isSame) return [self.lyricsView replaceLyrics:lyrics];
     [self.lyricsView showLyrics:lyrics];
     if (status) [self.lyricsView showStatus:status];
 }

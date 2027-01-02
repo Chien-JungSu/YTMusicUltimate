@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "この曲のボーカルは下げられません";
 "VOCALS_AIRPLAY" = "AirPlayでは変更が数秒後に反映されます";
 "VOCALS_CASTING" = "テレビでは原曲が再生されます。ボーカルを下げるにはAirPlayかBluetoothを使ってください。";
+"VOCALS_TROUBLE" = "音か画面が一時止まりました。ここを長押しするとログをコピーできます";
 "DEVICE_DELAY" = "このiPhoneの歌詞（%@・すべての曲）";
 "DEVICE_DELAY_MEASURE" = "遅延を測定";
 "DEVICE_DELAY_MEASURE_DESC" = "曲を一時停止し、スピーカーから短い音を5回鳴らしてマイクで聞き取ります。音量を少し上げ、iPhoneをスピーカーに近づけて、静かにしてください。";

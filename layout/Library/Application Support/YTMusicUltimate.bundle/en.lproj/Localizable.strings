@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "The vocals of this song can't be lowered";
 "VOCALS_AIRPLAY" = "Over AirPlay, changes are heard after a few seconds";
 "VOCALS_CASTING" = "The TV plays the original. Use AirPlay or Bluetooth to lower the vocals.";
+"VOCALS_TROUBLE" = "The sound or the screen stopped for a moment. Hold here to copy a log.";
 "DEVICE_DELAY" = "Lyrics on this phone for %@, in all songs";
 "DEVICE_DELAY_MEASURE" = "Measure the delay";
 "DEVICE_DELAY_MEASURE_DESC" = "The song pauses and the speaker plays five short tones, which the microphone listens for. Turn it up a bit, hold the phone near it and be quiet.";

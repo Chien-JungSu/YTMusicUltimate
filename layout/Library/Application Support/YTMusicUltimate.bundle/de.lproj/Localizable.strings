@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "Der Gesang dieses Titels kann nicht leiser gestellt werden";
 "VOCALS_AIRPLAY" = "Über AirPlay sind Änderungen erst nach einigen Sekunden zu hören";
 "VOCALS_CASTING" = "Der Fernseher spielt das Original. Zum Senken des Gesangs AirPlay oder Bluetooth verwenden.";
+"VOCALS_TROUBLE" = "Ton oder Bild stockte kurz. Halte hier, um ein Protokoll zu kopieren.";
 "DEVICE_DELAY" = "Liedtext auf dem Telefon für %@, bei allen Titeln";
 "DEVICE_DELAY_MEASURE" = "Verzögerung messen";
 "DEVICE_DELAY_MEASURE_DESC" = "Der Titel pausiert und der Lautsprecher spielt fünf kurze Töne, auf die das Mikrofon hört. Stelle ihn etwas lauter, halte das Telefon in die Nähe und sei leise.";

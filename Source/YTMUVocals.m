@@ -232,11 +232,19 @@ static void processTap(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     return !self.hidden && [other isKindOfClass:[UITapGestureRecognizer class]];
 }
 
+// The first change would take longer otherwise
+- (void)setHidden:(BOOL)hidden {
+    [super setHidden:hidden];
+    if (!hidden) YTMUVocalsPreloadModel();
+    else if (!YTMUVocals.isOn) YTMUVocalsFreeUnusedModels();
+}
+
 - (void)refresh {
     if (!_slider.isTracking && _slider.value != YTMUVocals.level) _slider.value = YTMUVocals.level;
     _slider.enabled = !self.isCasting;
     NSString *text = YTMUVocals.failure ?: YTMUAudioRoute.isAirPlay ? LOC(@"VOCALS_AIRPLAY") : LOC(@"VOCALS");
     if (self.isCasting) text = LOC(@"VOCALS_CASTING");
+    if (YTMUSoundHadTrouble() && !YTMUVocals.failure && !self.isCasting && !_slider.isTracking) text = LOC(@"VOCALS_TROUBLE");
     if (_copyDate && -_copyDate.timeIntervalSinceNow < 2) text = @"✓ Log";
     if (![_label.text isEqualToString:text]) _label.text = text;
 }

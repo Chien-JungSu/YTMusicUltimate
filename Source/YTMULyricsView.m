@@ -92,7 +92,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 @property (nonatomic, strong) NSLayoutConstraint *glassOptionsBottom;
 @property (nonatomic, strong) UIView *fadingView; // Contains the table
 @property (nonatomic, strong) CAGradientLayer *fade;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSArray<YTMUJapaneseWord *> *> *words; // By line
+@property (nonatomic, strong) YTMULyrics *nextLyrics; // While they are prepared
 @property (nonatomic, strong) YTMULyricsLineView *measuringView;
 @property (nonatomic) CGFloat measuredWidth;
 @property (nonatomic, strong) NSDate *scrollDate; // When the user last scrolled
@@ -133,7 +133,6 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.statusLabel.numberOfLines = 0;
     self.searchButton = [self buttonWithFrame:CGRectZero];
 
-    self.words = [NSMutableDictionary dictionary];
     self.measuringView = [[YTMULyricsLineView alloc] init];
     self.furiganaButton = [self optionWithTitle:@"あ" isOn:YTMUJapanese.showsFurigana];
     self.romajiButton = [self optionWithTitle:@"Aa" isOn:YTMUJapanese.showsRomaji];
@@ -364,9 +363,25 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     [self updateOption:self.furiganaButton isOn:YTMUJapanese.showsFurigana];
     [self updateOption:self.romajiButton isOn:YTMUJapanese.showsRomaji];
     if (!self.lyrics) return;
-    self.lyrics = [self.lyrics reloaded];
-    [self.words removeAllObjects];
-    [self reloadLines];
+    YTMULyrics *lyrics = [self.lyrics reloaded];
+    __weak YTMULyricsView *weakSelf = self;
+    [self prepareLyrics:lyrics completion:^{
+        weakSelf.lyrics = lyrics;
+        [weakSelf reloadLines];
+    }];
+}
+
+// The ones before stay until then
+- (void)prepareLyrics:(YTMULyrics *)lyrics completion:(void (^)(void))completion {
+    self.nextLyrics = lyrics;
+    __weak YTMULyricsView *weakSelf = self;
+    void (^finish)(void) = ^{
+        if (weakSelf.nextLyrics != lyrics) return;
+        weakSelf.nextLyrics = nil;
+        completion();
+    };
+    if (lyrics) [lyrics prepare:finish];
+    else finish();
 }
 
 - (BOOL)showsFurigana {
@@ -377,19 +392,10 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     return self.lyrics.isJapanese && YTMUJapanese.showsRomaji;
 }
 
-- (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line {
-    NSArray *words = self.words[@(line)];
-    if (!words) {
-        words = [self.lyrics wordsOfLine:line];
-        self.words[@(line)] = words;
-    }
-    return words;
-}
-
 - (void)setUpLineView:(YTMULyricsLineView *)view line:(NSInteger)line {
-    view.words = [self wordsOfLine:line];
+    view.words = [self.lyrics wordsOfLine:line];
     view.showsFurigana = [self showsFurigana];
-    view.romaji = [self showsRomaji] ? [YTMUJapanese romajiOfWords:view.words line:self.lyrics.lines[line].text] : nil;
+    view.romaji = [self showsRomaji] ? [self.lyrics romajiOfLine:line] : nil;
 }
 
 // Stays at the same line
@@ -434,7 +440,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     NSMutableArray<NSNumber *> *locations = [NSMutableArray array];
     NSMutableArray<NSString *> *titles = [NSMutableArray array];
     NSUInteger location = 0;
-    for (YTMUJapaneseWord *word in self.lyrics.isJapanese ? [self wordsOfLine:indexPath.row] : @[]) {
+    for (YTMUJapaneseWord *word in self.lyrics.isJapanese ? [self.lyrics wordsOfLine:indexPath.row] : @[]) {
         location += word.text.length;
         if (!word.hasKanji) continue;
         [words addObject:word];
@@ -890,7 +896,16 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 }
 
 - (void)reloadLyrics {
-    self.lyrics = [self.lyrics reloaded];
+    YTMULyrics *lyrics = [self.lyrics reloaded];
+    __weak YTMULyricsView *weakSelf = self;
+    [self prepareLyrics:lyrics completion:^{
+        [weakSelf replaceLyrics:lyrics];
+    }];
+}
+
+- (void)replaceLyrics:(YTMULyrics *)lyrics {
+    self.nextLyrics = nil;
+    self.lyrics = lyrics;
     [self didMove];
 }
 
@@ -947,19 +962,26 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 - (void)setSong:(YTMUOfflineSong *)song {
     if (song == _song) return;
     _song = song;
-    [self showLyrics:song ? [YTMULyrics savedForSong:song] : nil];
+    [self loadLyrics:song ? [YTMULyrics savedForSong:song] : nil];
     if (!song || ![YTMULyrics shouldFetchForSong:song]) return;
 
-    if (!self.lyrics) [self showStatus:LOC(@"LYRICS_SEARCHING")];
+    if (!self.lyrics && !self.nextLyrics) [self showStatus:LOC(@"LYRICS_SEARCHING")];
     __weak YTMULyricsView *weakSelf = self;
     [YTMULyrics fetchForSong:song completion:^(YTMULyricsResult result) {
-        if (weakSelf.song != song || weakSelf.lyrics) return; // Found ones are shown by didSaveLyrics:
+        if (weakSelf.song != song || weakSelf.lyrics || weakSelf.nextLyrics) return; // Found ones are shown by didSaveLyrics:
         [weakSelf showStatus:LOC(result == YTMULyricsFailed ? @"LYRICS_FAILED" : @"LYRICS_NOT_FOUND")];
     }];
 }
 
 - (void)didSaveLyrics:(NSNotification *)notification {
-    if (self.song && [notification.object isEqual:self.song.name]) [self showLyrics:[YTMULyrics savedForSong:self.song]];
+    if (self.song && [notification.object isEqual:self.song.name]) [self loadLyrics:[YTMULyrics savedForSong:self.song]];
+}
+
+- (void)loadLyrics:(YTMULyrics *)lyrics {
+    __weak YTMULyricsView *weakSelf = self;
+    [self prepareLyrics:lyrics completion:^{
+        [weakSelf showLyrics:lyrics];
+    }];
 }
 
 - (void)showStatus:(NSString *)status {
@@ -977,13 +999,13 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
     self.isExpanded = NO;
     [self endSelection]; // Of the former lyrics
     [self endAdjusting];
+    self.nextLyrics = nil;
     self.lyrics = lyrics;
     self.currentLine = -1;
     self.scrollDate = nil;
     self.statusLabel.superview.hidden = YES;
     self.tableView.hidden = NO;
     self.changeButton.hidden = !lyrics;
-    [self.words removeAllObjects];
     self.furiganaButton.hidden = self.romajiButton.hidden = !lyrics.isJapanese;
     if (!self.glassOptions) {
         self.singButton.hidden = !self.canSing;
@@ -998,7 +1020,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 }
 
 - (void)refreshTime {
-    if (!self.lyrics.isSynced || self.hidden || !self.window) return;
+    if (!self.lyrics.isSynced || self.nextLyrics || self.hidden || !self.window) return;
 
     // The time is only refreshed a few times per second, being early looks better than being late
     NSInteger line = [self.lyrics lineIndexAtTime:[self currentTime] + 0.25];
@@ -1173,7 +1195,7 @@ static const NSUInteger kMaxSelected = 8; // So that the picture stays readable
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.didCollapseWithTouch) return;
     if (self.selectedLines) return [self toggleLine:indexPath.row];
-    if (!self.lyrics.isSynced) return;
+    if (!self.lyrics.isSynced || self.nextLyrics) return;
     if (self.isAdjusting) return [self moveLineToNow:indexPath.row];
     self.scrollDate = nil;
     NSTimeInterval time = MAX(0, self.lyrics.lines[indexPath.row].time);

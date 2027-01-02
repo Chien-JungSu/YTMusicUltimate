@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "Bu şarkının vokali kısılamıyor";
 "VOCALS_AIRPLAY" = "AirPlay ile değişiklikler birkaç saniye sonra duyulur";
 "VOCALS_CASTING" = "TV orijinali çalıyor. Vokali kısmak için AirPlay veya Bluetooth kullanın.";
+"VOCALS_TROUBLE" = "Ses veya ekran kısa süre takıldı. Kaydı kopyalamak için buraya basılı tutun.";
 "DEVICE_DELAY" = "Bu telefondaki sözler: %@, tüm şarkılarda";
 "DEVICE_DELAY_MEASURE" = "Gecikmeyi ölç";
 "DEVICE_DELAY_MEASURE_DESC" = "Şarkı duraklar ve hoparlör, mikrofonun dinlediği beş kısa ses çalar. Sesi biraz açın, telefonu yakın tutun ve sessiz olun.";

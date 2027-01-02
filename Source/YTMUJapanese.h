@@ -21,7 +21,7 @@ extern NSNotificationName const YTMUJapaneseDidChange;
 // 2. readings in the lyrics, 運命(さだめ)
 // 3. other readings chosen by the user
 // 4. common words that are usually read in another way in songs
-// All methods must be called on the main thread.
+// The options must be used on the main thread, everything else can be called on any thread.
 @interface YTMUJapanese : NSObject
 // Chosen on the page with the lyrics, for everything that shows them
 @property (class, nonatomic) BOOL showsFurigana;

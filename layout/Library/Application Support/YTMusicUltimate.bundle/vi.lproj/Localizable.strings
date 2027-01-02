@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "Không thể giảm giọng hát của bài hát này";
 "VOCALS_AIRPLAY" = "Qua AirPlay, thay đổi sẽ nghe được sau vài giây";
 "VOCALS_CASTING" = "TV phát bản gốc. Hãy dùng AirPlay hoặc Bluetooth để giảm giọng hát.";
+"VOCALS_TROUBLE" = "Âm thanh hoặc màn hình vừa bị khựng. Nhấn giữ ở đây để sao chép nhật ký.";
 "DEVICE_DELAY" = "Lời bài hát trên điện thoại này cho %@, mọi bài hát";
 "DEVICE_DELAY_MEASURE" = "Đo độ trễ";
 "DEVICE_DELAY_MEASURE_DESC" = "Bài hát tạm dừng và loa phát năm âm ngắn để micrô nghe. Hãy tăng âm lượng một chút, đưa điện thoại lại gần loa và giữ yên lặng.";

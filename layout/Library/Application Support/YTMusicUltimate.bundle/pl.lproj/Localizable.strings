@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "Nie można ściszyć wokalu w tym utworze";
 "VOCALS_AIRPLAY" = "Przez AirPlay zmiany słychać po kilku sekundach";
 "VOCALS_CASTING" = "Telewizor odtwarza oryginał. Aby ściszyć wokal, użyj AirPlay lub Bluetooth.";
+"VOCALS_TROUBLE" = "Dźwięk lub ekran na chwilę się zatrzymał. Przytrzymaj tutaj, aby skopiować dziennik.";
 "DEVICE_DELAY" = "Tekst na tym telefonie dla %@, we wszystkich utworach";
 "DEVICE_DELAY_MEASURE" = "Zmierz opóźnienie";
 "DEVICE_DELAY_MEASURE_DESC" = "Utwór zostanie wstrzymany, a głośnik odtworzy pięć krótkich dźwięków, których nasłuchuje mikrofon. Zwiększ trochę głośność, trzymaj telefon blisko i zachowaj ciszę.";

@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "Non è possibile abbassare le voci di questo brano";
 "VOCALS_AIRPLAY" = "Con AirPlay, le modifiche si sentono dopo qualche secondo";
 "VOCALS_CASTING" = "La TV riproduce l'originale. Usa AirPlay o il Bluetooth per abbassare le voci.";
+"VOCALS_TROUBLE" = "L'audio o lo schermo si è fermato per un attimo. Tieni premuto qui per copiare un registro.";
 "DEVICE_DELAY" = "Testo su questo telefono per %@, in tutti i brani";
 "DEVICE_DELAY_MEASURE" = "Misura il ritardo";
 "DEVICE_DELAY_MEASURE_DESC" = "Il brano va in pausa e l'altoparlante riproduce cinque brevi toni che il microfono ascolta. Alza un po' il volume, avvicina il telefono e fai silenzio.";

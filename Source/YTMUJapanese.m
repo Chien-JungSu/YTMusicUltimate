@@ -138,6 +138,22 @@ static NSDictionary<NSString *, NSString *> *commonReadings(void) {
     return table;
 }
 
+// Its words by their first character, because they are looked for at each one of the lyrics
+static NSArray<NSString *> *commonWordsAt(NSString *line, NSUInteger index) {
+    static NSDictionary<NSNumber *, NSMutableArray<NSString *> *> *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableDictionary<NSNumber *, NSMutableArray<NSString *> *> *words = [NSMutableDictionary dictionary];
+        for (NSString *word in commonReadings()) {
+            NSNumber *first = @([word characterAtIndex:0]);
+            if (!words[first]) words[first] = [NSMutableArray array];
+            [words[first] addObject:word];
+        }
+        table = words;
+    });
+    return table[@([line characterAtIndex:index])];
+}
+
 // Words of several kanji that the system divides and reads like separate ones, 記念日 as きねん ひ. Those here can't be
 // told from their ending, or the ending often is a word of its own.
 static NSDictionary<NSString *, NSString *> *wholeWords(void) {
@@ -674,10 +690,10 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
     return found;
 }
 
-// The longest word at the index, or nil
-+ (NSString *)keyOfReadings:(NSDictionary *)readings atIndex:(NSUInteger)index ofLine:(NSString *)line {
+// The longest one that is at the index, or nil
++ (NSString *)longestOf:(id<NSFastEnumeration>)words atIndex:(NSUInteger)index ofLine:(NSString *)line {
     NSString *longest;
-    for (NSString *key in readings) {
+    for (NSString *key in words) {
         if (key.length <= longest.length || key.length > line.length - index) continue;
         if ([line compare:key options:NSLiteralSearch range:NSMakeRange(index, key.length)] == NSOrderedSame) longest = key;
     }
@@ -749,11 +765,11 @@ static NSString *const kRomajiKey = @"YTMUltimateLyricsRomaji";
             continue;
         }
 
-        NSString *key = [self keyOfReadings:readings atIndex:index ofLine:line];
+        NSString *key = [self longestOf:readings atIndex:index ofLine:line];
         NSString *reading = readings[key ?: @""];
         if (!key) {
             // A kanji beside it makes it another word, 私立 or 作家
-            key = [self keyOfReadings:commonReadings() atIndex:index ofLine:line];
+            key = [self longestOf:commonWordsAt(line, index) atIndex:index ofLine:line];
             reading = commonReadings()[key ?: @""];
             NSUInteger end = index + key.length;
             BOOL joinsPrevious = key && index > 0 && isKanji([line characterAtIndex:index - 1]) && !isTimeBeforeWord(line, index - 1);

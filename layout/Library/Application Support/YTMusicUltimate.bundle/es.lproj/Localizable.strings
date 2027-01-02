@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "No se pueden bajar las voces de esta canción";
 "VOCALS_AIRPLAY" = "Con AirPlay, los cambios se oyen a los pocos segundos";
 "VOCALS_CASTING" = "La TV reproduce el original. Usa AirPlay o Bluetooth para bajar las voces.";
+"VOCALS_TROUBLE" = "El sonido o la pantalla se detuvo un momento. Mantén pulsado aquí para copiar un registro.";
 "DEVICE_DELAY" = "Letra en este teléfono para %@, en todas las canciones";
 "DEVICE_DELAY_MEASURE" = "Medir el retraso";
 "DEVICE_DELAY_MEASURE_DESC" = "La canción se pausa y el altavoz reproduce cinco tonos cortos que escucha el micrófono. Sube un poco el volumen, acerca el teléfono y guarda silencio.";

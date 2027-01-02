@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "無法降低這首歌的人聲";
 "VOCALS_AIRPLAY" = "使用 AirPlay 時，調整會在幾秒後生效";
 "VOCALS_CASTING" = "電視播放的是原曲。要降低人聲，請改用 AirPlay 或藍牙。";
+"VOCALS_TROUBLE" = "剛才聲音或畫面有停頓，長按這裡可複製紀錄";
 "DEVICE_DELAY" = "手機上的歌詞（%@，套用到所有歌曲）";
 "DEVICE_DELAY_MEASURE" = "測量延遲";
 "DEVICE_DELAY_MEASURE_DESC" = "歌曲會暫停，喇叭會播放五聲短音，由麥克風來聽。請把音量調大一點、手機靠近喇叭，並保持安靜。";

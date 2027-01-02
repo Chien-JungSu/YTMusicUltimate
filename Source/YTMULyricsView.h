@@ -12,7 +12,7 @@
 @property (nonatomic) BOOL isForApp;
 - (void)showLyrics:(YTMULyrics *)lyrics;
 - (void)showStatus:(NSString *)status;
-- (void)reloadLyrics; // The same ones, without scrolling to the top
+- (void)replaceLyrics:(YTMULyrics *)lyrics; // By the same ones with other readings or times, without scrolling to the top
 
 @property (nonatomic, readonly) UIScrollView *scrollView;
 @property (nonatomic, readonly) BOOL isAtTop; // Also if there are no lyrics to scroll

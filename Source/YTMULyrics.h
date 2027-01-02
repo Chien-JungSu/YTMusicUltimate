@@ -34,6 +34,10 @@ typedef NS_ENUM(NSInteger, YTMULyricsResult) {
 @property (nonatomic) NSTimeInterval offset; // Added to all times by the user, saved with the lyrics
 @property (nonatomic, readonly) BOOL isJapanese;
 - (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)line;
+- (NSString *)romajiOfLine:(NSInteger)line; // nil if it looks the same
+// Reading all lines takes long enough to stop the screen for a moment, this does it in the background if the options
+// for Japanese need it. The completion is called at once if there is nothing to do.
+- (void)prepare:(void (^)(void))completion;
 // Readings chosen by the user
 - (BOOL)setReading:(NSString *)reading forWord:(NSString *)word at:(NSUInteger)location ofLine:(NSInteger)line; // Only there, nil removes it
 - (BOOL)setReading:(NSString *)reading forWord:(NSString *)word; // nil removes it, also for all songs

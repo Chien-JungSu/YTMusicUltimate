@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <os/lock.h>
+#import <pthread.h>
 #import <stdatomic.h>
 
 static _Atomic float currentLevel = 1;
@@ -85,10 +86,99 @@ void YTMUVocalsMeasureDelay(void) {
     });
 }
 
+#pragma mark - Models
+
+// Each song may get a new player, and the next one is prepared while the last one plays. Loading the model again
+// each time would take as much as processing many seconds, so those of the players that ended are kept.
+enum {
+    kMaxUnusedUnits = 2
+};
+
+typedef struct {
+    YTMUVocalsUnit *unit;
+    Float64 sampleRate;
+} UnusedUnit;
+
+static _Atomic double lastSampleRate; // Of the last song
+static os_unfair_lock unusedLock = OS_UNFAIR_LOCK_INIT;
+static UnusedUnit unusedUnits[kMaxUnusedUnits]; // The newest ones are last, and the first ones may be empty
+static pthread_mutex_t loadLock = PTHREAD_MUTEX_INITIALIZER; // One after the other
+
+static void freeLater(YTMUVocalsUnit *unit) {
+    if (!unit) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        YTMUVocalsUnitFree(unit);
+    });
+}
+
+static YTMUVocalsUnit *takeUnusedUnit(Float64 sampleRate) {
+    YTMUVocalsUnit *unit = NULL;
+    os_unfair_lock_lock(&unusedLock);
+    for (int i = kMaxUnusedUnits - 1; i >= 0 && !unit; i--) {
+        if (!unusedUnits[i].unit || unusedUnits[i].sampleRate != sampleRate) continue;
+        unit = unusedUnits[i].unit;
+        for (int j = i; j > 0; j--) unusedUnits[j] = unusedUnits[j - 1];
+        unusedUnits[0] = (UnusedUnit){NULL, 0};
+    }
+    os_unfair_lock_unlock(&unusedLock);
+    return unit;
+}
+
+static void keepUnit(YTMUVocalsUnit *unit, Float64 sampleRate) {
+    os_unfair_lock_lock(&unusedLock);
+    YTMUVocalsUnit *oldest = unusedUnits[0].unit;
+    for (int i = 1; i < kMaxUnusedUnits; i++) unusedUnits[i - 1] = unusedUnits[i];
+    unusedUnits[kMaxUnusedUnits - 1] = (UnusedUnit){unit, sampleRate};
+    os_unfair_lock_unlock(&unusedLock);
+    freeLater(oldest);
+}
+
+static void keepUnusedUnit(YTMUVocalsUnit *unit, Float64 sampleRate) {
+    if (!unit) return;
+    if (currentLevel == 1) return freeLater(unit);
+    keepUnit(unit, sampleRate);
+}
+
+void YTMUVocalsFreeUnusedModels(void) {
+    os_unfair_lock_lock(&unusedLock);
+    for (int i = 0; i < kMaxUnusedUnits; i++) {
+        freeLater(unusedUnits[i].unit);
+        unusedUnits[i] = (UnusedUnit){NULL, 0};
+    }
+    os_unfair_lock_unlock(&unusedLock);
+}
+
+static YTMUVocalsUnit *loadUnit(Float64 sampleRate, YTMUVocalsError *error) {
+    pthread_mutex_lock(&loadLock);
+    YTMUVocalsUnit *unit = takeUnusedUnit(sampleRate); // Maybe loaded meanwhile
+    if (!unit) {
+        CFTimeInterval start = CACurrentMediaTime();
+        unit = YTMUVocalsUnitCreate(sampleRate, YTMUVocalsModelDirectory(), error);
+        if (unit) {
+            saveDelay(sampleRate, YTMUVocalsUnitGetLatency(unit));
+            YTMUVocalsUnitWarmUp(unit);
+            YTMUSoundNote("loaded", CACurrentMediaTime() - start);
+        }
+    }
+    pthread_mutex_unlock(&loadLock);
+    return unit;
+}
+
+void YTMUVocalsPreloadModel(void) {
+    double sampleRate = lastSampleRate;
+    if (currentLevel < 1 || sampleRate <= 0) return; // It is already used
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        YTMUVocalsError error;
+        YTMUVocalsUnit *unit = loadUnit(sampleRate, &error);
+        if (unit) keepUnit(unit, sampleRate);
+    });
+}
+
 #pragma mark - Stream
 
 static const double kLoadTime = 1; // Of audio
 static const double kMaxLoad = 0.85;
+static const double kEnoughDelay = 0.5; // Of kMinDelay or more, when only being behind matters
 static const double kMinDelay = 0.12; // Seconds that processing may be behind the song
 static const double kSlowTime = 0.1;
 static const double kNoiseTime = 20; // Between two times, otherwise it isn't a coincidence
@@ -113,6 +203,8 @@ struct YTMUVocalsStream {
     UInt32 noiseCount;
     double noiseTime; // Since the last one
     float match; // The last one in the log
+    BOOL didFailToRender;
+    BOOL isUnitBad; // It failed or made noise, so no other song should get it
 };
 
 YTMUVocalsStream *YTMUVocalsStreamCreate(void) {
@@ -138,9 +230,28 @@ void YTMUVocalsStreamUnprepare(YTMUVocalsStream *stream) {
     YTMUVocalsUnit *unit = atomic_exchange(&stream->unit, NULL);
     YTMUVocalsMixer *mixer = stream->mixer;
     stream->mixer = NULL;
+    Float64 sampleRate = stream->sampleRate;
+    BOOL isBad = stream->isUnitBad;
+    stream->isUnitBad = NO;
     os_unfair_lock_unlock(&stream->lock);
-    YTMUVocalsUnitFree(unit);
+    if (isBad) {
+        freeLater(unit);
+    } else {
+        keepUnusedUnit(unit, sampleRate);
+    }
     YTMUVocalsMixerFree(mixer);
+}
+
+// Only the one that is still needed
+static void setUnit(YTMUVocalsStream *stream, YTMUVocalsUnit *unit, NSUInteger generation, Float64 sampleRate) {
+    os_unfair_lock_lock(&stream->lock);
+    if (stream->isPrepared && stream->generation == generation && !stream->unit) {
+        stream->delay = YTMUVocalsUnitGetLatency(unit);
+        stream->unit = unit;
+        unit = NULL;
+    }
+    os_unfair_lock_unlock(&stream->lock);
+    keepUnusedUnit(unit, sampleRate);
 }
 
 bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDescription *format, bool canWait) {
@@ -162,11 +273,18 @@ bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDes
         os_unfair_lock_unlock(&stream->lock);
     }
     stream->didFail = false;
+    lastSampleRate = format->mSampleRate;
     YTMUSoundNote("start", format->mSampleRate);
-    if (canWait && YTMUVocalsStreamNeedsModel(stream)) {
+    if (!YTMUVocalsStreamNeedsModel(stream)) return true;
+
+    Float64 sampleRate = format->mSampleRate;
+    YTMUVocalsUnit *unit = takeUnusedUnit(sampleRate);
+    if (unit) {
+        setUnit(stream, unit, stream->generation, sampleRate);
+    } else if (canWait) {
         YTMUVocalsStreamLoadModel(stream);
-        YTMUVocalsStreamReset(stream); // The delay may have changed
     }
+    YTMUVocalsStreamReset(stream); // The delay may have changed
     return true;
 }
 
@@ -182,24 +300,13 @@ void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream) {
     os_unfair_lock_unlock(&stream->lock);
     if (!isNeeded) return;
 
-    YTMUVocalsError error;
-    YTMUVocalsUnit *unit = YTMUVocalsUnitCreate(sampleRate, YTMUVocalsModelDirectory(), &error);
+    YTMUVocalsError error = {0};
+    YTMUVocalsUnit *unit = loadUnit(sampleRate, &error);
     if (!unit) {
         stream->didFail = true;
         return YTMUVocalsSetFailure(error.step, error.status);
     }
-    UInt32 delay = YTMUVocalsUnitGetLatency(unit);
-    saveDelay(sampleRate, delay);
-    YTMUVocalsUnitWarmUp(unit);
-
-    os_unfair_lock_lock(&stream->lock);
-    if (stream->isPrepared && stream->generation == generation && !stream->unit) {
-        stream->delay = delay;
-        stream->unit = unit;
-        unit = NULL;
-    }
-    os_unfair_lock_unlock(&stream->lock);
-    YTMUVocalsUnitFree(unit);
+    setUnit(stream, unit, generation, sampleRate);
 }
 
 void YTMUVocalsStreamReset(YTMUVocalsStream *stream) {
@@ -219,7 +326,7 @@ static void rest(YTMUVocalsStream *stream) {
     BOOL isRepeated = stream->restTime > -kRecoveryTime;
     stream->lastRestTime = isRepeated ? MIN(2 * stream->lastRestTime, kLongestRestTime) : kRestTime;
     stream->restTime = stream->lastRestTime;
-    YTMUSoundNote("rest", stream->restTime);
+    YTMUSoundTrouble("rest", stream->restTime);
 }
 
 // The song would stop if the model needs longer than it
@@ -235,15 +342,16 @@ static BOOL isTooSlow(YTMUVocalsStream *stream, double spent, double duration) {
     double load = stream->spentTime / stream->audioTime;
     stream->spentTime = stream->audioTime = 0;
     if (load > 0.6) YTMUSoundNote("load", load);
-    return isBehind || load > kMaxLoad;
+    return isBehind || (load > kMaxLoad && stream->maxBehindTime < kEnoughDelay);
 }
 
 static BOOL isNoisy(YTMUVocalsStream *stream, double duration) {
     UInt32 noiseCount = YTMUVocalsMixerGetNoiseCount(stream->mixer);
     float match = YTMUVocalsMixerGetMatch(stream->mixer);
     BOOL isNoise = noiseCount != stream->noiseCount;
-    if (isNoise || fabsf(match - stream->match) > 0.5) {
-        YTMUSoundNote(isNoise ? "noise" : "match", match);
+    if (isNoise) YTMUSoundTrouble("noise", match);
+    if (!isNoise && fabsf(match - stream->match) > 0.5) {
+        YTMUSoundNote("match", match);
         stream->match = match;
     }
     stream->noiseCount = noiseCount;
@@ -264,9 +372,16 @@ void YTMUVocalsStreamProcess(YTMUVocalsStream *stream, AudioBufferList *buffers,
     double duration = frames / stream->sampleRate, start = CACurrentMediaTime();
     // The square sounds more even
     OSStatus status = YTMUVocalsMixerProcess(stream->mixer, stream->unit, buffers, frames, level * level);
-    if (status != noErr) YTMUVocalsSetFailure("render", status);
+    if (status != noErr) {
+        YTMUVocalsSetFailure("render", status);
+        stream->didFailToRender = YES;
+    } else if (stream->didFailToRender && level < 1) {
+        YTMUVocalsSetFailure(NULL, noErr);
+        stream->didFailToRender = NO;
+    }
 
     stream->restTime -= duration;
     BOOL isSlow = isTooSlow(stream, CACurrentMediaTime() - start, duration), isNoise = isNoisy(stream, duration);
-    if ((isSlow || isNoise) && level < 1) rest(stream);
+    if (status != noErr || stream->noiseTime == 0) stream->isUnitBad = YES;
+    if ((isSlow || isNoise || status != noErr) && level < 1) rest(stream); // It may only fail for a while
 }

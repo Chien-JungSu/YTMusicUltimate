@@ -55,6 +55,7 @@
 "VOCALS_FAILED" = "Šios dainos vokalo pritildyti negalima";
 "VOCALS_AIRPLAY" = "Per „AirPlay“ pakeitimai girdimi po kelių sekundžių";
 "VOCALS_CASTING" = "Televizorius groja originalą. Vokalui pritildyti naudokite „AirPlay“ arba „Bluetooth“.";
+"VOCALS_TROUBLE" = "Garsas arba ekranas trumpam sustojo. Palaikykite čia, kad nukopijuotumėte žurnalą.";
 "DEVICE_DELAY" = "Žodžiai šiame telefone, kai naudojama „%@“, visose dainose";
 "DEVICE_DELAY_MEASURE" = "Išmatuoti vėlavimą";
 "DEVICE_DELAY_MEASURE_DESC" = "Daina pristabdoma, o garsiakalbis paleidžia penkis trumpus garsus, kurių klausosi mikrofonas. Šiek tiek pagarsinkite, laikykite telefoną arti ir būkite tyliai.";

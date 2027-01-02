@@ -33,10 +33,17 @@ static NSMutableArray<YTMUOfflineSong *> *pendingSongs;
 static NSUInteger foundCount;
 static void (^downloadCompletion)(NSUInteger, BOOL);
 
+@interface YTMULyricsLine ()
+@property (nonatomic, copy) NSArray<YTMUJapaneseWord *> *words; // nil until they were needed
+@property (nonatomic, copy) NSString *romaji;
+@property (nonatomic) BOOL hasRomaji; // Was needed, even if there is none
+@end
+
 @implementation YTMULyricsLine
 @end
 
 @interface YTMULyrics ()
+@property (nonatomic) BOOL isPrepared;
 @property (nonatomic, copy) NSDictionary<NSString *, NSString *> *readings; // For this song or for all
 @end
 
@@ -626,7 +633,50 @@ static NSArray<NSString *> *singleReading(NSString *line) {
 
 - (NSArray<YTMUJapaneseWord *> *)wordsOfLine:(NSInteger)index {
     YTMULyricsLine *line = self.lines[index];
-    return [YTMUJapanese wordsOfLine:line.text readings:self.readings single:line.readings];
+    if (!line.words) line.words = [YTMUJapanese wordsOfLine:line.text readings:self.readings single:line.readings];
+    return line.words;
+}
+
+- (NSString *)romajiOfLine:(NSInteger)index {
+    YTMULyricsLine *line = self.lines[index];
+    if (!line.hasRomaji) {
+        line.romaji = [YTMUJapanese romajiOfWords:[self wordsOfLine:index] line:line.text];
+        line.hasRomaji = YES;
+    }
+    return line.romaji;
+}
+
+- (void)prepare:(void (^)(void))completion {
+    if (self.isPrepared || !self.isJapanese || !(YTMUJapanese.showsFurigana || YTMUJapanese.showsRomaji)) return completion();
+
+    static dispatch_queue_t queue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = dispatch_queue_create("YTMULyrics", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    });
+    // What is read here doesn't change any more
+    NSArray<YTMULyricsLine *> *lines = self.lines;
+    NSDictionary<NSString *, NSString *> *readings = self.readings;
+    dispatch_async(queue, ^{
+        NSMutableArray<NSArray<YTMUJapaneseWord *> *> *words = [NSMutableArray array];
+        NSMutableArray *romaji = [NSMutableArray array];
+        for (YTMULyricsLine *line in lines) {
+            @autoreleasepool {
+                NSArray<YTMUJapaneseWord *> *wordsOfLine = [YTMUJapanese wordsOfLine:line.text readings:readings single:line.readings];
+                [words addObject:wordsOfLine];
+                [romaji addObject:[YTMUJapanese romajiOfWords:wordsOfLine line:line.text] ?: [NSNull null]];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [lines enumerateObjectsUsingBlock:^(YTMULyricsLine *line, NSUInteger index, BOOL *stop) {
+                line.words = words[index];
+                line.romaji = romaji[index] == [NSNull null] ? nil : romaji[index];
+                line.hasRomaji = YES;
+            }];
+            self.isPrepared = YES;
+            completion();
+        });
+    });
 }
 
 - (instancetype)initWithText:(NSString *)text {

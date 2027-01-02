@@ -216,7 +216,6 @@ struct YTMUVocalsMixer {
     UInt32 delay;
     float *input[kChannels], *output[kChannels];
 
-    const YTMUVocalsUnit *failedUnit;
     bool isFresh; // Nothing was heard yet, so nothing has to fade
     bool isRunning; // The unit gets all frames
     UInt32 framesToWait; // Until its result is good
@@ -351,7 +350,6 @@ static bool isNoise(YTMUVocalsMixer *mixer, UInt32 frames) {
 }
 
 static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float *buffers[kChannels], UInt32 frames, float level) {
-    if (unit && unit == mixer->failedUnit) unit = NULL;
     bool isOn = unit && level < 1;
 
     if (mixer->isFresh) {
@@ -383,7 +381,6 @@ static OSStatus processSlice(YTMUVocalsMixer *mixer, YTMUVocalsUnit *unit, float
         if (isOn) mixer->level = level;
         status = renderUnit(unit, mixer->input, mixer->output, frames, mixer->level);
         if (status != noErr) {
-            mixer->failedUnit = unit;
             mixer->isRunning = false;
             mixer->share = 0;
         } else if (isNoise(mixer, frames) || (mixer->framesToWait == 0 && isUnrelated(mixer, unit->latency, frames))) {

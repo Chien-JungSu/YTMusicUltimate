@@ -20,6 +20,7 @@ static YTMULyricsSource *appSource;
 static YTMULyricsResult appResult; // Of the last search
 static BOOL isSearchingForApp;
 static YTMULyrics *allLyrics; // Also without times
+static YTMULyrics *nextLyrics; // While they are prepared
 static YTMULyrics *lyrics;
 static NSInteger currentIndex = -1;
 static BOOL isNeededForTV;
@@ -139,12 +140,12 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 }
 
 + (void)retryForApp {
-    if (!isSearchingForApp && !allLyrics && appResult == YTMULyricsFailed) isAppVideoKnown = NO;
+    if (!isSearchingForApp && !allLyrics && !nextLyrics && appResult == YTMULyricsFailed) isAppVideoKnown = NO;
 }
 
 + (NSString *)statusOfApp {
     if (allLyrics) return nil;
-    return LOC(isSearchingForApp || !appVideoID ? @"LYRICS_SEARCHING" : appResult == YTMULyricsFailed ? @"LYRICS_FAILED" : @"LYRICS_NOT_FOUND");
+    return LOC(isSearchingForApp || nextLyrics || !appVideoID ? @"LYRICS_SEARCHING" : appResult == YTMULyricsFailed ? @"LYRICS_FAILED" : @"LYRICS_NOT_FOUND");
 }
 
 + (YTMULyricsSource *)sourceOfApp {
@@ -172,7 +173,17 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     return appVideoID ? allLyrics : nil;
 }
 
+// The ones before stay until they are prepared
 + (void)setLyrics:(YTMULyrics *)newLyrics {
+    nextLyrics = newLyrics;
+    if (!newLyrics) return [self showLyrics:nil];
+    [newLyrics prepare:^{
+        if (nextLyrics == newLyrics) [self showLyrics:newLyrics];
+    }];
+}
+
++ (void)showLyrics:(YTMULyrics *)newLyrics {
+    nextLyrics = nil;
     currentWords = nil;
     allLyrics = newLyrics.lines.count > 0 ? newLyrics : nil;
     lyrics = newLyrics.isSynced && newLyrics.lines.count > 0 ? newLyrics : nil;
@@ -199,7 +210,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
 }
 
 + (void)updateLine {
-    if (!lyrics) return;
+    if (!lyrics || nextLyrics) return;
     NSInteger index = [self indexNow];
     if (index == currentIndex) return;
     currentIndex = index;
@@ -262,7 +273,7 @@ static NSArray<YTMUJapaneseWord *> *currentWords; // Only read once they are nee
     if (self.showsFurigana || self.showsRomaji) {
         NSArray<YTMUJapaneseWord *> *words = [self wordsOfLine:line];
         view.words = words;
-        view.romaji = self.showsRomaji ? [YTMUJapanese romajiOfWords:words line:text] : nil;
+        view.romaji = self.showsRomaji && ![self isPauseAtLine:line] ? [lyrics romajiOfLine:line] : nil;
     } else {
         [view setText:text];
     }

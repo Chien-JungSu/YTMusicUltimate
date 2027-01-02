@@ -7,14 +7,16 @@ typedef struct YTMUVocalsStream YTMUVocalsStream;
 YTMUVocalsStream *YTMUVocalsStreamCreate(void);
 void YTMUVocalsStreamFree(YTMUVocalsStream *stream);
 
-// Before and after audio is processed, not meanwhile. Keeps the model if the format stays the same. Takes a
-// while if the vocals are already lowered, otherwise the audio would start with them. Can't wait for that if
-// other audio still plays.
+// Before and after audio is processed, not meanwhile. Keeps the model if the format stays the same, or takes the
+// one of a player that ended. Otherwise this takes a while if the vocals are already lowered, because the audio
+// would start with them. Can't wait for that if other audio still plays.
 bool YTMUVocalsStreamPrepare(YTMUVocalsStream *stream, const AudioStreamBasicDescription *format, bool canWait);
 void YTMUVocalsStreamUnprepare(YTMUVocalsStream *stream);
 // Whether the vocals should be lowered, but the model isn't loaded. This doesn't change after it failed.
 bool YTMUVocalsStreamNeedsModel(YTMUVocalsStream *stream);
 void YTMUVocalsStreamLoadModel(YTMUVocalsStream *stream); // Takes a while
+void YTMUVocalsPreloadModel(void); // In the background, before the level is changed
+void YTMUVocalsFreeUnusedModels(void); // They need memory
 
 // After something was skipped
 void YTMUVocalsStreamReset(YTMUVocalsStream *stream);
