@@ -40,6 +40,19 @@ static BOOL removeAds(void) {
 - (BOOL)isCuepointAdsEnabled {
     return removeAds() ? NO : %orig;
 }
+// The app reads the ads from these lists, whatever isMonetized says. They are empty for songs without any
+- (NSMutableArray *)playerAdsArray {
+    return removeAds() ? [NSMutableArray array] : %orig;
+}
+- (NSUInteger)playerAdsArray_Count {
+    return removeAds() ? 0 : %orig;
+}
+- (NSMutableArray *)adSlotsArray {
+    return removeAds() ? [NSMutableArray array] : %orig;
+}
+- (NSUInteger)adSlotsArray_Count {
+    return removeAds() ? 0 : %orig;
+}
 - (id)adIntroRenderer {
     return removeAds() ? nil : %orig;
 }
